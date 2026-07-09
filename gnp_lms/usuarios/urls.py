@@ -1,12 +1,12 @@
 from django.urls import path
 
-from .views import user_detail_view
-from .views import user_redirect_view
-from .views import user_update_view
+from .views import usuario_detail_view
+from .views import usuario_redirect_view
+from .views import usuario_update_view
 
-app_name = "users"
+app_name = "usuarios"
 urlpatterns = [
-    path("~redirect/", view=user_redirect_view, name="redirect"),
-    path("~update/", view=user_update_view, name="update"),
-    path("<int:pk>/", view=user_detail_view, name="detail"),
+    path("~redirect/", view=usuario_redirect_view, name="redirect"),
+    path("~update/", view=usuario_update_view, name="update"),
+    path("<int:pk>/", view=usuario_detail_view, name="detail"),
 ]

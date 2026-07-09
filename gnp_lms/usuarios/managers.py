@@ -4,11 +4,11 @@ from django.contrib.auth.hashers import make_password
 from django.contrib.auth.models import UserManager as DjangoUserManager
 
 if TYPE_CHECKING:
-    from .models import User  # noqa: F401
+    from .models import Usuario  # noqa: F401
 
 
-class UserManager(DjangoUserManager["User"]):
-    """Custom manager for the User model."""
+class UserManager(DjangoUserManager["Usuario"]):
+    """Custom manager for the Usuario model."""
 
     def _create_user(self, email: str, password: str | None, **extra_fields):
         """
@@ -33,10 +33,10 @@ class UserManager(DjangoUserManager["User"]):
         extra_fields.setdefault("is_superuser", True)
 
         if extra_fields.get("is_staff") is not True:
-            msg = "Superuser must have is_staff=True."
+            msg = "Superuser deve ter is_staff=True."
             raise ValueError(msg)
         if extra_fields.get("is_superuser") is not True:
-            msg = "Superuser must have is_superuser=True."
+            msg = "Superuser deve ter is_superuser=True."
             raise ValueError(msg)
 
         return self._create_user(email, password, **extra_fields)

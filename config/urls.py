@@ -9,15 +9,15 @@ from django.views.generic import TemplateView
 urlpatterns = [
     path("", TemplateView.as_view(template_name="pages/home.html"), name="home"),
     path(
-        "about/",
+        "sobre/",
         TemplateView.as_view(template_name="pages/about.html"),
         name="about",
     ),
     # Django Admin, use {% url 'admin:index' %}
     path(settings.ADMIN_URL, admin.site.urls),
     # User management
-    path("users/", include("gnp_lms.users.urls", namespace="users")),
-    path("accounts/", include("allauth.urls")),
+    path("usuarios/", include("gnp_lms.usuarios.urls", namespace="usuarios")),
+    path("contas/", include("allauth.urls")),
     # Your stuff: custom urls includes go here
     # ...
     # Media files

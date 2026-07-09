@@ -18,10 +18,10 @@ class Usuario(AbstractUser):
     """
 
     # First and last name do not cover name patterns around the globe
-    nome = CharField(_("Name of User"), blank=True, max_length=255)
+    nome = CharField(_("Nome do usuário"), blank=True, max_length=255)
     primeiro_nome = None  # type: ignore[assignment]
     ultimo_nome = None  # type: ignore[assignment]
-    email = EmailField(_("email address"), unique=True)
+    email = EmailField(_("Endereço de e-mail"), unique=True)
     username = None  # type: ignore[assignment]
 
     USERNAME_FIELD = "email"
@@ -36,4 +36,4 @@ class Usuario(AbstractUser):
             str: URL for user detail.
 
         """
-        return reverse("users:detail", kwargs={"pk": self.id})
+        return reverse("usuarios:detail", kwargs={"pk": self.id})

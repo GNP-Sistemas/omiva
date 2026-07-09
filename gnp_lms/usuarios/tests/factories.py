@@ -4,15 +4,15 @@ from factory import Faker
 from factory import post_generation
 from factory.django import DjangoModelFactory
 
-from gnp_lms.usuarios.models import User
+from gnp_lms.usuarios.models import Usuario
 
 
-class UserFactory(DjangoModelFactory[User]):
+class UsuarioFactory(DjangoModelFactory[Usuario]):
     email = Faker("email")
     name = Faker("name")
 
     @post_generation
-    def password(self: User, create: bool, extracted: str | None, **kwargs):  # noqa: FBT001
+    def password(self: Usuario, create: bool, extracted: str | None, **kwargs):  # noqa: FBT001
         password = (
             extracted
             if extracted
@@ -30,6 +30,6 @@ class UserFactory(DjangoModelFactory[User]):
             self.save()
 
     class Meta:
-        model = User
+        model = Usuario
         django_get_or_create = ["email"]
         skip_postgeneration_save = True

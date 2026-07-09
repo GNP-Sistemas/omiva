@@ -10,43 +10,43 @@ from django.views.generic import DetailView
 from django.views.generic import RedirectView
 from django.views.generic import UpdateView
 
-from gnp_lms.usuarios.models import User
+from gnp_lms.usuarios.models import Usuario
 
 if TYPE_CHECKING:
     from django.db.models import QuerySet
 
 
-class UserDetailView(LoginRequiredMixin, DetailView):
-    model = User
+class UsuarioDetailView(LoginRequiredMixin, DetailView):
+    model = Usuario
     slug_field = "id"
     slug_url_kwarg = "id"
 
 
-user_detail_view = UserDetailView.as_view()
+usuario_detail_view = UsuarioDetailView.as_view()
 
 
-class UserUpdateView(LoginRequiredMixin, SuccessMessageMixin, UpdateView):
-    model = User
-    fields = ["name"]
+class UsuarioUpdateView(LoginRequiredMixin, SuccessMessageMixin, UpdateView):
+    model = Usuario
+    fields = ["nome"]
     success_message = _("Information successfully updated")
 
     def get_success_url(self) -> str:
         assert self.request.user.is_authenticated  # type guard
         return self.request.user.get_absolute_url()
 
-    def get_object(self, queryset: QuerySet | None = None) -> User:
+    def get_object(self, queryset: QuerySet | None = None) -> Usuario:
         assert self.request.user.is_authenticated  # type guard
         return self.request.user
 
 
-user_update_view = UserUpdateView.as_view()
+usuario_update_view = UsuarioUpdateView.as_view()
 
 
-class UserRedirectView(LoginRequiredMixin, RedirectView):
+class UsuarioRedirectView(LoginRequiredMixin, RedirectView):
     permanent = False
 
     def get_redirect_url(self) -> str:
-        return reverse("users:detail", kwargs={"pk": self.request.user.pk})
+        return reverse("usuarios:detail", kwargs={"pk": self.request.user.pk})
 
 
-user_redirect_view = UserRedirectView.as_view()
+usuario_redirect_view = UsuarioRedirectView.as_view()

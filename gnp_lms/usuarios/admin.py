@@ -4,9 +4,9 @@ from django.contrib import admin
 from django.contrib.auth import admin as auth_admin
 from django.utils.translation import gettext_lazy as _
 
-from .forms import UserAdminChangeForm
-from .forms import UserAdminCreationForm
-from .models import User
+from .forms import UsuarioAdminChangeForm
+from .forms import UsuarioAdminCreationForm
+from .models import Usuario
 
 if settings.DJANGO_ADMIN_FORCE_ALLAUTH:
     # Force the `admin` sign in process to go through the `django-allauth` workflow:
@@ -15,15 +15,15 @@ if settings.DJANGO_ADMIN_FORCE_ALLAUTH:
     admin.site.login = secure_admin_login(admin.site.login)  # type: ignore[method-assign]
 
 
-@admin.register(User)
-class UserAdmin(auth_admin.UserAdmin):
-    form = UserAdminChangeForm
-    add_form = UserAdminCreationForm
+@admin.register(Usuario)
+class UsuarioAdmin(auth_admin.UserAdmin):
+    form = UsuarioAdminChangeForm
+    add_form = UsuarioAdminCreationForm
     fieldsets = (
         (None, {"fields": ("email", "password")}),
-        (_("Personal info"), {"fields": ("name",)}),
+        (_("Informação Pessoal"), {"fields": ("nome",)}),
         (
-            _("Permissions"),
+            _("Permissões"),
             {
                 "fields": (
                     "is_active",
@@ -34,10 +34,10 @@ class UserAdmin(auth_admin.UserAdmin):
                 ),
             },
         ),
-        (_("Important dates"), {"fields": ("last_login", "date_joined")}),
+        (_("Datas importantes"), {"fields": ("last_login", "date_joined")}),
     )
-    list_display = ["email", "name", "is_superuser"]
-    search_fields = ["name"]
+    list_display = ["email", "nome", "is_superuser"]
+    search_fields = ["nome"]
     ordering = ["id"]
     add_fieldsets = (
         (

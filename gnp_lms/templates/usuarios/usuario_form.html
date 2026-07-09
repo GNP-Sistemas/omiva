@@ -5,7 +5,7 @@
 {% block title %}
 
 
-  {{ user.name }}
+  {{ user.nome }}
 
 
 {% endblock title %}
@@ -13,18 +13,18 @@
   <h1>
   
   
-    {{ user.name }}
+    {{ user.nome }}
   
   
 </h1>
 <form class="form-horizontal"
       method="post"
-      action="{% url 'users:update' %}">
+      action="{% url 'usuarios:update' %}">
   {% csrf_token %}
   {{ form|crispy }}
   <div class="control-group">
     <div class="controls">
-      <button type="submit" class="btn btn-primary">Update</button>
+      <button type="submit" class="btn btn-primary">Atualizar</button>
     </div>
   </div>
 </form>

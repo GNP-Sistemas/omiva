@@ -8,22 +8,22 @@ from django.contrib.auth.models import AnonymousUser
 from django.urls import reverse
 from pytest_django.asserts import assertRedirects
 
-from gnp_lms.usuarios.models import User
+from gnp_lms.usuarios.models import Usuario
 
 
-class TestUserAdmin:
+class TestUsuarioAdmin:
     def test_changelist(self, admin_client):
-        url = reverse("admin:users_user_changelist")
+        url = reverse("admin:Usuarios_Usuario_changelist")
         response = admin_client.get(url)
         assert response.status_code == HTTPStatus.OK
 
     def test_search(self, admin_client):
-        url = reverse("admin:users_user_changelist")
+        url = reverse("admin:Usuarios_Usuario_changelist")
         response = admin_client.get(url, data={"q": "test"})
         assert response.status_code == HTTPStatus.OK
 
     def test_add(self, admin_client):
-        url = reverse("admin:users_user_add")
+        url = reverse("admin:Usuarios_Usuario_add")
         response = admin_client.get(url)
         assert response.status_code == HTTPStatus.OK
 
@@ -36,11 +36,11 @@ class TestUserAdmin:
             },
         )
         assert response.status_code == HTTPStatus.FOUND
-        assert User.objects.filter(email="new-admin@example.com").exists()
+        assert Usuario.objects.filter(email="new-admin@example.com").exists()
 
-    def test_view_user(self, admin_client):
-        user = User.objects.get(email="admin@example.com")
-        url = reverse("admin:users_user_change", kwargs={"object_id": user.pk})
+    def test_view_usuario(self, admin_client):
+        usuario = Usuario.objects.get(email="admin@example.com")
+        url = reverse("admin:usuarios_usuario_change", kwargs={"object_id": usuario.pk})
         response = admin_client.get(url)
         assert response.status_code == HTTPStatus.OK
 
@@ -48,10 +48,10 @@ class TestUserAdmin:
     def _force_allauth(self, settings):
         settings.DJANGO_ADMIN_FORCE_ALLAUTH = True
         # Reload the admin module to apply the setting change
-        import gnp_lms.usuarios.admin as users_admin  # noqa: PLC0415
+        import gnp_lms.usuarios.admin as usuario_admin  # noqa: PLC0415
 
         with contextlib.suppress(admin.sites.AlreadyRegistered):  # type: ignore[attr-defined]
-            reload(users_admin)
+            reload(usuario_admin)
 
     @pytest.mark.django_db
     @pytest.mark.usefixtures("_force_allauth")
