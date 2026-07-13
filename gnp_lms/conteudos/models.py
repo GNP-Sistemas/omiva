@@ -1,9 +1,37 @@
+import os
+
 from django.db import models
 
 
-# Create your models here.
+def gerar_caminho_midia_protegida(instance, filename):
+    """Gera o caminho para salvar arquivos de mídia protegida.
+
+    Args:
+        instance: A instância do modelo que está salvando o arquivo.
+        filename: O nome original do arquivo.
+
+    Returns:
+        str: O caminho completo para salvar o arquivo.
+    """
+    midia_protegida_root = os.environ.get("MIDIA_PROTEGIDA_ROOT")
+    return f"{midia_protegida_root}/{filename}"
+
+
 class Modulo(models.Model):
-    nome = models.CharField(max_length=100)
+    """Representa um módulo de curso
+
+    Attributes:
+        nome_original (str): Nome original do módulo (para evitar perda de dados
+                                                        caso o nome seja alterado)
+        nome (str): Nome do módulo
+        descricao (str): Descrição do módulo
+        foto (ImageField): Foto do módulo
+        data_criacao (datetime): Data de criação do módulo
+        data_atualizacao (datetime): Data de atualização do módulo
+    """
+
+    nome_original = models.CharField(max_length=100, blank=True)
+    nome = models.CharField(max_length=100, unique=True)
     descricao = models.TextField()
     foto = models.ImageField(upload_to="modulos/fotos/", blank=True, null=True)
     data_criacao = models.DateTimeField(auto_now_add=True)
@@ -12,12 +40,38 @@ class Modulo(models.Model):
     def __str__(self):
         return self.nome
 
+    def save(self, *args, **kwargs):
+        if not self.nome_original:
+            self.nome_original = self.nome
+        super().save(*args, **kwargs)
+
 
 class Aula(models.Model):
+    """Representa uma aula dentro de um módulo
+
+    Attributes:
+        modulo (Modulo): Módulo ao qual a aula pertence
+        nome (str): Nome da aula
+        descricao (str): Descrição da aula
+        video_url (FileField): Caminho do arquivo do vídeo da aula
+        data_criacao (datetime): Data de criação da aula
+        data_atualizacao (datetime): Data de atualização da aula
+    """
+
     modulo = models.ForeignKey(Modulo, on_delete=models.CASCADE, related_name="aulas")
     nome = models.CharField(max_length=100)
     descricao = models.TextField()
-    video_url = models.UUIDField(blank=True, null=True)
+    video_url = models.FileField(upload_to="aulas/videos/", blank=True, null=True)
+    arquivos = models.ManyToManyField(
+        "Arquivo",
+        through="AulaArquivo",
+        related_name="aulas",
+    )
+    videos = models.ManyToManyField(
+        "Video",
+        through="AulaVideo",
+        related_name="aulas",
+    )
     data_criacao = models.DateTimeField(auto_now_add=True)
     data_atualizacao = models.DateTimeField(auto_now=True)
 
@@ -25,16 +79,40 @@ class Aula(models.Model):
         return self.nome
 
 
-class Material(models.Model):
+class Arquivo(models.Model):
+    """Representa um arquivo de arquivo de aula
+
+    Attributes:
+        nome (str): Nome do arquivo
+        arquivo (FileField): Arquivo em si
+        data_criacao (datetime): Data de criação do arquivo
+        data_atualizacao (datetime): Data de atualização do arquivo
+    """
+
+    nome = models.CharField(max_length=100)
+    arquivo = models.FileField(upload_to="arquivos/")
+    data_criacao = models.DateTimeField(auto_now_add=True)
+    data_atualizacao = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.nome
+
+
+class AulaArquivo(models.Model):
     aula = models.ForeignKey(
         Aula,
         on_delete=models.CASCADE,
-        related_name="materiais",
+        related_name="arquivos",
         null=True,
         blank=True,
     )
-    nome = models.CharField(max_length=100)
-    arquivo = models.FileField(upload_to="materiais/arquivos/")
+    arquivo = models.ForeignKey(
+        Arquivo,
+        on_delete=models.CASCADE,
+        related_name="aulas",
+        null=True,
+        blank=True,
+    )
     data_criacao = models.DateTimeField(auto_now_add=True)
     data_atualizacao = models.DateTimeField(auto_now=True)
 
@@ -42,59 +120,42 @@ class Material(models.Model):
         return self.nome
 
 
-class Combo(models.Model):
+class Video(models.Model):
+    """Representa um vídeo de arquivo de aula
+
+    Attributes:
+        nome (str): Nome do vídeo
+        video_url (FileField): Path do vídeo
+        data_criacao (datetime): Data de criação do vídeo
+        data_atualizacao (datetime): Data de atualização do vídeo
+    """
+
     nome = models.CharField(max_length=100)
-    descricao = models.TextField()
-    modulos = models.ManyToManyField(
-        Modulo,
-        through="ComboModulo",
-        related_name="combos",
-    )
-    materiais = models.ManyToManyField(
-        Material,
-        through="ComboMaterial",
-        related_name="combos",
-    )
-    preco = models.DecimalField(max_digits=10, decimal_places=2)
+    video_url = models.FileField(upload_to="aulas/videos/")
     data_criacao = models.DateTimeField(auto_now_add=True)
     data_atualizacao = models.DateTimeField(auto_now=True)
 
     def __str__(self):
         return self.nome
 
-class ComboModulo(models.Model):
-    combo = models.ForeignKey(
-        Combo,
+
+class AulaVideo(models.Model):
+    aula = models.ForeignKey(
+        Aula,
         on_delete=models.CASCADE,
-        related_name="combo_modulos",
+        related_name="videos",
     )
-    modulo = models.ForeignKey(
-        Modulo,
+    video = models.ForeignKey(
+        Video,
         on_delete=models.CASCADE,
-        related_name="modulo_combos",
+        related_name="aulas",
     )
     data_criacao = models.DateTimeField(auto_now_add=True)
     data_atualizacao = models.DateTimeField(auto_now=True)
 
     def __str__(self):
-        return f"{self.combo.nome} - {self.modulo.nome}"
+        return self.aula.nome + " - " + self.video.nome
 
-class ComboMaterial(models.Model):
-    combo = models.ForeignKey(
-        Combo,
-        on_delete=models.CASCADE,
-        related_name="combo_materiais",
-    )
-    material = models.ForeignKey(
-        Material,
-        on_delete=models.CASCADE,
-        related_name="material_combos",
-    )
-    data_criacao = models.DateTimeField(auto_now_add=True)
-    data_atualizacao = models.DateTimeField(auto_now=True)
-
-    def __str__(self):
-        return f"{self.combo.nome} - {self.material.nome}"
 
 class ModuloUsuario(models.Model):
     usuario = models.ForeignKey(
@@ -113,14 +174,15 @@ class ModuloUsuario(models.Model):
     def __str__(self):
         return f"{self.usuario.nome} - {self.modulo.nome}"
 
-class MaterialUsuario(models.Model):
+
+class ArquivoUsuario(models.Model):
     usuario = models.ForeignKey(
         "usuarios.Usuario",
         on_delete=models.CASCADE,
         related_name="materiais_liberados",
     )
-    material = models.ForeignKey(
-        Material,
+    arquivo = models.ForeignKey(
+        Arquivo,
         on_delete=models.CASCADE,
         related_name="usuarios_liberados",
     )
@@ -128,7 +190,8 @@ class MaterialUsuario(models.Model):
     valido_ate = models.DateTimeField(blank=True, null=True)
 
     def __str__(self):
-        return f"{self.usuario.nome} - {self.material.nome}"
+        return f"{self.usuario.nome} - {self.arquivo.nome}"
+
 
 class Progresso(models.Model):
     usuario = models.ForeignKey(
@@ -147,6 +210,6 @@ class Progresso(models.Model):
     data_conclusao = models.DateTimeField(blank=True, null=True)
 
     def __str__(self):
-        return f"""{self.usuario.nome} - {self.aula.nome} - {'Concluído'
-                                                             if self.concluido
-                                                             else 'Em andamento'}"""
+        return f"""{self.usuario.nome} - {self.aula.nome} - {
+            "Concluído" if self.concluido else "Em andamento"
+        }"""

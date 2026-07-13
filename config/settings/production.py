@@ -1,5 +1,9 @@
 # ruff: noqa: E501
+import os
+from pathlib import Path
+
 from .base import *  # noqa: F403
+from .base import BASE_DIR
 from .base import DATABASES
 from .base import INSTALLED_APPS
 from .base import REDIS_URL
@@ -70,6 +74,15 @@ STORAGES = {
     },
     "staticfiles": {
         "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
+    },
+    "midia_protegida": {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+        "OPTIONS": {
+            "location": os.environ.get(
+                "MIDIA_PROTEGIDA_ROOT",
+                Path(BASE_DIR) / "midia_protegida",
+            ),
+        },
     },
 }
 

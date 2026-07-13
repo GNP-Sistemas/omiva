@@ -1,7 +1,7 @@
 volumes:
   gnp_lms_local_postgres_data: {}
   gnp_lms_local_postgres_data_backups: {}
-  
+
 
 services:
   django:
