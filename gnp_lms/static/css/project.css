@@ -15,3 +15,98 @@
 html {
     height: 100vh;
 }
+
+/* ---- Identidade visual do site de cursos ---- */
+
+:root {
+  --brand-color: #4c1d95;
+  --brand-color-dark: #3b1670;
+  --brand-color-light: #7c3aed;
+}
+
+.bg-brand {
+  background-color: var(--brand-color) !important;
+}
+
+.text-brand {
+  color: var(--brand-color) !important;
+}
+
+.btn-brand {
+  background-color: var(--brand-color);
+  border-color: var(--brand-color);
+  color: #fff;
+}
+
+.btn-brand:hover {
+  background-color: var(--brand-color-dark);
+  border-color: var(--brand-color-dark);
+  color: #fff;
+}
+
+.btn-brand-outline {
+  border: 1px solid #fff;
+  color: #fff;
+}
+
+.btn-brand-outline:hover {
+  background-color: #fff;
+  color: var(--brand-color);
+}
+
+.footer-link {
+  color: #adb5bd;
+  text-decoration: none;
+}
+
+.footer-link:hover {
+  color: #fff;
+  text-decoration: underline;
+}
+
+/* ---- Hero (usado no bloco {% block hero %}) ---- */
+
+.hero {
+  background: linear-gradient(135deg, var(--brand-color) 0%, var(--brand-color-light) 100%);
+  color: #fff;
+  padding: 4rem 0;
+}
+
+/* ---- Cards de módulo ---- */
+
+.modulo-card {
+  border: none;
+  border-radius: 0.75rem;
+  overflow: hidden;
+  box-shadow: 0 0.25rem 0.75rem rgba(0, 0, 0, 0.08);
+  transition: transform 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
+  height: 100%;
+}
+
+.modulo-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 0.5rem 1.25rem rgba(0, 0, 0, 0.12);
+}
+
+.modulo-card .card-img-top {
+  height: 180px;
+  object-fit: cover;
+  background-color: #e9ecef;
+}
+
+/* ---- Botão flutuante (FAB) de cadastro rápido ---- */
+
+.fab-add {
+  position: fixed;
+  bottom: 2rem;
+  right: 2rem;
+  z-index: 1030;
+  width: 3.5rem;
+  height: 3.5rem;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.5rem;
+  box-shadow: 0 0.5rem 1.25rem rgba(0, 0, 0, 0.25);
+}
