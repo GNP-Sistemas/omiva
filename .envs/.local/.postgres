@@ -1,7 +1,0 @@
-# PostgreSQL
-# ------------------------------------------------------------------------------
-POSTGRES_HOST=postgres
-POSTGRES_PORT=5432
-POSTGRES_DB=gnp_lms
-POSTGRES_USER=nzwENMpkjQBYUaUSLeUxiCxAoGfKZApG
-POSTGRES_PASSWORD=01XlPBKfws3T4GavSgTUcd5JjAogJzzFtBcJc2zgewo6GPX7sJfl0rocgmYmpDch

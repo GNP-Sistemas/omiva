@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+
+{% load static i18n %}
+
+{% block css %}
+  <link rel="stylesheet"
+        href="{% static 'conteudos/css/aula_detalhar.css' %}" />
+{% endblock css %}
+{% block title %}
+  {{ aula.nome }}
+{% endblock title %}
+{% block content %}
+  <nav aria-label="breadcrumb" class="mb-3">
+    <ol class="breadcrumb small">
+      <li class="breadcrumb-item">
+        <a href="{% url 'conteudos:modulo_listar' %}">{% translate "Módulos" %}</a>
+      </li>
+      <li class="breadcrumb-item">
+        <a href="{% url 'conteudos:modulo_detalhar' aula.modulo.pk %}">{{ aula.modulo.nome }}</a>
+      </li>
+      <li class="breadcrumb-item active" aria-current="page">{{ aula.nome }}</li>
+    </ol>
+  </nav>
+  <div class="row g-4">
+    <div class="col-lg-8">
+      <div class="aula-video-wrapper mb-3">
+        {% with video=aula.videos.first %}
+          {% if video %}
+            <video class="aula-video"
+                   controls
+                   controlslist="nodownload"
+                   preload="metadata">
+              <source src="{{ video.video_url.url }}" />
+              {% translate "Seu navegador não suporta a reprodução de vídeo." %}
+            </video>
+          {% else %}
+            <div class="aula-video-placeholder d-flex flex-column align-items-center justify-content-center text-white">
+              <i class="bi bi-play-circle text-brand"></i>
+              <span class="mt-2">{% translate "Nenhum vídeo disponível para esta aula" %}</span>
+            </div>
+          {% endif %}
+        {% endwith %}
+      </div>
+      <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-2">
+        <h1 class="h3 mb-0">{{ aula.nome }}</h1>
+        {% if request.user.is_authenticated and request.user.is_staff %}
+          <div class="d-flex gap-2">
+            <a class="btn btn-outline-secondary btn-sm"
+               href="{% url 'conteudos:aula_atualizar' aula.pk %}">
+              <i class="bi bi-pencil me-1"></i>{% translate "Editar" %}
+            </a>
+            <a class="btn btn-outline-danger btn-sm"
+               href="{% url 'conteudos:aula_excluir' aula.pk %}">
+              <i class="bi bi-trash me-1"></i>{% translate "Excluir" %}
+            </a>
+          </div>
+        {% endif %}
+      </div>
+      <p class="text-muted small mb-3">
+        <i class="bi bi-collection me-1"></i>{{ aula.modulo.nome }}
+        <span class="mx-2">·</span>
+        <i class="bi bi-calendar3 me-1"></i>{{ aula.data_criacao|date:"d/m/Y" }}
+      </p>
+      <div class="card border-0 shadow-sm">
+        <div class="card-body">
+          <h2 class="h6 text-uppercase text-muted mb-3">{% translate "Sobre esta aula" %}</h2>
+          <p class="mb-0 aula-descricao">{{ aula.descricao }}</p>
+        </div>
+      </div>
+    </div>
+    <div class="col-lg-4">
+      <div class="card border-0 shadow-sm">
+        <div class="card-body">
+          <h2 class="h6 text-uppercase text-muted mb-3">
+            <i class="bi bi-paperclip me-1"></i>{% translate "Materiais de apoio" %}
+          </h2>
+          {% if aula.arquivos.all %}
+            <ul class="list-group list-group-flush">
+              {% for arquivo in aula.arquivos.all %}
+                <li class="list-group-item d-flex justify-content-between align-items-center px-0">
+                  <a href="{{ arquivo.arquivo_url.url }}"
+                     class="text-decoration-none text-truncate me-2"
+                     target="_blank"
+                     rel="noopener">
+                    <i class="bi bi-file-earmark-arrow-down me-2"></i>{{ arquivo.nome }}
+                  </a>
+                  {% if arquivo.preco > 0 %}
+                    <span class="badge bg-light text-dark border">R$ {{ arquivo.preco }}</span>
+                  {% else %}
+                    <i class="bi bi-download text-brand"></i>
+                  {% endif %}
+                </li>
+              {% endfor %}
+            </ul>
+          {% else %}
+            <p class="text-muted small mb-0">{% translate "Nenhum material disponível para esta aula." %}</p>
+          {% endif %}
+        </div>
+      </div>
+      <a class="btn btn-link ps-0 mt-3"
+         href="{% url 'conteudos:modulo_detalhar' aula.modulo.pk %}">
+        <i class="bi bi-arrow-left me-1"></i>{% translate "Voltar para o módulo" %}
+      </a>
+    </div>
+  </div>
+{% endblock content %}

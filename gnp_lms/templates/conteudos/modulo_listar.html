@@ -3,7 +3,8 @@
 {% load static i18n %}
 
 {% block css %}
-  <link rel="stylesheet" href="{% static 'conteudos/css/modulo_list.css' %}" />
+  <link rel="stylesheet"
+        href="{% static 'conteudos/css/modulo_listar.css' %}" />
 {% endblock css %}
 {% block title %}
   {% translate "Módulos" %}
@@ -30,7 +31,7 @@
               <h5 class="card-title">{{ modulo.nome }}</h5>
               <p class="card-text text-muted flex-grow-1">{{ modulo.descricao|truncatewords:20 }}</p>
               <a class="btn btn-brand mt-2"
-                 href="{% url 'conteudos:modulo_detail' modulo.pk %}">{% translate "Ver módulo" %}</a>
+                 href="{% url 'conteudos:modulo_detalhar' modulo.pk %}">{% translate "Ver módulo" %}</a>
             </div>
           </div>
         </div>
@@ -41,7 +42,7 @@
   {% endif %}
   {% if request.user.is_authenticated and request.user.is_staff %}
     <a class="btn btn-brand fab-add"
-       href="{% url 'conteudos:modulo_create' %}"
+       href="{% url 'conteudos:modulo_criar' %}"
        title="{% translate 'Novo módulo' %}"
        aria-label="{% translate 'Novo módulo' %}">
       <i class="bi bi-plus-lg"></i>

@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+
+{% load static i18n %}
+
+{% block css %}
+{% endblock css %}
+{% block title %}
+  {% translate "Aulas" %}
+{% endblock title %}
+{% block content %}
+  <div class="d-flex justify-content-between align-items-center mb-4">
+    <h1 class="h3 mb-0">{% translate "Listar aulas" %}</h1>
+  </div>
+  {% if aulas %}
+    <div class="row g-4">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>{% translate "Nome aula" %}</th>
+            <th>{% translate "Nome módulo" %}</th>
+            <th>{% translate "Descrição" %}</th>
+            <th>{% translate "Ações" %}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for aula in aulas %}
+            <tr>
+              <td>{{ aula.nome }}</td>
+              <td>{{ aula.modulo.nome }}</td>
+              <td>{{ aula.descricao|truncatewords:20 }}</td>
+              <td>
+                <a class="btn btn-primary"
+                   href="{% url 'conteudos:aula_detalhar' aula.pk %}">{% translate "Detalhar" %}</a>
+                <a class="btn btn-warning"
+                   href="{% url 'conteudos:aula_atualizar' aula.pk %}">{% translate "Atualizar" %}</a>
+                <a class="btn btn-danger"
+                   href="{% url 'conteudos:aula_excluir' aula.pk %}">{% translate "Excluir" %}</a>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="text-muted">{% translate "Nenhuma aula cadastrada ainda." %}</p>
+  {% endif %}
+  {% if request.user.is_authenticated and request.user.is_staff %}
+    <a class="btn btn-brand fab-add"
+       href="{% url 'conteudos:aula_criar' %}"
+       title="{% translate 'Nova aula' %}"
+       aria-label="{% translate 'Nova aula' %}">
+      <i class="bi bi-plus-lg"></i>
+    </a>
+  {% endif %}
+{% endblock content %}
