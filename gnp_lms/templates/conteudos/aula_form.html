@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+
+{% load static i18n %}
+{% load crispy_forms_tags %}
+
+{% block title %}
+  {% translate "Nova Aula" %}
+{% endblock title %}
+{% block content %}
+  <div class="container py-4">
+    <h1 class="h2 mb-4">{% translate "Nova Aula" %}</h1>
+    <form method="post" enctype="multipart/form-data">
+      {% csrf_token %}
+      {{ form.modulo | as_crispy_field }}
+      {{ form.nome | as_crispy_field }}
+      {{ form.descricao | as_crispy_field }}
+      {% if object %}
+        <div class="mb-3">
+          <label class="form-label">{% translate "Arquivos cadastrados" %}</label>
+          {% if object.arquivos.all %}
+            <ul class="list-group mb-2">
+              {% for arquivo in object.arquivos.all %}
+                <li class="list-group-item d-flex justify-content-between align-items-center">
+                  <a href="{{ arquivo.arquivo_url.url }}" target="_blank" rel="noopener">{{ arquivo.nome }}</a>
+                </li>
+              {% endfor %}
+            </ul>
+          {% else %}
+            <p class="text-muted">{% translate "Nenhum arquivo cadastrado." %}</p>
+          {% endif %}
+        </div>
+        <div class="mb-3">
+          <label class="form-label">{% translate "Vídeo cadastrado" %}</label>
+          {% if object.videos.all %}
+            <ul class="list-group mb-2">
+              {% for video in object.videos.all %}
+                <li class="list-group-item d-flex justify-content-between align-items-center">
+                  <a href="{{ video.video_url.url }}" target="_blank" rel="noopener">{{ video.nome }}</a>
+                </li>
+              {% endfor %}
+            </ul>
+          {% else %}
+            <p class="text-muted">{% translate "Nenhum vídeo cadastrado." %}</p>
+          {% endif %}
+        </div>
+      {% endif %}
+      {{ form.arquivos | as_crispy_field }}
+      {{ form.video | as_crispy_field }}
+      <button type="submit" class="btn btn-primary">{% translate "Salvar" %}</button>
+      <a class="btn btn-link" href="{% url 'conteudos:modulo_listar' %}">{% translate "Cancelar" %}</a>
+    </form>
+  </div>
+{% endblock content %}

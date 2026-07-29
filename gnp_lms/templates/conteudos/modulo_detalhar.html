@@ -4,7 +4,7 @@
 
 {% block css %}
   <link rel="stylesheet"
-        href="{% static 'conteudos/css/modulo_detail.css' %}" />
+        href="{% static 'conteudos/css/modulo_detalhar.css' %}" />
 {% endblock css %}
 {% block title %}
   {{ modulo.nome }}
@@ -25,14 +25,14 @@
     <div class="col-md-8">
       <h1 class="h2">{{ modulo.nome }}</h1>
       <p class="text-muted">{{ modulo.descricao }}</p>
-      {% if request.user.is_authenticated %}
+      {% if request.user.is_authenticated and request.user.is_staff %}
         <div class="d-flex gap-2 mt-3">
           <a class="btn btn-outline-secondary btn-sm"
-             href="{% url 'conteudos:modulo_update' modulo.pk %}">
+             href="{% url 'conteudos:modulo_atualizar' modulo.pk %}">
             <i class="bi bi-pencil me-1"></i>{% translate "Editar" %}
           </a>
           <a class="btn btn-outline-danger btn-sm"
-             href="{% url 'conteudos:modulo_delete' modulo.pk %}">
+             href="{% url 'conteudos:modulo_excluir' modulo.pk %}">
             <i class="bi bi-trash me-1"></i>{% translate "Excluir" %}
           </a>
         </div>
@@ -49,15 +49,27 @@
             <span class="fw-semibold">{{ aula.nome }}</span>
             <p class="text-muted small mb-0">{{ aula.descricao|truncatewords:15 }}</p>
           </div>
-          <span class="badge bg-light text-dark border">{{ aula.arquivos.count }} {% translate "arquivo(s)" %}</span>
+          <div>
+            <span class="badge bg-light text-dark border">{{ aula.arquivos.count }} {% translate "arquivo(s)" %}</span>
+            <a class="btn btn-outline-primary btn-sm"
+               href="{% url 'conteudos:aula_detalhar' aula.pk %}">
+              <i class="bi bi-eye me-1"></i>{% translate "Detalhar" %}
+            </a>
+          </div>
         </div>
       {% endfor %}
     </div>
   {% else %}
     <p class="text-muted">{% translate "Nenhuma aula cadastrada para este curso ainda." %}</p>
+    <a class="btn btn-primary"
+       href="{% url 'conteudos:aula_criar' %}"
+       title="{% translate 'Adicionar Aula' %}"
+       aria-label="{% translate 'Adicionar Aula' %}">
+      <i class="bi bi-plus-circle me-1"></i>{% translate "Adicionar Aula" %}
+    </a>
   {% endif %}
   <a class="btn btn-link ps-0 mt-3"
-     href="{% url 'conteudos:modulo_list' %}">
+     href="{% url 'conteudos:modulo_listar' %}">
     <i class="bi bi-arrow-left me-1"></i>{% translate "Voltar para módulos" %}
   </a>
 {% endblock content %}

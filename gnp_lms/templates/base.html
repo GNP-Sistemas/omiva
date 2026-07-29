@@ -63,11 +63,30 @@
                   <a class="nav-link" href="{% url 'home' %}">{% translate 'Início' %}</a>
                 </li>
                 <li class="nav-item">
-                  <a class="nav-link" href="{% url 'conteudos:modulo_list' %}">{% translate 'Módulos' %}</a>
+                  <a class="nav-link" href="{% url 'conteudos:modulo_listar' %}">{% translate 'Módulos' %}</a>
                 </li>
                 <li class="nav-item">
                   <a class="nav-link" href="{% url 'about' %}">{% translate 'Sobre' %}</a>
                 </li>
+                {% if request.user.is_authenticated %}
+                  {% if request.user.is_staff %}
+                    <li class="nav-item dropdown">
+                      <a class="nav-link dropdown-toggle"
+                         href="#"
+                         role="button"
+                         data-bs-toggle="dropdown"
+                         aria-expanded="false">Cadastros</a>
+                      <ul class="dropdown-menu">
+                        <li><a class="dropdown-item" href="{% url 'conteudos:aula_criar' %}">{% translate 'Criar aula' %}</a></li>
+                        <li><a class="dropdown-item" href="{% url 'conteudos:aula_listar_admin' %}">{% translate 'Listar aulas' %}</a></li>
+                        <li><a class="dropdown-item" href="{% url 'conteudos:modulo_criar' %}">{% translate 'Criar módulo' %}</a></li>
+                        <li><a class="dropdown-item"
+   href="{% url 'conteudos:modulo_listar_admin' %}">{% translate 'Listar módulos' %}</a></li>
+                      </ul>
+                    </li>
+                  {% endif %}
+                {% else %}
+                {% endif %}
               </ul>
               <ul class="navbar-nav mb-2 mb-md-0">
                 {% if request.user.is_authenticated %}
@@ -134,7 +153,7 @@
                   <a class="footer-link" href="{% url 'home' %}">{% translate 'Início' %}</a>
                 </li>
                 <li>
-                  <a class="footer-link" href="{% url 'conteudos:modulo_list' %}">{% translate 'Cursos' %}</a>
+                  <a class="footer-link" href="{% url 'conteudos:modulo_listar' %}">{% translate 'Cursos' %}</a>
                 </li>
                 <li>
                   <a class="footer-link" href="{% url 'about' %}">{% translate 'Sobre' %}</a>

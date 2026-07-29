@@ -1,6 +1,7 @@
 import os
 
 from django.db import models
+from django.utils.text import slugify
 
 from gnp_lms.usuarios.models import Usuario
 
@@ -104,6 +105,7 @@ class Aula(models.Model):
 
     modulo = models.ForeignKey(Modulo, on_delete=models.CASCADE, related_name="aulas")
     nome = models.CharField(max_length=100)
+    slug = models.SlugField(max_length=100, unique=True)
     descricao = models.TextField()
     data_criacao = models.DateTimeField(auto_now_add=True)
     data_atualizacao = models.DateTimeField(auto_now=True)
@@ -117,6 +119,12 @@ class Aula(models.Model):
 
     def __str__(self):
         return self.nome
+
+    def save(self, *args, **kwargs):
+        if not self.slug:
+            self.slug = slugify(self.nome)
+
+        super().save(*args, **kwargs)
 
 
 class AulaArquivo(models.Model):
