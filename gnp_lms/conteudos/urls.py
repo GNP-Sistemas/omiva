@@ -16,25 +16,28 @@ app_name = "conteudos"
 urlpatterns = [
     path("modulos/", ModuloListarView.as_view(), name="modulo_listar"),
     path(
-        "cadastros/modulos/",
+        "modulos/listar/",
         ModuloListarAdminView.as_view(),
         name="modulo_listar_admin",
     ),
-    path("modulo/novo/", ModuloCriarView.as_view(), name="modulo_criar"),
-    path("modulo/<int:pk>/", ModuloDetalharView.as_view(), name="modulo_detalhar"),
+    path("modulos/criar/", ModuloCriarView.as_view(), name="modulo_criar"),
+    path("modulos/<int:pk>/", ModuloDetalharView.as_view(), name="modulo_detalhar"),
     path(
-        "modulo/<int:pk>/editar/",
+        "modulos/<int:pk>/editar/",
         ModuloAtualizarView.as_view(),
         name="modulo_atualizar",
     ),
     path(
-        "modulo/<int:pk>/excluir/",
+        "modulos/<int:pk>/excluir/",
         ModuloExcluirView.as_view(),
         name="modulo_excluir",
     ),
-    path("cadastros/aulas/", AulaListarAdminView.as_view(), name="aula_listar_admin"),
-    path("aula/novo/", AulaCriarView.as_view(), name="aula_criar"),
-    path("aula/<int:pk>/", AulaDetalharView.as_view(), name="aula_detalhar"),
-    path("aula/<int:pk>/editar/", AulaUpdateView.as_view(), name="aula_atualizar"),
-    path("aula/<int:pk>/excluir/", AulaExcluirView.as_view(), name="aula_excluir"),
+    path("aulas/listar/", AulaListarAdminView.as_view(), name="aula_listar_admin"),
+    path(
+        "aulas/minhas-aulas/", AulaListarAdminView.as_view(), name="aula_listar_admin"
+    ),
+    path("aulas/criar/", AulaCriarView.as_view(), name="aula_criar"),
+    path("aulas/<int:pk>/", AulaDetalharView.as_view(), name="aula_detalhar"),
+    path("aulas/<int:pk>/editar/", AulaUpdateView.as_view(), name="aula_atualizar"),
+    path("aulas/<int:pk>/excluir/", AulaExcluirView.as_view(), name="aula_excluir"),
 ]
