@@ -4,6 +4,7 @@ from gnp_lms.conteudos.views import AulaCriarView
 from gnp_lms.conteudos.views import AulaDetalharView
 from gnp_lms.conteudos.views import AulaExcluirView
 from gnp_lms.conteudos.views import AulaListarAdminView
+from gnp_lms.conteudos.views import AulaListarView
 from gnp_lms.conteudos.views import AulaUpdateView
 from gnp_lms.conteudos.views import ModuloAtualizarView
 from gnp_lms.conteudos.views import ModuloCriarView
@@ -33,9 +34,7 @@ urlpatterns = [
         name="modulo_excluir",
     ),
     path("aulas/listar/", AulaListarAdminView.as_view(), name="aula_listar_admin"),
-    path(
-        "aulas/minhas-aulas/", AulaListarAdminView.as_view(), name="aula_listar_admin"
-    ),
+    path("aulas/minhas-aulas/", AulaListarView.as_view(), name="aula_listar"),
     path("aulas/criar/", AulaCriarView.as_view(), name="aula_criar"),
     path("aulas/<int:pk>/", AulaDetalharView.as_view(), name="aula_detalhar"),
     path("aulas/<int:pk>/editar/", AulaUpdateView.as_view(), name="aula_atualizar"),
