@@ -9,14 +9,14 @@
   <div class="hero text-center">
     <div class="container">
       <h1 class="display-5 fw-bold mb-3">{% translate "Aprenda no seu ritmo, com quem entende do assunto" %}</h1>
-      <p class="lead mb-4">{% translate "Cursos, planilhas e kits para você evoluir na carreira." %}</p>
+      <p class="lead mb-4">{% translate "Módulos, planilhas e kits para você evoluir na carreira." %}</p>
       <div class="home-search mx-auto">
         <div class="input-group input-group-lg">
           <span class="input-group-text bg-white border-end-0"><i class="bi bi-search"></i></span>
           <input type="search"
                  class="form-control border-start-0"
-                 placeholder="{% translate 'Pesquisar cursos...' %}"
-                 aria-label="{% translate 'Pesquisar cursos' %}" />
+                 placeholder="{% translate 'Pesquisar módulos...' %}"
+                 aria-label="{% translate 'Pesquisar módulos' %}" />
           <button class="btn btn-light" type="button">{% translate "Buscar" %}</button>
         </div>
         <small class="text-white-50 d-block mt-2">{% translate "(busca ainda não implementada)" %}</small>
@@ -25,10 +25,10 @@
   </div>
 {% endblock hero %}
 {% block content %}
-  {# ---- Cursos em alta ---- #}
+  {# ---- Módulos em alta ---- #}
   <section class="mb-5">
-    <h2 class="h4 mb-3"><i class="bi bi-fire text-brand me-2"></i>{% translate "Cursos em alta" %}</h2>
-    <div id="carouselCursosAlta"
+    <h2 class="h4 mb-3"><i class="bi bi-fire text-brand me-2"></i>{% translate "Módulos em alta" %}</h2>
+    <div id="carouselMódulosAlta"
          class="carousel slide home-carousel"
          data-bs-ride="false">
       <div class="carousel-inner">
@@ -42,11 +42,11 @@
                     <i class="bi bi-mortarboard-fill text-brand"></i>
                   </div>
                   <div class="card-body d-flex flex-column">
-                    <h5 class="card-title">{% translate "Curso em alta" %} #{{ forloop.counter }}</h5>
-                    <p class="card-text text-muted flex-grow-1">{% translate "Descrição breve do curso, conteúdo ainda a ser cadastrado." %}</p>
+                    <h5 class="card-title">{% translate "Módulo em alta" %} #{{ forloop.counter }}</h5>
+                    <p class="card-text text-muted flex-grow-1">{% translate "Descrição breve do módulo, conteúdo ainda a ser cadastrado." %}</p>
                     <div class="d-flex justify-content-between align-items-center mt-2">
                       <span class="fw-bold text-brand">R$ 000,00</span>
-                      <a href="#" class="btn btn-brand btn-sm">{% translate "Ver curso" %}</a>
+                      <a href="#" class="btn btn-brand btn-sm">{% translate "Ver módulo" %}</a>
                     </div>
                   </div>
                 </div>
@@ -64,11 +64,11 @@
                     <i class="bi bi-mortarboard-fill text-brand"></i>
                   </div>
                   <div class="card-body d-flex flex-column">
-                    <h5 class="card-title">{% translate "Curso em alta" %} #{{ forloop.counter|add:2 }}</h5>
-                    <p class="card-text text-muted flex-grow-1">{% translate "Descrição breve do curso, conteúdo ainda a ser cadastrado." %}</p>
+                    <h5 class="card-title">{% translate "Módulo em alta" %} #{{ forloop.counter|add:2 }}</h5>
+                    <p class="card-text text-muted flex-grow-1">{% translate "Descrição breve do módulo, conteúdo ainda a ser cadastrado." %}</p>
                     <div class="d-flex justify-content-between align-items-center mt-2">
                       <span class="fw-bold text-brand">R$ 000,00</span>
-                      <a href="#" class="btn btn-brand btn-sm">{% translate "Ver curso" %}</a>
+                      <a href="#" class="btn btn-brand btn-sm">{% translate "Ver módulo" %}</a>
                     </div>
                   </div>
                 </div>
@@ -79,23 +79,23 @@
       </div>
       <button class="carousel-control-prev"
               type="button"
-              data-bs-target="#carouselCursosAlta"
+              data-bs-target="#carouselMódulosAlta"
               data-bs-slide="prev">
         <span class="carousel-control-prev-icon" aria-hidden="true"></span>
         <span class="visually-hidden">{% translate "Anterior" %}</span>
       </button>
       <button class="carousel-control-next"
               type="button"
-              data-bs-target="#carouselCursosAlta"
+              data-bs-target="#carouselMódulosAlta"
               data-bs-slide="next">
         <span class="carousel-control-next-icon" aria-hidden="true"></span>
         <span class="visually-hidden">{% translate "Próximo" %}</span>
       </button>
     </div>
   </section>
-  {# ---- Cursos em promoção ---- #}
+  {# ---- Módulos em promoção ---- #}
   <section class="mb-5">
-    <h2 class="h4 mb-3"><i class="bi bi-percent text-brand me-2"></i>{% translate "Cursos em promoção" %}</h2>
+    <h2 class="h4 mb-3"><i class="bi bi-percent text-brand me-2"></i>{% translate "Módulos em promoção" %}</h2>
     <div id="carouselPromocao"
          class="carousel slide home-carousel"
          data-bs-ride="false">
@@ -110,14 +110,14 @@
                     <i class="bi bi-mortarboard-fill text-brand"></i>
                   </div>
                   <div class="card-body d-flex flex-column">
-                    <h5 class="card-title">{% translate "Curso em promoção" %} #{{ forloop.counter }}</h5>
-                    <p class="card-text text-muted flex-grow-1">{% translate "Descrição breve do curso, conteúdo ainda a ser cadastrado." %}</p>
+                    <h5 class="card-title">{% translate "Módulo em promoção" %} #{{ forloop.counter }}</h5>
+                    <p class="card-text text-muted flex-grow-1">{% translate "Descrição breve do módulo, conteúdo ainda a ser cadastrado." %}</p>
                     <div class="d-flex justify-content-between align-items-center mt-2">
                       <span>
                         <span class="price-old text-muted me-1">R$ 000,00</span>
                         <span class="fw-bold text-brand">R$ 000,00</span>
                       </span>
-                      <a href="#" class="btn btn-brand btn-sm">{% translate "Ver curso" %}</a>
+                      <a href="#" class="btn btn-brand btn-sm">{% translate "Ver módulo" %}</a>
                     </div>
                   </div>
                 </div>
@@ -135,14 +135,14 @@
                     <i class="bi bi-mortarboard-fill text-brand"></i>
                   </div>
                   <div class="card-body d-flex flex-column">
-                    <h5 class="card-title">{% translate "Curso em promoção" %} #{{ forloop.counter|add:2 }}</h5>
-                    <p class="card-text text-muted flex-grow-1">{% translate "Descrição breve do curso, conteúdo ainda a ser cadastrado." %}</p>
+                    <h5 class="card-title">{% translate "Módulo em promoção" %} #{{ forloop.counter|add:2 }}</h5>
+                    <p class="card-text text-muted flex-grow-1">{% translate "Descrição breve do módulo, conteúdo ainda a ser cadastrado." %}</p>
                     <div class="d-flex justify-content-between align-items-center mt-2">
                       <span>
                         <span class="price-old text-muted me-1">R$ 000,00</span>
                         <span class="fw-bold text-brand">R$ 000,00</span>
                       </span>
-                      <a href="#" class="btn btn-brand btn-sm">{% translate "Ver curso" %}</a>
+                      <a href="#" class="btn btn-brand btn-sm">{% translate "Ver módulo" %}</a>
                     </div>
                   </div>
                 </div>
@@ -233,7 +233,7 @@
       </button>
     </div>
   </section>
-  {# ---- Kits (produto + curso) ---- #}
+  {# ---- Kits (produto + módulo) ---- #}
   <section class="mb-5">
     <h2 class="h4 mb-3"><i class="bi bi-box-seam-fill text-brand me-2"></i>{% translate "Kits" %}</h2>
     <div id="carouselKits"
@@ -250,9 +250,9 @@
                     <i class="bi bi-box-seam-fill text-brand"></i>
                   </div>
                   <div class="card-body d-flex flex-column">
-                    <h5 class="card-title">{% translate "Kit curso + planilha" %} #{{ forloop.counter }}</h5>
+                    <h5 class="card-title">{% translate "Kit módulo + planilha" %} #{{ forloop.counter }}</h5>
                     <ul class="home-kit-includes text-muted mb-2 ps-3">
-                      <li>{% translate "1 curso incluso" %}</li>
+                      <li>{% translate "1 módulo incluso" %}</li>
                       <li>{% translate "1 planilha inclusa" %}</li>
                     </ul>
                     <div class="d-flex justify-content-between align-items-center mt-auto">
@@ -275,9 +275,9 @@
                     <i class="bi bi-box-seam-fill text-brand"></i>
                   </div>
                   <div class="card-body d-flex flex-column">
-                    <h5 class="card-title">{% translate "Kit curso + planilha" %} #{{ forloop.counter|add:2 }}</h5>
+                    <h5 class="card-title">{% translate "Kit módulo + planilha" %} #{{ forloop.counter|add:2 }}</h5>
                     <ul class="home-kit-includes text-muted mb-2 ps-3">
-                      <li>{% translate "1 curso incluso" %}</li>
+                      <li>{% translate "1 módulo incluso" %}</li>
                       <li>{% translate "1 planilha inclusa" %}</li>
                     </ul>
                     <div class="d-flex justify-content-between align-items-center mt-auto">
