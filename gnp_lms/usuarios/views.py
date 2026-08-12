@@ -28,7 +28,7 @@ usuario_detail_view = UsuarioDetailView.as_view()
 class UsuarioUpdateView(LoginRequiredMixin, SuccessMessageMixin, UpdateView):
     model = Usuario
     fields = ["nome"]
-    success_message = _("Information successfully updated")
+    success_message = _("Informação atualizada com sucesso!")
 
     def get_success_url(self) -> str:
         assert self.request.user.is_authenticated  # type guard
