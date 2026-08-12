@@ -1,3 +1,5 @@
+from django.contrib.auth.mixins import PermissionRequiredMixin
+
 from django.urls import reverse_lazy
 from django.views.generic import CreateView
 from django.views.generic import DeleteView
@@ -7,7 +9,10 @@ from django.views.generic import UpdateView
 
 from gnp_lms.conteudos.forms import AulaForm
 from gnp_lms.conteudos.forms import ModuloForm
-from gnp_lms.conteudos.models import Aula, Video, Arquivo, AulaArquivo
+from gnp_lms.conteudos.models import Aula
+from gnp_lms.conteudos.models import Video
+from gnp_lms.conteudos.models import Arquivo
+from gnp_lms.conteudos.models import AulaArquivo
 from gnp_lms.conteudos.models import Modulo
 
 
@@ -17,36 +22,41 @@ class ModuloListarView(ListView):
     context_object_name = "modulos"
 
 
-class ModuloListarAdminView(ListView):
+class ModuloListarAdminView(PermissionRequiredMixin, ListView):
     model = Modulo
     template_name = "conteudos/modulo_listar_admin.html"
     context_object_name = "modulos"
+    permission_required = ["conteudos.view_modulo"]
 
 
-class ModuloDetalharView(DetailView):
+class ModuloDetalharView(PermissionRequiredMixin, DetailView):
     model = Modulo
     template_name = "conteudos/modulo_detalhar.html"
     context_object_name = "modulo"
+    permission_required = ["conteudos.view_modulo"]
 
 
-class ModuloCriarView(CreateView):
+class ModuloCriarView(PermissionRequiredMixin, CreateView):
     model = Modulo
     template_name = "conteudos/modulo_form.html"
     form_class = ModuloForm
     success_url = reverse_lazy("conteudos:modulo_listar")
+    permission_required = ["conteudos.add_modulo"]
 
 
-class ModuloAtualizarView(UpdateView):
+class ModuloAtualizarView(PermissionRequiredMixin, UpdateView):
     model = Modulo
     template_name = "conteudos/modulo_form.html"
     form_class = ModuloForm
     success_url = reverse_lazy("conteudos:modulo_listar")
+    permission_required = ["conteudos.change_modulo"]
 
 
-class ModuloExcluirView(DeleteView):
+class ModuloExcluirView(PermissionRequiredMixin, DeleteView):
     model = Modulo
     template_name = "conteudos/modulo_excluir.html"
     success_url = reverse_lazy("conteudos:modulo_listar")
+    permission_required = ["conteudos.delete_modulo"]
 
 
 class AulaListarView(ListView):
@@ -55,30 +65,33 @@ class AulaListarView(ListView):
     context_object_name = "aulas"
 
 
-class AulaListarAdminView(ListView):
+class AulaListarAdminView(PermissionRequiredMixin, ListView):
     model = Aula
     template_name = "conteudos/aula_listar_admin.html"
     context_object_name = "aulas"
+    permission_required = ["conteudos.view_aula"]
 
 
-class AulaDetalharView(DetailView):
+class AulaDetalharView(PermissionRequiredMixin, DetailView):
     model = Aula
     template_name = "conteudos/aula_detalhar.html"
     context_object_name = "aula"
 
 
-class AulaCriarView(CreateView):
+class AulaCriarView(PermissionRequiredMixin, CreateView):
     model = Aula
     template_name = "conteudos/aula_form.html"
     form_class = AulaForm
     success_url = reverse_lazy("conteudos:aula_listar_admin")
+    permission_required = ["conteudos.add_aula"]
 
 
-class AulaUpdateView(UpdateView):
+class AulaUpdateView(PermissionRequiredMixin, UpdateView):
     model = Aula
     template_name = "conteudos/aula_form.html"
     form_class = AulaForm
     success_url = reverse_lazy("conteudos:aula_listar_admin")
+    permission_required = ["conteudos.change_aula"]
 
     def get_initial(self):
         initial = super().get_initial()
@@ -111,7 +124,8 @@ class AulaUpdateView(UpdateView):
         return response
 
 
-class AulaExcluirView(DeleteView):
+class AulaExcluirView(PermissionRequiredMixin, DeleteView):
     model = Aula
     template_name = "conteudos/aula_excluir.html"
     success_url = reverse_lazy("conteudos:aula_listar_admin")
+    permission_required = ["conteudos.delete_aula"]
