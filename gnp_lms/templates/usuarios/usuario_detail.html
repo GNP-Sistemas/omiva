@@ -26,10 +26,7 @@
           <a class="btn btn-primary" href="{% url 'mfa_index' %}" role="button">MFA</a>
           <!-- Your Stuff: Custom user template urls -->
           <a class="btn btn-secondary"
-             href="{% url 'conteudos:modulo_detalhar' request.user.pk %}"
-             role="button">Meus Módulos</a>
-          <a class="btn btn-secondary"
-             href="{% url 'conteudos:aula_listar' request.user.pk %}"
+             href="{% url 'conteudos:aula_listar' %}"
              role="button">Minhas Aulas</a>
         </div>
       </div>
