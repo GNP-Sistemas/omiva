@@ -1,9 +1,74 @@
 from django.contrib import admin
+
 from gnp_lms.conteudos.models import Arquivo
+from gnp_lms.conteudos.models import ArquivoUsuario
+from gnp_lms.conteudos.models import Aula
+from gnp_lms.conteudos.models import AulaArquivo
+from gnp_lms.conteudos.models import Modulo
+from gnp_lms.conteudos.models import ModuloUsuario
+from gnp_lms.conteudos.models import Progresso
+from gnp_lms.conteudos.models import Video
 
 
 @admin.register(Arquivo)
 class ArquivoAdmin(admin.ModelAdmin):
     list_display = ["nome", "arquivo_url", "data_criacao", "data_atualizacao"]
     search_fields = ["nome"]
+    ordering = ["data_atualizacao"]
+
+
+@admin.register(Modulo)
+class ModuloAdmin(admin.ModelAdmin):
+    list_display = ["nome", "preco", "data_criacao", "data_atualizacao"]
+    search_fields = ["nome"]
+    ordering = ["data_atualizacao"]
+
+
+@admin.register(Aula)
+class AulaAdmin(admin.ModelAdmin):
+    list_display = ["nome", "modulo", "data_criacao", "data_atualizacao"]
+    search_fields = ["nome"]
+    ordering = ["data_atualizacao"]
+    prepopulated_fields = {"slug": ("nome",)}
+
+
+@admin.register(AulaArquivo)
+class AulaArquivoAdmin(admin.ModelAdmin):
+    list_display = ["aula", "arquivo", "data_criacao", "data_atualizacao"]
+    search_fields = ["aula__nome", "arquivo__nome"]
+    ordering = ["data_atualizacao"]
+
+
+@admin.register(Video)
+class VideoAdmin(admin.ModelAdmin):
+    list_display = ["nome", "aula", "video_url", "data_criacao", "data_atualizacao"]
+    search_fields = ["nome"]
+    ordering = ["data_atualizacao"]
+
+
+@admin.register(ModuloUsuario)
+class ModuloUsuarioAdmin(admin.ModelAdmin):
+    list_display = ["usuario", "modulo", "data_criacao", "valido_ate"]
+    search_fields = ["usuario__nome", "modulo__nome"]
+    ordering = ["data_criacao"]
+
+
+@admin.register(ArquivoUsuario)
+class ArquivoUsuarioAdmin(admin.ModelAdmin):
+    list_display = ["usuario", "arquivo", "data_criacao", "valido_ate"]
+    search_fields = ["usuario__nome", "arquivo__nome"]
+    ordering = ["data_criacao"]
+
+
+@admin.register(Progresso)
+class ProgressoAdmin(admin.ModelAdmin):
+    list_display = [
+        "usuario",
+        "aula",
+        "concluido",
+        "data_criacao",
+        "data_conclusao",
+    ]
+    list_filter = ["concluido"]
+    search_fields = ["usuario__nome", "aula__nome"]
     ordering = ["data_atualizacao"]
