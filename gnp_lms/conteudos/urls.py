@@ -12,6 +12,7 @@ from gnp_lms.conteudos.views import ModuloDetalharView
 from gnp_lms.conteudos.views import ModuloExcluirView
 from gnp_lms.conteudos.views import ModuloListarView
 from gnp_lms.conteudos.views import ModuloListarAdminView
+from gnp_lms.conteudos.views import ModuloUsuarioListarView
 
 app_name = "conteudos"
 urlpatterns = [
@@ -32,6 +33,9 @@ urlpatterns = [
         "modulos/<int:pk>/excluir/",
         ModuloExcluirView.as_view(),
         name="modulo_excluir",
+    ),
+    path(
+        "modulos/meus-modulos/", ModuloUsuarioListarView.as_view(), name="modulo_listar_usuario"
     ),
     path("aulas/listar/", AulaListarAdminView.as_view(), name="aula_listar_admin"),
     path("aulas/minhas-aulas/", AulaListarView.as_view(), name="aula_listar"),
