@@ -1,4 +1,6 @@
 from django.contrib.auth.mixins import PermissionRequiredMixin
+from gnp_lms.conteudos.mixins import ArquivoLiberadoMixin
+from gnp_lms.conteudos.mixins import ModuloLiberadoMixin
 
 from django.urls import reverse_lazy
 from django.views.generic import CreateView
@@ -14,6 +16,7 @@ from gnp_lms.conteudos.models import Video
 from gnp_lms.conteudos.models import Arquivo
 from gnp_lms.conteudos.models import AulaArquivo
 from gnp_lms.conteudos.models import Modulo
+from gnp_lms.conteudos.models import ModuloUsuario
 
 
 class ModuloListarView(ListView):
@@ -23,13 +26,13 @@ class ModuloListarView(ListView):
 
 
 class ModuloListarAdminView(PermissionRequiredMixin, ListView):
-    model = Modulo
+    model = ModuloUsuario
     template_name = "conteudos/modulo_listar_admin.html"
     context_object_name = "modulos"
     permission_required = ["conteudos.view_modulo"]
 
 
-class ModuloDetalharView(PermissionRequiredMixin, DetailView):
+class ModuloDetalharView(DetailView):
     model = Modulo
     template_name = "conteudos/modulo_detalhar.html"
     context_object_name = "modulo"
@@ -58,6 +61,21 @@ class ModuloExcluirView(PermissionRequiredMixin, DeleteView):
     success_url = reverse_lazy("conteudos:modulo_listar")
     permission_required = ["conteudos.delete_modulo"]
 
+class ModuloUsuarioListarView(ListView):
+    model = Modulo
+    template_name = "conteudos/modulo_listar_usuario.html"
+    context_object_name = "modulos"
+    
+    def get_queryset(self):
+        queryset = ModuloUsuario.objects.filter(usuario=self.request.user)
+        return queryset
+    
+
+class ModuloUsuarioDetalharView(ModuloLiberadoMixin, DetailView):
+    model = Modulo
+    template_name = "conteudos/modulo_detalhar_usuario.html"
+    context_object_name = "modulo"
+    permission_required = ["conteudos.view_modulo"]
 
 class AulaListarView(ListView):
     model = Aula

@@ -19,7 +19,7 @@ urlpatterns = [
     path("usuarios/", include("gnp_lms.usuarios.urls", namespace="usuarios")),
     path("contas/", include("allauth.urls")),
     # Your stuff: custom urls includes go here
-    path("cursos/", include("gnp_lms.conteudos.urls", namespace="conteudos")),
+    path("conteudos/", include("gnp_lms.conteudos.urls", namespace="conteudos")),
     # Media files
     *static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT),
 ]
