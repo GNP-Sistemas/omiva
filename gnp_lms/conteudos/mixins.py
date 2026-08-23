@@ -18,5 +18,14 @@ class ModuloUsuarioLiberadoMixin:
         if not request.user.is_authenticated:
             raise Http404
         elif not ModuloUsuario.objects.filter(usuario=self.request.user, modulo=self.get_object()) or not request.user.is_superuser:
-            raise PermissionDenied("Arquivo não liberado para o usuário.")
+            raise PermissionDenied("Módulo não liberado para o usuário.")
+        return super().dispatch(request, *args, **kwargs)
+
+class AulaUsuarioLiberadoMixin:
+    """Verifica se a aula está liberada para o usuário."""
+    def dispatch(self, request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            raise Http404
+        elif not ModuloUsuario.objects.filter(usuario=self.request.user, modulo=self.get_object().modulo) or not request.user.is_superuser:
+            raise PermissionDenied("Aula não liberada para o usuário.")
         return super().dispatch(request, *args, **kwargs)
