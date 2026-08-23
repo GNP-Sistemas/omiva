@@ -3,7 +3,7 @@ from gnp_lms.conteudos.models import ModuloUsuario
 from django.core.exceptions import PermissionDenied 
 from django.http import Http404
 
-class ArquivoLiberadoMixin:
+class ArquivoUsuarioLiberadoMixin:
     """Verifica se o arquivo está liberado para o usuário."""
     def dispatch(self, request, *args, **kwargs):
         if not request.user.is_authenticated:
@@ -12,7 +12,7 @@ class ArquivoLiberadoMixin:
             raise PermissionDenied("Arquivo não liberado para o usuário.")
         return super().dispatch(request, *args, **kwargs)
 
-class ModuloLiberadoMixin:
+class ModuloUsuarioLiberadoMixin:
     """Verifica se o módulo está liberado para o usuário."""
     def dispatch(self, request, *args, **kwargs):
         if not request.user.is_authenticated:
