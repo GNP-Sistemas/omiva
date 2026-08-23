@@ -1,6 +1,7 @@
 from django.contrib.auth.mixins import PermissionRequiredMixin
-from gnp_lms.conteudos.mixins import ArquivoLiberadoMixin
-from gnp_lms.conteudos.mixins import ModuloLiberadoMixin
+from django.contrib.auth.mixins import LoginRequiredMixin
+from gnp_lms.conteudos.mixins import ArquivoUsuarioLiberadoMixin
+from gnp_lms.conteudos.mixins import ModuloUsuarioLiberadoMixin
 
 from django.urls import reverse_lazy
 from django.views.generic import CreateView
@@ -61,7 +62,7 @@ class ModuloExcluirView(PermissionRequiredMixin, DeleteView):
     success_url = reverse_lazy("conteudos:modulo_listar")
     permission_required = ["conteudos.delete_modulo"]
 
-class ModuloUsuarioListarView(ListView):
+class ModuloUsuarioListarView(LoginRequiredMixin, ListView):
     model = Modulo
     template_name = "conteudos/modulo_listar_usuario.html"
     context_object_name = "modulos"
@@ -71,7 +72,7 @@ class ModuloUsuarioListarView(ListView):
         return queryset
     
 
-class ModuloUsuarioDetalharView(ModuloLiberadoMixin, DetailView):
+class ModuloUsuarioDetalharView(LoginRequiredMixin, ModuloUsuarioLiberadoMixin, DetailView):
     model = Modulo
     template_name = "conteudos/modulo_detalhar_usuario.html"
     context_object_name = "modulo"
