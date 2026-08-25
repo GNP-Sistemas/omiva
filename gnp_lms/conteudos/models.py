@@ -149,6 +149,27 @@ class AulaArquivo(models.Model):
     def __str__(self):
         return f"{self.aula} - {self.arquivo}"
 
+class AulaUsuario(models.Model):
+    aula = models.ForeignKey(
+        Aula,
+        on_delete=models.CASCADE,
+        related_name="aula_usuarios",
+    )
+    usuario = models.ForeignKey(
+        Usuario,
+        on_delete=models.CASCADE,
+        related_name="aula_usuarios",
+        null=True,
+        blank=True,
+    )
+    data_criacao = models.DateTimeField(auto_now_add=True)
+    data_atualizacao = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = ("aula", "usuario")
+
+    def __str__(self):
+        return f"{self.aula} - {self.usuario}"
 
 class Video(models.Model):
     """Representa um vídeo de arquivo de aula

@@ -1,0 +1,64 @@
+.aula-video-wrapper {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background-color: #111;
+    border-radius: 0.75rem;
+    overflow: hidden;
+    box-shadow: 0 0.25rem 0.75rem rgba(0, 0, 0, 0.15);
+}
+
+.aula-video {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    background-color: #000;
+}
+
+.aula-video-placeholder {
+    width: 100%;
+    height: 100%;
+}
+
+.aula-video-placeholder .bi-play-circle {
+    font-size: 3.5rem;
+}
+
+.aula-descricao {
+    white-space: pre-line;
+}
+
+.aula-nav-tabs .nav-link {
+    color: var(--bs-body-color);
+    border: none;
+    border-bottom: 3px solid transparent;
+    border-radius: 0;
+}
+
+.aula-nav-tabs .nav-link.active,
+.aula-nav-tabs .nav-link:hover {
+    color: var(--brand-color);
+    border-bottom-color: var(--brand-color);
+    background: transparent;
+}
+
+.curriculo-lista {
+    max-height: 32rem;
+    overflow-y: auto;
+}
+
+.curriculo-item {
+    border-left: 3px solid transparent;
+}
+
+.curriculo-item.active,
+.curriculo-item.active:hover {
+    background-color: rgba(76, 29, 149, 0.08);
+    border-left-color: var(--brand-color);
+    color: var(--brand-color);
+    font-weight: 600;
+}
+
+.curriculo-item .bi-play-circle-fill {
+    font-size: 0.85rem;
+}

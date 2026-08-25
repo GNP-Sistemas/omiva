@@ -17,6 +17,7 @@ from gnp_lms.conteudos.models import Aula
 from gnp_lms.conteudos.models import Video
 from gnp_lms.conteudos.models import Arquivo
 from gnp_lms.conteudos.models import AulaArquivo
+from gnp_lms.conteudos.models import AulaUsuario
 from gnp_lms.conteudos.models import Modulo
 from gnp_lms.conteudos.models import ModuloUsuario
 
@@ -63,24 +64,30 @@ class ModuloExcluirView(PermissionRequiredMixin, DeleteView):
     success_url = reverse_lazy("conteudos:modulo_listar")
     permission_required = ["conteudos.delete_modulo"]
 
-class ModuloListarUsuarioView(LoginRequiredMixin, ListView):
+class ModuloUsuarioListarView(LoginRequiredMixin, ListView):
     model = Modulo
-    template_name = "conteudos/modulo_listar_usuario.html"
+    template_name = "conteudos/modulo_usuario_listar.html"
     context_object_name = "modulos"
     
     def get_queryset(self):
         queryset = ModuloUsuario.objects.filter(usuario=self.request.user)
         return queryset
 
-class ModuloDetalharUsuarioView(LoginRequiredMixin, ModuloUsuarioLiberadoMixin, DetailView):
-    model = Modulo
-    template_name = "conteudos/modulo_detalhar_usuario.html"
+class ModuloUsuarioDetalharView(LoginRequiredMixin, ModuloUsuarioLiberadoMixin, DetailView):
+    model = ModuloUsuario
+    template_name = "conteudos/modulo_usuario_detalhar.html"
     context_object_name = "modulo"
 
-class AulaListarView(ListView):
+class AulaUsuarioListarView(LoginRequiredMixin, ListView):
     model = Aula
-    template_name = "conteudos/aula_listar.html"
+    template_name = "conteudos/aula_usuario_listar.html"
     context_object_name = "aulas"
+
+class AulaUsuarioEstudarView(LoginRequiredMixin, AulaUsuarioLiberadoMixin, DetailView):
+    model = Aula # Não tem necessidade de acessar AulaUsuario, pois a verificação de liberação já é feita pelo mixin AulaUsuarioLiberadoMixin
+    template_name = "conteudos/aula_usuario_estudar.html"
+    context_object_name = "aula"
+
 
 class AulaListarAdminView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
     model = Aula
@@ -88,9 +95,9 @@ class AulaListarAdminView(LoginRequiredMixin, PermissionRequiredMixin, ListView)
     context_object_name = "aulas"
     permission_required = ["conteudos.view_aula"]
 
-class AulaDetalharUsuarioView(LoginRequiredMixin, AulaUsuarioLiberadoMixin, DetailView):
+class AulaDetalharView(LoginRequiredMixin, AulaUsuarioLiberadoMixin, DetailView):
     model = Aula
-    template_name = "conteudos/aula_detalhar_usuario.html"
+    template_name = "conteudos/aula_detalhar.html"
     context_object_name = "aula"
 
 class AulaCriarView(LoginRequiredMixin, PermissionRequiredMixin, CreateView):
