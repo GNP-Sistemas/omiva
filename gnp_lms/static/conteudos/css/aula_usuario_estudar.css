@@ -28,20 +28,6 @@
     white-space: pre-line;
 }
 
-.aula-nav-tabs .nav-link {
-    color: var(--bs-body-color);
-    border: none;
-    border-bottom: 3px solid transparent;
-    border-radius: 0;
-}
-
-.aula-nav-tabs .nav-link.active,
-.aula-nav-tabs .nav-link:hover {
-    color: var(--brand-color);
-    border-bottom-color: var(--brand-color);
-    background: transparent;
-}
-
 .curriculo-lista {
     max-height: 32rem;
     overflow-y: auto;
