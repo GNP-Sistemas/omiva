@@ -18,15 +18,26 @@ class ModuloUsuarioLiberadoMixin:
     def dispatch(self, request, *args, **kwargs):
         if not request.user.is_authenticated:
             raise Http404
-        elif not ModuloUsuario.objects.filter(usuario=self.request.user, modulo=self.get_object().modulo) or not request.user.is_superuser:
+        elif not ModuloUsuario.objects.filter(usuario=self.request.user, modulo=self.get_object().modulo) and not request.user.is_superuser:
             raise PermissionDenied("Módulo não liberado para o usuário.")
         return super().dispatch(request, *args, **kwargs)
 
 class AulaUsuarioLiberadoMixin:
-    """Verifica se a aula está liberada para o usuário."""
+    """Filtra as aulas liberadas para o usuário (List e Detail)."""
+
     def dispatch(self, request, *args, **kwargs):
         if not request.user.is_authenticated:
             raise Http404
-        elif not AulaUsuario.objects.filter(usuario=self.request.user, aula=self.get_object()) or not request.user.is_superuser:
-            raise PermissionDenied("Aula não liberada para o usuário.")
         return super().dispatch(request, *args, **kwargs)
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+
+        if self.request.user.is_superuser:
+            return queryset
+
+        aulas_liberadas_ids = AulaUsuario.objects.filter(
+            usuario=self.request.user
+        ).values_list("aula_id", flat=True)
+
+        return queryset.filter(id__in=aulas_liberadas_ids)
