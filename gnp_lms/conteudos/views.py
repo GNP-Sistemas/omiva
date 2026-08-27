@@ -29,7 +29,7 @@ class ModuloListarView(ListView):
 
 
 class ModuloListarAdminView(PermissionRequiredMixin, ListView):
-    model = ModuloUsuario
+    model = Modulo
     template_name = "conteudos/modulo_listar_admin.html"
     context_object_name = "modulos"
     permission_required = ["conteudos.view_modulo"]
@@ -78,7 +78,7 @@ class ModuloUsuarioDetalharView(LoginRequiredMixin, ModuloUsuarioLiberadoMixin, 
     template_name = "conteudos/modulo_usuario_detalhar.html"
     context_object_name = "modulo"
 
-class AulaUsuarioListarView(LoginRequiredMixin, ListView):
+class AulaUsuarioListarView(LoginRequiredMixin, AulaUsuarioLiberadoMixin, ListView):
     model = Aula
     template_name = "conteudos/aula_usuario_listar.html"
     context_object_name = "aulas"
