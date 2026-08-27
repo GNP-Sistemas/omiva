@@ -27,7 +27,7 @@
               <h5 class="card-title">{{ aula.nome }}</h5>
               <p class="card-text text-muted flex-grow-1">{{ aula.descricao|truncatewords:20 }}</p>
               <a class="btn btn-brand mt-2"
-                 href="{% url 'conteudos:aula_detalhar' aula.pk %}">{% translate "Ver módulo" %}</a>
+                 href="{% url 'conteudos:aula_usuario_estudar' aula.pk %}">{% translate "Ver módulo" %}</a>
             </div>
           </div>
         </div>
