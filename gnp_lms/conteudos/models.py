@@ -153,12 +153,12 @@ class AulaUsuario(models.Model):
     aula = models.ForeignKey(
         Aula,
         on_delete=models.CASCADE,
-        related_name="aula_usuarios",
+        related_name="aulas_usuarios",
     )
     usuario = models.ForeignKey(
         Usuario,
         on_delete=models.CASCADE,
-        related_name="aula_usuarios",
+        related_name="aulas_usuarios",
         null=True,
         blank=True,
     )
