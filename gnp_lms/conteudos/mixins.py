@@ -9,7 +9,12 @@ class ArquivoUsuarioLiberadoMixin:
     def dispatch(self, request, *args, **kwargs):
         if not request.user.is_authenticated:
             raise Http404
-        elif not ArquivoUsuario.objects.filter(usuario=self.request.user, arquivo=self.get_object()) or not request.user.is_superuser:
+        elif (
+            not request.user.is_superuser
+            and not ArquivoUsuario.objects.filter(
+                usuario=self.request.user, arquivo=self.get_object()
+            ).exists()
+        ):
             raise PermissionDenied("Arquivo não liberado para o usuário.")
         return super().dispatch(request, *args, **kwargs)
 
@@ -18,7 +23,12 @@ class ModuloUsuarioLiberadoMixin:
     def dispatch(self, request, *args, **kwargs):
         if not request.user.is_authenticated:
             raise Http404
-        elif not ModuloUsuario.objects.filter(usuario=self.request.user, modulo=self.get_object().modulo) and not request.user.is_superuser:
+        elif (
+            not request.user.is_superuser
+            and not ModuloUsuario.objects.filter(
+                usuario=self.request.user, modulo=self.get_object().modulo
+            ).exists()
+        ):
             raise PermissionDenied("Módulo não liberado para o usuário.")
         return super().dispatch(request, *args, **kwargs)
 
