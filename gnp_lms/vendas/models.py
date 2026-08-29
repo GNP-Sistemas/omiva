@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q
@@ -107,6 +109,22 @@ class PedidoCarrinhoBase(models.Model):
 
     class Meta:
         abstract = True
+
+    def recalcular_preco(self):
+        """Recalcula e persiste `preco` a partir dos itens/descontos/acréscimos atuais."""
+        itens = list(self.itens.all())
+        subtotal = sum((item.preco for item in itens), Decimal("0.00"))
+        desconto_itens = sum(
+            (desconto.valor for item in itens for desconto in item.descontos.all()),
+            Decimal("0.00"),
+        )
+        acrescimo_itens = sum(
+            (acrescimo.valor for item in itens for acrescimo in item.acrescimos.all()),
+            Decimal("0.00"),
+        )
+        desconto_pedido = sum((desconto.valor for desconto in self.descontos.all()), Decimal("0.00"))
+        self.preco = subtotal - desconto_itens + acrescimo_itens - desconto_pedido
+        self.save(update_fields=["preco", "data_atualizacao"])
 
 
 class HistoricoBase(models.Model):

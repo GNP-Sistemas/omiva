@@ -1,3 +1,241 @@
-from django.shortcuts import render
+from decimal import Decimal
 
-# Create your views here.
+from django.contrib.auth.mixins import LoginRequiredMixin
+from django.contrib.auth.mixins import PermissionRequiredMixin
+from django.core.exceptions import PermissionDenied
+from django.db import transaction
+from django.db.models import Q
+from django.http import Http404
+from django.shortcuts import get_object_or_404
+from django.shortcuts import redirect
+from django.urls import reverse_lazy
+from django.utils import timezone
+from django.views import View
+from django.views.generic import CreateView
+from django.views.generic import DeleteView
+from django.views.generic import DetailView
+from django.views.generic import ListView
+from django.views.generic import UpdateView
+
+from gnp_lms.conteudos.models import Arquivo
+from gnp_lms.conteudos.models import Combo
+from gnp_lms.conteudos.models import Modulo
+from gnp_lms.vendas.mixins import CarrinhoMixin
+from gnp_lms.vendas.mixins import PedidoDoUsuarioMixin
+from gnp_lms.vendas.models import Carrinho
+from gnp_lms.vendas.models import CarrinhoDesconto
+from gnp_lms.vendas.models import CarrinhoItem
+from gnp_lms.vendas.models import Cupom
+from gnp_lms.vendas.models import Pedido
+from gnp_lms.vendas.models import PedidoDesconto
+from gnp_lms.vendas.models import PedidoHistorico
+from gnp_lms.vendas.models import PedidoItem
+from gnp_lms.vendas.models import PedidoItemAcrescimo
+from gnp_lms.vendas.models import PedidoItemDesconto
+from gnp_lms.vendas.models import Promocao
+
+PRODUTO_MODELS = {"modulo": Modulo, "arquivo": Arquivo, "combo": Combo}
+
+
+class CarrinhoDetalharView(CarrinhoMixin, DetailView):
+    model = Carrinho
+    template_name = "vendas/carrinho_detalhar.html"
+    context_object_name = "carrinho"
+
+    def get_object(self, queryset=None):
+        return self.get_carrinho()
+
+
+class CarrinhoItemAdicionarView(CarrinhoMixin, View):
+    def post(self, request, *args, **kwargs):
+        carrinho = self.get_carrinho()
+        campo, produto_id = self._produto_do_post(request)
+        produto = get_object_or_404(PRODUTO_MODELS[campo], pk=produto_id)
+
+        item = CarrinhoItem(carrinho=carrinho, preco=produto.preco, **{campo: produto})
+        item.full_clean()
+        item.save()
+
+        carrinho.recalcular_preco()
+        return redirect("vendas:carrinho_detalhar")
+
+    @staticmethod
+    def _produto_do_post(request):
+        for campo in PRODUTO_MODELS:
+            produto_id = request.POST.get(f"{campo}_id")
+            if produto_id:
+                return campo, produto_id
+        msg = "Informe modulo_id, arquivo_id ou combo_id."
+        raise Http404(msg)
+
+
+class CarrinhoItemRemoverView(CarrinhoMixin, View):
+    def post(self, request, *args, **kwargs):
+        carrinho = self.get_carrinho()
+        item = get_object_or_404(CarrinhoItem, pk=kwargs["item_pk"], carrinho=carrinho)
+        item.delete()
+
+        carrinho.recalcular_preco()
+        return redirect("vendas:carrinho_detalhar")
+
+
+class CarrinhoCupomAplicarView(CarrinhoMixin, View):
+    def post(self, request, *args, **kwargs):
+        carrinho = self.get_carrinho()
+        codigo = request.POST.get("codigo", "").strip()
+        agora = timezone.now()
+
+        cupom = get_object_or_404(
+            Cupom.objects.filter(codigo=codigo, ativo=True)
+            .filter(Q(data_inicio__isnull=True) | Q(data_inicio__lte=agora))
+            .filter(Q(data_fim__isnull=True) | Q(data_fim__gte=agora)),
+        )
+        if cupom.uso_maximo is not None:
+            usos = PedidoDesconto.objects.filter(cupom=cupom).count()
+            if usos >= cupom.uso_maximo:
+                msg = "Cupom esgotado."
+                raise PermissionDenied(msg)
+
+        subtotal = sum((item.preco for item in carrinho.itens.all()), Decimal("0.00"))
+        if cupom.tipo == "percentual":
+            valor = (subtotal * cupom.valor / 100).quantize(Decimal("0.01"))
+        else:
+            valor = cupom.valor
+
+        desconto = CarrinhoDesconto(carrinho=carrinho, cupom=cupom, valor=valor)
+        desconto.full_clean()
+        desconto.save()
+
+        carrinho.recalcular_preco()
+        return redirect("vendas:carrinho_detalhar")
+
+
+class PedidoCheckoutView(LoginRequiredMixin, CarrinhoMixin, View):
+    """Converte o carrinho atual em um Pedido. O carrinho não é apagado
+    (fica como snapshot/rastreabilidade), a sessão apenas passa a apontar
+    para um carrinho novo.
+    """
+
+    def post(self, request, *args, **kwargs):
+        carrinho = self.get_carrinho()
+        if not carrinho.itens.exists():
+            msg = "Carrinho vazio."
+            raise Http404(msg)
+
+        with transaction.atomic():
+            pedido = Pedido.objects.create(usuario=request.user, carrinho=carrinho)
+
+            for item in carrinho.itens.all():
+                pedido_item = PedidoItem.objects.create(
+                    pedido=pedido,
+                    modulo=item.modulo,
+                    arquivo=item.arquivo,
+                    combo=item.combo,
+                    preco=item.preco,
+                )
+                PedidoItemDesconto.objects.bulk_create(
+                    PedidoItemDesconto(pedido_item=pedido_item, valor=desconto.valor)
+                    for desconto in item.descontos.all()
+                )
+                PedidoItemAcrescimo.objects.bulk_create(
+                    PedidoItemAcrescimo(pedido_item=pedido_item, valor=acrescimo.valor)
+                    for acrescimo in item.acrescimos.all()
+                )
+
+            PedidoDesconto.objects.bulk_create(
+                PedidoDesconto(
+                    pedido=pedido,
+                    cupom=desconto.cupom,
+                    promocao=desconto.promocao,
+                    valor=desconto.valor,
+                )
+                for desconto in carrinho.descontos.all()
+            )
+
+            pedido.recalcular_preco()
+            PedidoHistorico.objects.create(pedido=pedido, status_novo="criado")
+
+        del request.session["carrinho_id"]
+        return redirect("vendas:pedido_detalhar", pk=pedido.pk)
+
+
+class PedidoUsuarioListarView(LoginRequiredMixin, ListView):
+    model = Pedido
+    template_name = "vendas/pedido_usuario_listar.html"
+    context_object_name = "pedidos"
+
+    def get_queryset(self):
+        return Pedido.objects.filter(usuario=self.request.user).order_by("-data_criacao")
+
+
+class PedidoDetalharView(LoginRequiredMixin, PedidoDoUsuarioMixin, DetailView):
+    model = Pedido
+    template_name = "vendas/pedido_detalhar.html"
+    context_object_name = "pedido"
+
+
+class CupomListarAdminView(PermissionRequiredMixin, ListView):
+    model = Cupom
+    template_name = "vendas/cupom_listar_admin.html"
+    context_object_name = "cupons"
+    permission_required = ["vendas.view_cupom"]
+
+
+class CupomCriarView(PermissionRequiredMixin, CreateView):
+    model = Cupom
+    template_name = "vendas/cupom_form.html"
+    fields = ["codigo", "tipo", "valor", "data_inicio", "data_fim", "uso_maximo", "ativo"]
+    success_url = reverse_lazy("vendas:cupom_listar_admin")
+    permission_required = ["vendas.add_cupom"]
+
+
+class CupomAtualizarView(PermissionRequiredMixin, UpdateView):
+    model = Cupom
+    template_name = "vendas/cupom_form.html"
+    fields = ["codigo", "tipo", "valor", "data_inicio", "data_fim", "uso_maximo", "ativo"]
+    success_url = reverse_lazy("vendas:cupom_listar_admin")
+    permission_required = ["vendas.change_cupom"]
+
+
+class CupomExcluirView(PermissionRequiredMixin, DeleteView):
+    model = Cupom
+    template_name = "vendas/cupom_excluir.html"
+    success_url = reverse_lazy("vendas:cupom_listar_admin")
+    permission_required = ["vendas.delete_cupom"]
+
+
+class PromocaoListarAdminView(PermissionRequiredMixin, ListView):
+    model = Promocao
+    template_name = "vendas/promocao_listar_admin.html"
+    context_object_name = "promocoes"
+    permission_required = ["vendas.view_promocao"]
+
+
+class PromocaoDetalharView(PermissionRequiredMixin, DetailView):
+    model = Promocao
+    template_name = "vendas/promocao_detalhar.html"
+    context_object_name = "promocao"
+    permission_required = ["vendas.view_promocao"]
+
+
+class PromocaoCriarView(PermissionRequiredMixin, CreateView):
+    model = Promocao
+    template_name = "vendas/promocao_form.html"
+    fields = ["nome", "descricao", "tipo", "valor", "data_inicio", "data_fim", "ativo"]
+    success_url = reverse_lazy("vendas:promocao_listar_admin")
+    permission_required = ["vendas.add_promocao"]
+
+
+class PromocaoAtualizarView(PermissionRequiredMixin, UpdateView):
+    model = Promocao
+    template_name = "vendas/promocao_form.html"
+    fields = ["nome", "descricao", "tipo", "valor", "data_inicio", "data_fim", "ativo"]
+    success_url = reverse_lazy("vendas:promocao_listar_admin")
+    permission_required = ["vendas.change_promocao"]
+
+
+class PromocaoExcluirView(PermissionRequiredMixin, DeleteView):
+    model = Promocao
+    template_name = "vendas/promocao_excluir.html"
+    success_url = reverse_lazy("vendas:promocao_listar_admin")
+    permission_required = ["vendas.delete_promocao"]
