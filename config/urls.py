@@ -21,6 +21,7 @@ urlpatterns = [
     # Your stuff: custom urls includes go here
     path("conteudos/", include("gnp_lms.conteudos.urls", namespace="conteudos")),
     path("vendas/", include("gnp_lms.vendas.urls", namespace="vendas")),
+    path("pagamentos/", include("gnp_lms.pagamentos.urls", namespace="pagamentos")),
     # Media files
     *static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT),
 ]

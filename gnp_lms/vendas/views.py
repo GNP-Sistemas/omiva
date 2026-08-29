@@ -19,6 +19,7 @@ from django.views.generic import UpdateView
 from gnp_lms.conteudos.models import Arquivo
 from gnp_lms.conteudos.models import Combo
 from gnp_lms.conteudos.models import Modulo
+from gnp_lms.pagamentos.models import Pagamento
 from gnp_lms.vendas.forms import CarrinhoCupomForm
 from gnp_lms.vendas.forms import CupomForm
 from gnp_lms.vendas.forms import PromocaoForm
@@ -188,6 +189,13 @@ class PedidoDetalharView(LoginRequiredMixin, PedidoDoUsuarioMixin, DetailView):
     model = Pedido
     template_name = "vendas/pedido_detalhar.html"
     context_object_name = "pedido"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["tem_pagamento_aprovado"] = self.object.pagamentos.filter(
+            status=Pagamento.Status.APROVADO,
+        ).exists()
+        return context
 
 
 class CupomListarAdminView(PermissionRequiredMixin, ListView):

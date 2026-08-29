@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+
+{% load i18n %}
+
+{% block title %}
+  {% translate "Pagamento" %}
+{% endblock title %}
+{% block javascript %}
+  {{ block.super }}
+  <script src="https://js.stripe.com/v3/"></script>
+{% endblock javascript %}
+{% block content %}
+  <div class="row justify-content-center">
+    <div class="col-lg-6">
+      <h1 class="h3 mb-4">{% translate "Pagamento" %}</h1>
+      <p class="text-muted">
+        {% blocktranslate with pk=pedido.pk total=pedido.preco %}Pedido #{{ pk }} &mdash; total R$ {{ total }}{% endblocktranslate %}
+      </p>
+      <div id="payment-element" class="mb-3"></div>
+      <div id="payment-message" class="alert alert-danger d-none"></div>
+      <button id="submit" type="button" class="btn btn-brand w-100">
+        <span id="submit-label">{% translate "Pagar agora" %}</span>
+      </button>
+    </div>
+  </div>
+{% endblock content %}
+{% block inline_javascript %}
+  <script>
+    window.addEventListener('DOMContentLoaded', () => {
+      const stripe = Stripe('{{ stripe_public_key }}')
+      const elements = stripe.elements({ clientSecret: '{{ client_secret }}' })
+      elements.create('payment').mount('#payment-element')
+
+      const submitButton = document.getElementById('submit')
+      const messageBox = document.getElementById('payment-message')
+
+      submitButton.addEventListener('click', async () => {
+        submitButton.disabled = true
+        const { error } = await stripe.confirmPayment({
+          elements,
+          confirmParams: { return_url: '{{ return_url }}' },
+        })
+        if (error) {
+          messageBox.textContent = error.message
+          messageBox.classList.remove('d-none')
+          submitButton.disabled = false
+        }
+      })
+    })
+  </script>
+{% endblock inline_javascript %}

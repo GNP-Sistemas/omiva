@@ -51,6 +51,29 @@
     <span class="me-2">{% translate "Total" %}</span>
     <span>R$ {{ pedido.preco }}</span>
   </div>
+  {% if not tem_pagamento_aprovado %}
+    <div class="d-flex justify-content-end mb-4">
+      <form method="post"
+            action="{% url 'pagamentos:pagamento_iniciar' pedido.pk %}">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-brand">
+          <i class="bi bi-credit-card me-1"></i>{% translate "Pagar agora" %}
+        </button>
+      </form>
+    </div>
+  {% endif %}
+  {% if pedido.pagamentos.all %}
+    <h2 class="h5 mb-3">{% translate "Tentativas de pagamento" %}</h2>
+    <ul class="list-group mb-4">
+      {% for pagamento in pedido.pagamentos.all %}
+        <li class="list-group-item d-flex justify-content-between">
+          <span>{{ pagamento.get_provedor_display }}</span>
+          <span class="badge bg-light text-dark border">{{ pagamento.get_status_display }}</span>
+          <span class="text-muted small">{{ pagamento.data_atualizacao }}</span>
+        </li>
+      {% endfor %}
+    </ul>
+  {% endif %}
   <h2 class="h5 mb-3">{% translate "Histórico" %}</h2>
   {% if pedido.historico.all %}
     <ul class="list-group">

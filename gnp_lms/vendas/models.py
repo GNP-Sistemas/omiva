@@ -5,8 +5,11 @@ from django.db import models
 from django.db.models import Q
 
 from gnp_lms.conteudos.models import Arquivo
+from gnp_lms.conteudos.models import ArquivoUsuario
 from gnp_lms.conteudos.models import Combo
+from gnp_lms.conteudos.models import ComboUsuario
 from gnp_lms.conteudos.models import Modulo
+from gnp_lms.conteudos.models import ModuloUsuario
 from gnp_lms.usuarios.models import Usuario
 
 TIPO_DESCONTO_CHOICES = [
@@ -289,6 +292,32 @@ class Pedido(PedidoCarrinhoBase):
 
     def __str__(self):
         return f"Pedido #{self.pk}"
+
+    def conceder_acesso(self):
+        """Concede ao usuário acesso aos módulos/arquivos comprados neste
+        pedido. Idempotente (usa get_or_create), pode ser chamado mais de
+        uma vez com segurança — necessário porque webhooks de pagamento
+        podem ser reentregues pelo provedor.
+
+        Um item de combo não dá acesso via ComboUsuario (que é apenas o
+        comprovante da compra do combo); concede-se acesso a cada módulo/
+        arquivo incluído no combo individualmente, conforme documentado em
+        ComboUsuario.
+        """
+        if self.usuario_id is None:
+            return
+
+        for item in self.itens.all():
+            if item.modulo_id:
+                ModuloUsuario.objects.get_or_create(usuario=self.usuario, modulo=item.modulo)
+            elif item.arquivo_id:
+                ArquivoUsuario.objects.get_or_create(usuario=self.usuario, arquivo=item.arquivo)
+            elif item.combo_id:
+                ComboUsuario.objects.get_or_create(usuario=self.usuario, combo=item.combo)
+                for modulo in item.combo.modulos.all():
+                    ModuloUsuario.objects.get_or_create(usuario=self.usuario, modulo=modulo)
+                for arquivo in item.combo.arquivos.all():
+                    ArquivoUsuario.objects.get_or_create(usuario=self.usuario, arquivo=arquivo)
 
 
 class PedidoItem(ItemBase):
