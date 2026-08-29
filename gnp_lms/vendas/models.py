@@ -1,3 +1,4 @@
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q
 
@@ -55,6 +56,14 @@ class ProdutoRefBase(models.Model):
                 name="%(app_label)s_%(class)s_exatamente_um_produto",
             ),
         ]
+
+    def clean(self):
+        super().clean()
+        campos = ("modulo", "arquivo", "combo")
+        preenchidos = [campo for campo in campos if getattr(self, f"{campo}_id")]
+        if len(preenchidos) != 1:
+            erro = "Selecione exatamente um entre módulo, arquivo e combo."
+            raise ValidationError(dict.fromkeys(campos, erro))
 
 
 class ItemBase(ProdutoRefBase):
@@ -226,6 +235,14 @@ class DescontoAplicadoBase(models.Model):
                 name="%(app_label)s_%(class)s_exatamente_um_desconto",
             ),
         ]
+
+    def clean(self):
+        super().clean()
+        campos = ("cupom", "promocao")
+        preenchidos = [campo for campo in campos if getattr(self, f"{campo}_id")]
+        if len(preenchidos) != 1:
+            erro = "Selecione exatamente um entre cupom e promoção."
+            raise ValidationError(dict.fromkeys(campos, erro))
 
 
 class Pedido(PedidoCarrinhoBase):
