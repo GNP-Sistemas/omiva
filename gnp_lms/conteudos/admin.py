@@ -4,6 +4,7 @@ from gnp_lms.conteudos.models import Arquivo
 from gnp_lms.conteudos.models import ArquivoUsuario
 from gnp_lms.conteudos.models import Aula
 from gnp_lms.conteudos.models import AulaArquivo
+from gnp_lms.conteudos.models import AulaUsuario
 from gnp_lms.conteudos.models import Modulo
 from gnp_lms.conteudos.models import ModuloUsuario
 from gnp_lms.conteudos.models import Progresso
@@ -37,6 +38,12 @@ class AulaArquivoAdmin(admin.ModelAdmin):
     list_display = ["aula", "arquivo", "data_criacao", "data_atualizacao"]
     search_fields = ["aula__nome", "arquivo__nome"]
     ordering = ["data_atualizacao"]
+
+@admin.register(AulaUsuario)
+class AulaUsuarioAdmin(admin.ModelAdmin):
+    list_display = ["usuario", "aula", "data_criacao", "data_atualizacao"]
+    search_fields = ["usuario__nome", "aula__nome"]
+    ordering = ["data_criacao"]
 
 
 @admin.register(Video)

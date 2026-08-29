@@ -9,7 +9,7 @@ from gnp_lms.usuarios.models import Usuario
 
 class UsuarioFactory(DjangoModelFactory[Usuario]):
     email = Faker("email")
-    name = Faker("name")
+    nome = Faker("name")
 
     @post_generation
     def password(self: Usuario, create: bool, extracted: str | None, **kwargs):  # noqa: FBT001
