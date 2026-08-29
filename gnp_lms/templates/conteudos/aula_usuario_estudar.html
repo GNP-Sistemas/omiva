@@ -4,7 +4,7 @@
 
 {% block css %}
   <link rel="stylesheet"
-        href="{% static 'conteudos/css/aula_detalhar.css' %}" />
+        href="{% static 'conteudos/css/aula_usuario_estudar.css' %}" />
 {% endblock css %}
 {% block title %}
   {{ aula.nome }}
@@ -61,19 +61,38 @@
         <span class="mx-2">·</span>
         <i class="bi bi-calendar3 me-1"></i>{{ aula.data_criacao|date:"d/m/Y" }}
       </p>
-      <div class="card border-0 shadow-sm">
-        <div class="card-body">
-          <h2 class="h6 text-uppercase text-muted mb-3">{% translate "Sobre esta aula" %}</h2>
-          <p class="mb-0 aula-descricao">{{ aula.descricao }}</p>
-        </div>
-      </div>
+      <h2 class="h6 text-uppercase text-muted mb-2">{% translate "Descrição" %}</h2>
+      <p class="mb-0 aula-descricao">{{ aula.descricao }}</p>
     </div>
     <div class="col-lg-4">
       <div class="card border-0 shadow-sm">
         <div class="card-body">
-          <h2 class="h6 text-uppercase text-muted mb-3">
-            <i class="bi bi-paperclip me-1"></i>{% translate "Materiais de apoio" %}
-          </h2>
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <h2 class="h6 text-uppercase text-muted mb-0">
+              <i class="bi bi-collection-play me-1"></i>{% translate "Conteúdo do módulo" %}
+            </h2>
+            <span class="badge bg-light text-dark border">{{ aula.modulo.aulas.count }}</span>
+          </div>
+          <div class="list-group list-group-flush curriculo-lista">
+            {% for aula_item in aula.modulo.aulas.all %}
+              <a href="{% url 'conteudos:aula_usuario_estudar' aula_item.pk %}"
+                 class="list-group-item list-group-item-action curriculo-item d-flex align-items-center gap-2 {% if aula_item.pk == aula.pk %}active{% endif %}">
+                <i class="bi {% if aula_item.videos.exists %}bi-play-circle-fill{% else %}bi-file-earmark-text{% endif %}"></i>
+                <span class="text-truncate">{{ forloop.counter }}. {{ aula_item.nome }}</span>
+                {% if aula_item.pk == aula.pk %}<i class="bi bi-arrow-left-circle-fill ms-auto"></i>{% endif %}
+              </a>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+      <div class="card border-0 shadow-sm mt-3">
+        <div class="card-body">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <h2 class="h6 text-uppercase text-muted mb-0">
+              <i class="bi bi-paperclip me-1"></i>{% translate "Materiais" %}
+            </h2>
+            {% if aula.arquivos.all %}<span class="badge bg-light text-dark border">{{ aula.arquivos.count }}</span>{% endif %}
+          </div>
           {% if aula.arquivos.all %}
             <ul class="list-group list-group-flush">
               {% for arquivo in aula.arquivos.all %}

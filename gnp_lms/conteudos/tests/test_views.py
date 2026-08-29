@@ -1,0 +1,178 @@
+from __future__ import annotations
+
+from http import HTTPStatus
+
+import pytest
+from django.urls import reverse
+
+from gnp_lms.conteudos.models import Modulo
+from gnp_lms.conteudos.tests.factories import AulaFactory
+from gnp_lms.conteudos.tests.factories import AulaUsuarioFactory
+from gnp_lms.conteudos.tests.factories import ModuloFactory
+from gnp_lms.conteudos.tests.factories import ModuloUsuarioFactory
+from gnp_lms.usuarios.tests.factories import UsuarioFactory
+
+pytestmark = pytest.mark.django_db
+
+
+class TestAulaUsuarioListarView:
+    def test_anonymous_e_redirecionado_para_login(self, client):
+        response = client.get(reverse("conteudos:aula_usuario_listar"))
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert response.url.startswith(reverse("account_login"))
+
+    def test_usuario_ve_apenas_suas_aulas(self, client):
+        minha_posse = AulaUsuarioFactory()
+        AulaUsuarioFactory()  # aula de outro usuário, não deve aparecer
+        client.force_login(minha_posse.usuario)
+
+        response = client.get(reverse("conteudos:aula_usuario_listar"))
+
+        assert response.status_code == HTTPStatus.OK
+        aulas = list(response.context["aulas"])
+        assert aulas == [minha_posse.aula]
+
+    def test_usuario_sem_nenhuma_aula_ve_lista_vazia(self, client):
+        AulaUsuarioFactory()  # aula de outro usuário
+        client.force_login(UsuarioFactory())
+
+        response = client.get(reverse("conteudos:aula_usuario_listar"))
+
+        assert response.status_code == HTTPStatus.OK
+        assert list(response.context["aulas"]) == []
+
+    def test_superuser_ve_todas_as_aulas(self, client):
+        AulaUsuarioFactory()
+        AulaFactory()  # aula sem nenhum dono, também deve aparecer
+        client.force_login(UsuarioFactory(is_superuser=True))
+
+        response = client.get(reverse("conteudos:aula_usuario_listar"))
+
+        assert response.status_code == HTTPStatus.OK
+        assert len(response.context["aulas"]) == 2
+
+
+class TestAulaUsuarioEstudarView:
+    def test_anonymous_e_redirecionado_para_login(self, client):
+        aula = AulaFactory()
+
+        response = client.get(
+            reverse("conteudos:aula_usuario_estudar", kwargs={"pk": aula.pk})
+        )
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert response.url.startswith(reverse("account_login"))
+
+    def test_dono_da_aula_acessa(self, client):
+        posse = AulaUsuarioFactory()
+        client.force_login(posse.usuario)
+
+        response = client.get(
+            reverse("conteudos:aula_usuario_estudar", kwargs={"pk": posse.aula.pk})
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        assert response.context["aula"] == posse.aula
+
+    def test_usuario_sem_posse_recebe_404(self, client):
+        aula = AulaFactory()
+        client.force_login(UsuarioFactory())
+
+        response = client.get(
+            reverse("conteudos:aula_usuario_estudar", kwargs={"pk": aula.pk})
+        )
+
+        assert response.status_code == HTTPStatus.NOT_FOUND
+
+    def test_posse_de_outra_aula_nao_libera_acesso(self, client):
+        posse_de_outra_aula = AulaUsuarioFactory()
+        aula_sem_posse = AulaFactory()
+        client.force_login(posse_de_outra_aula.usuario)
+
+        response = client.get(
+            reverse(
+                "conteudos:aula_usuario_estudar", kwargs={"pk": aula_sem_posse.pk}
+            )
+        )
+
+        assert response.status_code == HTTPStatus.NOT_FOUND
+
+    def test_superuser_acessa_qualquer_aula(self, client):
+        aula = AulaFactory()
+        client.force_login(UsuarioFactory(is_superuser=True))
+
+        response = client.get(
+            reverse("conteudos:aula_usuario_estudar", kwargs={"pk": aula.pk})
+        )
+
+        assert response.status_code == HTTPStatus.OK
+
+
+class TestModuloUsuarioListarView:
+    """Também cobre a regressão: a view chegou a retornar registros
+    ModuloUsuario em vez de instâncias de Modulo, quebrando o template."""
+
+    def test_anonymous_e_redirecionado_para_login(self, client):
+        response = client.get(reverse("conteudos:modulo_usuario_listar"))
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert response.url.startswith(reverse("account_login"))
+
+    def test_usuario_ve_apenas_seus_modulos_como_instancias_de_modulo(self, client):
+        minha_posse = ModuloUsuarioFactory()
+        ModuloUsuarioFactory()  # módulo de outro usuário, não deve aparecer
+        client.force_login(minha_posse.usuario)
+
+        response = client.get(reverse("conteudos:modulo_usuario_listar"))
+
+        assert response.status_code == HTTPStatus.OK
+        modulos = list(response.context["modulos"])
+        assert modulos == [minha_posse.modulo]
+        assert all(isinstance(modulo, Modulo) for modulo in modulos)
+        assert minha_posse.modulo.nome.encode() in response.content
+
+    def test_usuario_sem_nenhum_modulo_ve_lista_vazia(self, client):
+        ModuloUsuarioFactory()  # módulo de outro usuário
+        client.force_login(UsuarioFactory())
+
+        response = client.get(reverse("conteudos:modulo_usuario_listar"))
+
+        assert response.status_code == HTTPStatus.OK
+        assert list(response.context["modulos"]) == []
+
+
+class TestModuloDetalharView:
+    """Catálogo de módulos é público; o controle de posse vale para o
+    conteúdo em si (aulas/arquivos), não para a vitrine do módulo."""
+
+    def test_visitante_anonimo_pode_ver_detalhes_do_modulo(self, client):
+        modulo = ModuloFactory()
+
+        response = client.get(
+            reverse("conteudos:modulo_detalhar", kwargs={"pk": modulo.pk})
+        )
+
+        assert response.status_code == HTTPStatus.OK
+
+    def test_aulas_do_usuario_aparecem_apenas_para_dono(self, client):
+        posse = AulaUsuarioFactory()
+        modulo = posse.aula.modulo
+        client.force_login(posse.usuario)
+
+        response = client.get(
+            reverse("conteudos:modulo_detalhar", kwargs={"pk": modulo.pk})
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        assert list(response.context["aulas_do_usuario"]) == [posse.aula]
+
+    def test_aulas_do_usuario_vazio_para_anonimo(self, client):
+        modulo = ModuloFactory()
+
+        response = client.get(
+            reverse("conteudos:modulo_detalhar", kwargs={"pk": modulo.pk})
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        assert "aulas_do_usuario" not in response.context
