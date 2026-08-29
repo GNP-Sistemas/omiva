@@ -99,9 +99,15 @@
               </ul>
               <ul class="navbar-nav mb-2 mb-md-0">
                 <li class="nav-item">
-                  <a class="nav-link" href="{% url 'vendas:carrinho_detalhar' %}">
+                  <button class="nav-link btn btn-link"
+                          type="button"
+                          data-bs-toggle="modal"
+                          data-bs-target="#carrinhoModal">
                     <i class="bi bi-cart-fill me-1"></i>{% translate 'Carrinho' %}
-                  </a>
+                    {% if carrinho_atual.itens.all %}
+                      <span class="badge bg-brand rounded-pill">{{ carrinho_atual.itens.count }}</span>
+                    {% endif %}
+                  </button>
                 </li>
                 {% if request.user.is_authenticated %}
                   <li class="nav-item">
@@ -197,6 +203,7 @@
       </footer>
     {% endblock body %}
     {% block modal %}
+      {% include "vendas/_carrinho_modal.html" %}
     {% endblock modal %}
     {% block inline_javascript %}
       {% comment %}Script tags with only code, no src (defer by default). To run with a "defer" so that you run inline code:<script>

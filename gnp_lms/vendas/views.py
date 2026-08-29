@@ -10,6 +10,7 @@ from django.shortcuts import redirect
 from django.shortcuts import render
 from django.urls import reverse_lazy
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
 from django.views.generic import CreateView
 from django.views.generic import DeleteView
@@ -41,6 +42,22 @@ from gnp_lms.vendas.models import PedidoItemDesconto
 from gnp_lms.vendas.models import Promocao
 
 PRODUTO_MODELS = {"modulo": Modulo, "arquivo": Arquivo, "combo": Combo}
+
+
+def _redirect_carrinho(request):
+    """Redireciona para request.POST['next'] se for uma URL seguro do
+    próprio site, senão para a página do carrinho. Usado pelas ações de
+    remover item / aplicar cupom para que o mini-carrinho em modal (que
+    pode ser aberto em qualquer página) não tire o usuário de onde estava.
+    """
+    next_url = request.POST.get("next")
+    if next_url and url_has_allowed_host_and_scheme(
+        next_url,
+        allowed_hosts={request.get_host()},
+        require_https=request.is_secure(),
+    ):
+        return redirect(next_url)
+    return redirect("vendas:carrinho_detalhar")
 
 
 class CarrinhoDetalharView(CarrinhoMixin, DetailView):
@@ -87,7 +104,7 @@ class CarrinhoItemRemoverView(CarrinhoMixin, View):
         item.delete()
 
         carrinho.recalcular_preco()
-        return redirect("vendas:carrinho_detalhar")
+        return _redirect_carrinho(request)
 
 
 class CarrinhoCupomAplicarView(CarrinhoMixin, View):
@@ -96,7 +113,7 @@ class CarrinhoCupomAplicarView(CarrinhoMixin, View):
         form = CarrinhoCupomForm(request.POST)
         if not form.is_valid():
             messages.error(request, "Informe um código de cupom.")
-            return redirect("vendas:carrinho_detalhar")
+            return _redirect_carrinho(request)
 
         agora = timezone.now()
         cupom = (
@@ -107,13 +124,13 @@ class CarrinhoCupomAplicarView(CarrinhoMixin, View):
         )
         if cupom is None:
             messages.error(request, "Cupom inválido ou expirado.")
-            return redirect("vendas:carrinho_detalhar")
+            return _redirect_carrinho(request)
 
         if cupom.uso_maximo is not None:
             usos = PedidoDesconto.objects.filter(cupom=cupom).count()
             if usos >= cupom.uso_maximo:
                 messages.error(request, "Cupom esgotado.")
-                return redirect("vendas:carrinho_detalhar")
+                return _redirect_carrinho(request)
 
         subtotal = sum((item.preco for item in carrinho.itens.all()), Decimal("0.00"))
         if cupom.tipo == "percentual":
@@ -127,7 +144,7 @@ class CarrinhoCupomAplicarView(CarrinhoMixin, View):
 
         carrinho.recalcular_preco()
         messages.success(request, f"Cupom {cupom.codigo} aplicado.")
-        return redirect("vendas:carrinho_detalhar")
+        return _redirect_carrinho(request)
 
 
 class PedidoCheckoutView(LoginRequiredMixin, CarrinhoMixin, View):
