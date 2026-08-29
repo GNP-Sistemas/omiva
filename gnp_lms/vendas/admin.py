@@ -17,18 +17,6 @@ from gnp_lms.vendas.models import Promocao
 from gnp_lms.vendas.models import PromocaoItem
 
 
-class ProdutoDisplayMixin:
-    @admin.display(description="Produto")
-    def produto(self, obj):
-        return obj.modulo or obj.arquivo or obj.combo
-
-
-class DescontoDisplayMixin:
-    @admin.display(description="Desconto")
-    def desconto(self, obj):
-        return obj.cupom or obj.promocao
-
-
 class HistoricoReadOnlyMixin:
     """Historico é gerado pela aplicação a partir de transições de status;
     não deve ser criado nem editado manualmente pelo admin.
@@ -102,7 +90,7 @@ class PromocaoAdmin(admin.ModelAdmin):
 
 
 @admin.register(PromocaoItem)
-class PromocaoItemAdmin(ProdutoDisplayMixin, admin.ModelAdmin):
+class PromocaoItemAdmin(admin.ModelAdmin):
     list_display = ["promocao", "produto", "data_criacao"]
     search_fields = ["promocao__nome"]
     ordering = ["-data_criacao"]
@@ -117,7 +105,7 @@ class PedidoAdmin(admin.ModelAdmin):
 
 
 @admin.register(PedidoItem)
-class PedidoItemAdmin(ProdutoDisplayMixin, admin.ModelAdmin):
+class PedidoItemAdmin(admin.ModelAdmin):
     list_display = ["pedido", "produto", "preco", "data_criacao", "data_atualizacao"]
     search_fields = ["pedido__id", "pedido__usuario__nome"]
     ordering = ["-data_criacao"]
@@ -138,8 +126,8 @@ class PedidoItemAcrescimoAdmin(admin.ModelAdmin):
 
 
 @admin.register(PedidoDesconto)
-class PedidoDescontoAdmin(DescontoDisplayMixin, admin.ModelAdmin):
-    list_display = ["pedido", "desconto", "valor", "data_criacao"]
+class PedidoDescontoAdmin(admin.ModelAdmin):
+    list_display = ["pedido", "origem", "valor", "data_criacao"]
     search_fields = ["pedido__id", "cupom__codigo", "promocao__nome"]
     ordering = ["-data_criacao"]
 
@@ -160,7 +148,7 @@ class CarrinhoAdmin(admin.ModelAdmin):
 
 
 @admin.register(CarrinhoItem)
-class CarrinhoItemAdmin(ProdutoDisplayMixin, admin.ModelAdmin):
+class CarrinhoItemAdmin(admin.ModelAdmin):
     list_display = ["carrinho", "produto", "preco", "data_criacao", "data_atualizacao"]
     search_fields = ["carrinho__id", "carrinho__usuario__nome"]
     ordering = ["-data_criacao"]
@@ -181,8 +169,8 @@ class CarrinhoItemAcrescimoAdmin(admin.ModelAdmin):
 
 
 @admin.register(CarrinhoDesconto)
-class CarrinhoDescontoAdmin(DescontoDisplayMixin, admin.ModelAdmin):
-    list_display = ["carrinho", "desconto", "valor", "data_criacao"]
+class CarrinhoDescontoAdmin(admin.ModelAdmin):
+    list_display = ["carrinho", "origem", "valor", "data_criacao"]
     search_fields = ["carrinho__id", "cupom__codigo", "promocao__nome"]
     ordering = ["-data_criacao"]
 

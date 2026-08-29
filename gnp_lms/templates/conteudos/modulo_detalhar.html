@@ -25,6 +25,15 @@
     <div class="col-md-8">
       <h1 class="h2">{{ modulo.nome }}</h1>
       <p class="text-muted">{{ modulo.descricao }}</p>
+      <p class="h4">R$ {{ modulo.preco }}</p>
+      <form method="post"
+            action="{% url 'vendas:carrinho_item_adicionar' %}">
+        {% csrf_token %}
+        <input type="hidden" name="modulo_id" value="{{ modulo.pk }}" />
+        <button type="submit" class="btn btn-brand">
+          <i class="bi bi-cart-plus me-1"></i>{% translate "Adicionar ao carrinho" %}
+        </button>
+      </form>
       {% if request.user.is_authenticated and request.user.is_staff %}
         <div class="d-flex gap-2 mt-3">
           <a class="btn btn-outline-secondary btn-sm"

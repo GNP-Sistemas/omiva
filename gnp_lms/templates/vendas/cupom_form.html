@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+
+{% load i18n %}
+{% load crispy_forms_tags %}
+
+{% block title %}
+  {% if cupom %}
+    {% translate "Editar cupom" %}
+  {% else %}
+    {% translate "Novo cupom" %}
+  {% endif %}
+{% endblock title %}
+{% block content %}
+  <div class="row justify-content-center">
+    <div class="col-lg-8">
+      <h1 class="h3 mb-4">
+        {% if cupom %}
+          {% translate "Editar cupom" %}
+        {% else %}
+          {% translate "Novo cupom" %}
+        {% endif %}
+      </h1>
+      <form method="post">
+        {% csrf_token %}
+        {{ form|crispy }}
+        <div class="d-flex gap-2 mt-3">
+          <button type="submit" class="btn btn-brand">{% translate "Salvar" %}</button>
+          <a class="btn btn-outline-secondary"
+             href="{% url 'vendas:cupom_listar_admin' %}">{% translate "Cancelar" %}</a>
+        </div>
+      </form>
+    </div>
+  </div>
+{% endblock content %}

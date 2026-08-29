@@ -59,6 +59,10 @@ class ProdutoRefBase(models.Model):
             ),
         ]
 
+    @property
+    def produto(self):
+        return self.modulo or self.arquivo or self.combo
+
     def clean(self):
         super().clean()
         campos = ("modulo", "arquivo", "combo")
@@ -212,7 +216,7 @@ class PromocaoItem(ProdutoRefBase):
         pass
 
     def __str__(self):
-        return f"{self.promocao} - {self.modulo or self.arquivo or self.combo}"
+        return f"{self.promocao} - {self.produto}"
 
 
 class DescontoAplicadoBase(models.Model):
@@ -253,6 +257,10 @@ class DescontoAplicadoBase(models.Model):
                 name="%(app_label)s_%(class)s_exatamente_um_desconto",
             ),
         ]
+
+    @property
+    def origem(self):
+        return self.cupom or self.promocao
 
     def clean(self):
         super().clean()

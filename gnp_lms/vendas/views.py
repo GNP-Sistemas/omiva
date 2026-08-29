@@ -1,11 +1,10 @@
 from decimal import Decimal
 
+from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.mixins import PermissionRequiredMixin
-from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Q
-from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.shortcuts import redirect
 from django.urls import reverse_lazy
@@ -20,6 +19,9 @@ from django.views.generic import UpdateView
 from gnp_lms.conteudos.models import Arquivo
 from gnp_lms.conteudos.models import Combo
 from gnp_lms.conteudos.models import Modulo
+from gnp_lms.vendas.forms import CarrinhoCupomForm
+from gnp_lms.vendas.forms import CupomForm
+from gnp_lms.vendas.forms import PromocaoForm
 from gnp_lms.vendas.mixins import CarrinhoMixin
 from gnp_lms.vendas.mixins import PedidoDoUsuarioMixin
 from gnp_lms.vendas.models import Carrinho
@@ -49,7 +51,12 @@ class CarrinhoDetalharView(CarrinhoMixin, DetailView):
 class CarrinhoItemAdicionarView(CarrinhoMixin, View):
     def post(self, request, *args, **kwargs):
         carrinho = self.get_carrinho()
-        campo, produto_id = self._produto_do_post(request)
+        produto_campo = self._produto_do_post(request)
+        if produto_campo is None:
+            messages.error(request, "Informe um módulo, arquivo ou combo para adicionar.")
+            return redirect("vendas:carrinho_detalhar")
+
+        campo, produto_id = produto_campo
         produto = get_object_or_404(PRODUTO_MODELS[campo], pk=produto_id)
 
         item = CarrinhoItem(carrinho=carrinho, preco=produto.preco, **{campo: produto})
@@ -57,6 +64,7 @@ class CarrinhoItemAdicionarView(CarrinhoMixin, View):
         item.save()
 
         carrinho.recalcular_preco()
+        messages.success(request, f"{produto} adicionado ao carrinho.")
         return redirect("vendas:carrinho_detalhar")
 
     @staticmethod
@@ -65,8 +73,7 @@ class CarrinhoItemAdicionarView(CarrinhoMixin, View):
             produto_id = request.POST.get(f"{campo}_id")
             if produto_id:
                 return campo, produto_id
-        msg = "Informe modulo_id, arquivo_id ou combo_id."
-        raise Http404(msg)
+        return None
 
 
 class CarrinhoItemRemoverView(CarrinhoMixin, View):
@@ -82,19 +89,27 @@ class CarrinhoItemRemoverView(CarrinhoMixin, View):
 class CarrinhoCupomAplicarView(CarrinhoMixin, View):
     def post(self, request, *args, **kwargs):
         carrinho = self.get_carrinho()
-        codigo = request.POST.get("codigo", "").strip()
-        agora = timezone.now()
+        form = CarrinhoCupomForm(request.POST)
+        if not form.is_valid():
+            messages.error(request, "Informe um código de cupom.")
+            return redirect("vendas:carrinho_detalhar")
 
-        cupom = get_object_or_404(
-            Cupom.objects.filter(codigo=codigo, ativo=True)
+        agora = timezone.now()
+        cupom = (
+            Cupom.objects.filter(codigo=form.cleaned_data["codigo"], ativo=True)
             .filter(Q(data_inicio__isnull=True) | Q(data_inicio__lte=agora))
-            .filter(Q(data_fim__isnull=True) | Q(data_fim__gte=agora)),
+            .filter(Q(data_fim__isnull=True) | Q(data_fim__gte=agora))
+            .first()
         )
+        if cupom is None:
+            messages.error(request, "Cupom inválido ou expirado.")
+            return redirect("vendas:carrinho_detalhar")
+
         if cupom.uso_maximo is not None:
             usos = PedidoDesconto.objects.filter(cupom=cupom).count()
             if usos >= cupom.uso_maximo:
-                msg = "Cupom esgotado."
-                raise PermissionDenied(msg)
+                messages.error(request, "Cupom esgotado.")
+                return redirect("vendas:carrinho_detalhar")
 
         subtotal = sum((item.preco for item in carrinho.itens.all()), Decimal("0.00"))
         if cupom.tipo == "percentual":
@@ -107,6 +122,7 @@ class CarrinhoCupomAplicarView(CarrinhoMixin, View):
         desconto.save()
 
         carrinho.recalcular_preco()
+        messages.success(request, f"Cupom {cupom.codigo} aplicado.")
         return redirect("vendas:carrinho_detalhar")
 
 
@@ -119,8 +135,8 @@ class PedidoCheckoutView(LoginRequiredMixin, CarrinhoMixin, View):
     def post(self, request, *args, **kwargs):
         carrinho = self.get_carrinho()
         if not carrinho.itens.exists():
-            msg = "Carrinho vazio."
-            raise Http404(msg)
+            messages.error(request, "Carrinho vazio.")
+            return redirect("vendas:carrinho_detalhar")
 
         with transaction.atomic():
             pedido = Pedido.objects.create(usuario=request.user, carrinho=carrinho)
@@ -184,7 +200,7 @@ class CupomListarAdminView(PermissionRequiredMixin, ListView):
 class CupomCriarView(PermissionRequiredMixin, CreateView):
     model = Cupom
     template_name = "vendas/cupom_form.html"
-    fields = ["codigo", "tipo", "valor", "data_inicio", "data_fim", "uso_maximo", "ativo"]
+    form_class = CupomForm
     success_url = reverse_lazy("vendas:cupom_listar_admin")
     permission_required = ["vendas.add_cupom"]
 
@@ -192,7 +208,7 @@ class CupomCriarView(PermissionRequiredMixin, CreateView):
 class CupomAtualizarView(PermissionRequiredMixin, UpdateView):
     model = Cupom
     template_name = "vendas/cupom_form.html"
-    fields = ["codigo", "tipo", "valor", "data_inicio", "data_fim", "uso_maximo", "ativo"]
+    form_class = CupomForm
     success_url = reverse_lazy("vendas:cupom_listar_admin")
     permission_required = ["vendas.change_cupom"]
 
@@ -221,7 +237,7 @@ class PromocaoDetalharView(PermissionRequiredMixin, DetailView):
 class PromocaoCriarView(PermissionRequiredMixin, CreateView):
     model = Promocao
     template_name = "vendas/promocao_form.html"
-    fields = ["nome", "descricao", "tipo", "valor", "data_inicio", "data_fim", "ativo"]
+    form_class = PromocaoForm
     success_url = reverse_lazy("vendas:promocao_listar_admin")
     permission_required = ["vendas.add_promocao"]
 
@@ -229,7 +245,7 @@ class PromocaoCriarView(PermissionRequiredMixin, CreateView):
 class PromocaoAtualizarView(PermissionRequiredMixin, UpdateView):
     model = Promocao
     template_name = "vendas/promocao_form.html"
-    fields = ["nome", "descricao", "tipo", "valor", "data_inicio", "data_fim", "ativo"]
+    form_class = PromocaoForm
     success_url = reverse_lazy("vendas:promocao_listar_admin")
     permission_required = ["vendas.change_promocao"]
 
