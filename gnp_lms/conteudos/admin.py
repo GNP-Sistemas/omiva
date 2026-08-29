@@ -5,6 +5,10 @@ from gnp_lms.conteudos.models import ArquivoUsuario
 from gnp_lms.conteudos.models import Aula
 from gnp_lms.conteudos.models import AulaArquivo
 from gnp_lms.conteudos.models import AulaUsuario
+from gnp_lms.conteudos.models import Combo
+from gnp_lms.conteudos.models import ComboArquivo
+from gnp_lms.conteudos.models import ComboModulo
+from gnp_lms.conteudos.models import ComboUsuario
 from gnp_lms.conteudos.models import Modulo
 from gnp_lms.conteudos.models import ModuloUsuario
 from gnp_lms.conteudos.models import Progresso
@@ -13,9 +17,45 @@ from gnp_lms.conteudos.models import Video
 
 @admin.register(Arquivo)
 class ArquivoAdmin(admin.ModelAdmin):
-    list_display = ["nome", "arquivo_url", "data_criacao", "data_atualizacao"]
+    list_display = [
+        "nome",
+        "arquivo_url",
+        "preco",
+        "disponivel_avulso",
+        "data_criacao",
+        "data_atualizacao",
+    ]
     search_fields = ["nome"]
     ordering = ["data_atualizacao"]
+
+
+@admin.register(Combo)
+class ComboAdmin(admin.ModelAdmin):
+    list_display = ["nome", "preco", "ativo", "data_criacao", "data_atualizacao"]
+    search_fields = ["nome"]
+    ordering = ["data_atualizacao"]
+    prepopulated_fields = {"slug": ("nome",)}
+
+
+@admin.register(ComboModulo)
+class ComboModuloAdmin(admin.ModelAdmin):
+    list_display = ["combo", "modulo", "data_criacao"]
+    search_fields = ["combo__nome", "modulo__nome"]
+    ordering = ["data_criacao"]
+
+
+@admin.register(ComboArquivo)
+class ComboArquivoAdmin(admin.ModelAdmin):
+    list_display = ["combo", "arquivo", "data_criacao"]
+    search_fields = ["combo__nome", "arquivo__nome"]
+    ordering = ["data_criacao"]
+
+
+@admin.register(ComboUsuario)
+class ComboUsuarioAdmin(admin.ModelAdmin):
+    list_display = ["usuario", "combo", "data_criacao", "valido_ate"]
+    search_fields = ["usuario__nome", "combo__nome"]
+    ordering = ["data_criacao"]
 
 
 @admin.register(Modulo)

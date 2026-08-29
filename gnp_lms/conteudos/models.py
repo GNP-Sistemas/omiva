@@ -89,6 +89,7 @@ class Arquivo(models.Model):
     slug = models.SlugField(max_length=100, unique=True)
     arquivo_url = models.FileField(upload_to=gerar_caminho_midia_protegida_arquivo)
     preco = models.DecimalField(max_digits=10, decimal_places=2, default=0.00)
+    disponivel_avulso = models.BooleanField(default=False)
     data_criacao = models.DateTimeField(auto_now_add=True)
     data_atualizacao = models.DateTimeField(auto_now=True)
 
@@ -99,6 +100,93 @@ class Arquivo(models.Model):
         if not self.slug:
             self.slug = slugify(self.nome)
         super().save(*args, **kwargs)
+
+
+class Combo(models.Model):
+    """Representa um combo/mix de módulos e arquivos vendidos em conjunto
+
+    Attributes:
+        nome (str): Nome do combo
+        descricao (str): Descrição do combo
+        foto (ImageField): Foto do combo
+        preco (Decimal): Preço do combo (independente da soma dos itens)
+        ativo (bool): Se o combo está disponível para venda
+        modulos (Modulo): Módulos incluídos no combo
+        arquivos (Arquivo): Arquivos incluídos no combo
+        data_criacao (datetime): Data de criação do combo
+        data_atualizacao (datetime): Data de atualização do combo
+    """
+
+    nome = models.CharField(max_length=100, unique=True)
+    slug = models.SlugField(max_length=100, unique=True)
+    descricao = models.TextField()
+    foto = models.ImageField(upload_to="combos/fotos/", blank=True, null=True)
+    preco = models.DecimalField(max_digits=10, decimal_places=2, default=0.00)
+    ativo = models.BooleanField(default=True)
+    modulos = models.ManyToManyField(
+        Modulo,
+        through="ComboModulo",
+        through_fields=("combo", "modulo"),
+        related_name="combos",
+        blank=True,
+    )
+    arquivos = models.ManyToManyField(
+        Arquivo,
+        through="ComboArquivo",
+        through_fields=("combo", "arquivo"),
+        related_name="combos",
+        blank=True,
+    )
+    data_criacao = models.DateTimeField(auto_now_add=True)
+    data_atualizacao = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.nome
+
+    def save(self, *args, **kwargs):
+        if not self.slug:
+            self.slug = slugify(self.nome)
+        super().save(*args, **kwargs)
+
+
+class ComboModulo(models.Model):
+    combo = models.ForeignKey(
+        Combo,
+        on_delete=models.CASCADE,
+        related_name="combo_modulos",
+    )
+    modulo = models.ForeignKey(
+        Modulo,
+        on_delete=models.CASCADE,
+        related_name="combo_modulos",
+    )
+    data_criacao = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ("combo", "modulo")
+
+    def __str__(self):
+        return f"{self.combo} - {self.modulo}"
+
+
+class ComboArquivo(models.Model):
+    combo = models.ForeignKey(
+        Combo,
+        on_delete=models.CASCADE,
+        related_name="combo_arquivos",
+    )
+    arquivo = models.ForeignKey(
+        Arquivo,
+        on_delete=models.CASCADE,
+        related_name="combo_arquivos",
+    )
+    data_criacao = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ("combo", "arquivo")
+
+    def __str__(self):
+        return f"{self.combo} - {self.arquivo}"
 
 
 class Aula(models.Model):
@@ -239,6 +327,32 @@ class ArquivoUsuario(models.Model):
 
     def __str__(self):
         return f"{self.usuario.nome} - {self.arquivo.nome}"
+
+
+class ComboUsuario(models.Model):
+    """Registra a compra de um combo por um usuário.
+
+    Não é consultada para controle de acesso: ao comprar um combo, o acesso
+    real aos módulos e arquivos incluídos é concedido criando os registros
+    correspondentes em ModuloUsuario e ArquivoUsuario. Este modelo serve
+    apenas como histórico/comprovante da compra do combo em si.
+    """
+
+    usuario = models.ForeignKey(
+        Usuario,
+        on_delete=models.CASCADE,
+        related_name="combos_comprados",
+    )
+    combo = models.ForeignKey(
+        Combo,
+        on_delete=models.CASCADE,
+        related_name="usuarios_compradores",
+    )
+    data_criacao = models.DateTimeField(auto_now_add=True)
+    valido_ate = models.DateTimeField(blank=True, null=True)
+
+    def __str__(self):
+        return f"{self.usuario.nome} - {self.combo.nome}"
 
 
 class Progresso(models.Model):
