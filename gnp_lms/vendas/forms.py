@@ -1,6 +1,9 @@
 from django import forms
+from django.forms import modelformset_factory
 
+from gnp_lms.usuarios.models import Usuario
 from gnp_lms.vendas.models import Cupom
+from gnp_lms.vendas.models import PedidoItem
 from gnp_lms.vendas.models import Promocao
 
 _DATA_WIDGETS = {
@@ -54,3 +57,29 @@ class CarrinhoCupomForm(forms.Form):
     """
 
     codigo = forms.CharField(max_length=50)
+
+
+class PedidoAdminForm(forms.Form):
+    """Dados do pedido em si (fora dos itens) para PedidoAdminCriarView."""
+
+    usuario = forms.ModelChoiceField(queryset=Usuario.objects.all(), label="Usuário")
+    pular_pagamento = forms.BooleanField(
+        required=False,
+        label="Pular pagamento (marcar como pago sem cobrar no gateway)",
+    )
+
+
+class PedidoItemAdminForm(forms.ModelForm):
+    class Meta:
+        model = PedidoItem
+        fields = ["modulo", "arquivo", "combo"]
+
+
+# Usado por PedidoAdminCriarView para montar as linhas de item do pedido.
+# queryset=PedidoItem.objects.none() é passado na view: este formset só cria
+# itens novos, nunca edita/lista os existentes.
+PedidoItemFormSet = modelformset_factory(
+    PedidoItem,
+    form=PedidoItemAdminForm,
+    extra=3,
+)

@@ -8,6 +8,7 @@ from gnp_lms.vendas.views import CupomAtualizarView
 from gnp_lms.vendas.views import CupomCriarView
 from gnp_lms.vendas.views import CupomExcluirView
 from gnp_lms.vendas.views import CupomListarAdminView
+from gnp_lms.vendas.views import PedidoAdminCriarView
 from gnp_lms.vendas.views import PedidoCheckoutView
 from gnp_lms.vendas.views import PedidoDetalharView
 from gnp_lms.vendas.views import PedidoUsuarioListarView
@@ -37,6 +38,7 @@ urlpatterns = [
     ),
     path("carrinho/checkout/", PedidoCheckoutView.as_view(), name="pedido_checkout"),
     path("pedidos/meus-pedidos/", PedidoUsuarioListarView.as_view(), name="pedido_usuario_listar"),
+    path("pedidos/admin/criar/", PedidoAdminCriarView.as_view(), name="pedido_admin_criar"),
     path("pedidos/<int:pk>/", PedidoDetalharView.as_view(), name="pedido_detalhar"),
     path("cupons/listar/", CupomListarAdminView.as_view(), name="cupom_listar_admin"),
     path("cupons/criar/", CupomCriarView.as_view(), name="cupom_criar"),

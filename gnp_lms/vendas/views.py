@@ -7,6 +7,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.shortcuts import redirect
+from django.shortcuts import render
 from django.urls import reverse_lazy
 from django.utils import timezone
 from django.views import View
@@ -22,6 +23,8 @@ from gnp_lms.conteudos.models import Modulo
 from gnp_lms.pagamentos.models import Pagamento
 from gnp_lms.vendas.forms import CarrinhoCupomForm
 from gnp_lms.vendas.forms import CupomForm
+from gnp_lms.vendas.forms import PedidoAdminForm
+from gnp_lms.vendas.forms import PedidoItemFormSet
 from gnp_lms.vendas.forms import PromocaoForm
 from gnp_lms.vendas.mixins import CarrinhoMixin
 from gnp_lms.vendas.mixins import PedidoDoUsuarioMixin
@@ -196,6 +199,63 @@ class PedidoDetalharView(LoginRequiredMixin, PedidoDoUsuarioMixin, DetailView):
             status=Pagamento.Status.APROVADO,
         ).exists()
         return context
+
+
+class PedidoAdminCriarView(PermissionRequiredMixin, View):
+    """Permite que um membro da equipe crie um pedido em nome de um usuário
+    (ex.: venda por telefone, cortesia). Com "pular pagamento" marcado, o
+    pedido é criado já como pago — sem chamar nenhum gateway — e o acesso
+    ao conteúdo é concedido imediatamente; um Pagamento provedor=MANUAL é
+    registrado para manter o histórico de "tentativas de pagamento"
+    consistente com o resto do fluxo. Sem a flag, o pedido é criado normal e
+    o próprio usuário paga depois pelo fluxo comum (botão "Pagar agora").
+    """
+
+    template_name = "vendas/pedido_admin_criar.html"
+    permission_required = ["vendas.add_pedido"]
+
+    def get(self, request, *args, **kwargs):
+        form = PedidoAdminForm()
+        formset = PedidoItemFormSet(queryset=PedidoItem.objects.none())
+        return render(request, self.template_name, {"form": form, "formset": formset})
+
+    def post(self, request, *args, **kwargs):
+        form = PedidoAdminForm(request.POST)
+        formset = PedidoItemFormSet(request.POST, queryset=PedidoItem.objects.none())
+
+        if not (form.is_valid() and formset.is_valid()):
+            return render(request, self.template_name, {"form": form, "formset": formset})
+
+        itens_formulario = [
+            item_form for item_form in formset if item_form.instance.produto is not None
+        ]
+        if not itens_formulario:
+            messages.error(request, "Adicione ao menos um item ao pedido.")
+            return render(request, self.template_name, {"form": form, "formset": formset})
+
+        with transaction.atomic():
+            pedido = Pedido.objects.create(usuario=form.cleaned_data["usuario"])
+            for item_form in itens_formulario:
+                item_form.instance.pedido = pedido
+                item_form.instance.preco = item_form.instance.produto.preco
+                item_form.instance.save()
+
+            pedido.recalcular_preco()
+
+            if form.cleaned_data["pular_pagamento"]:
+                Pagamento.objects.create(
+                    pedido=pedido,
+                    provedor=Pagamento.Provedor.MANUAL,
+                    status=Pagamento.Status.APROVADO,
+                    valor=pedido.preco,
+                )
+                PedidoHistorico.objects.create(pedido=pedido, status_novo="pago")
+                pedido.conceder_acesso()
+            else:
+                PedidoHistorico.objects.create(pedido=pedido, status_novo="criado")
+
+        messages.success(request, f"Pedido #{pedido.pk} criado.")
+        return redirect("vendas:pedido_detalhar", pk=pedido.pk)
 
 
 class CupomListarAdminView(PermissionRequiredMixin, ListView):

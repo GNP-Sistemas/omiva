@@ -24,6 +24,7 @@ class Pagamento(models.Model):
         STRIPE = "stripe", "Stripe"
         PAGARME = "pagarme", "Pagar.me"
         MERCADO_PAGO = "mercado_pago", "Mercado Pago"
+        MANUAL = "manual", "Manual (sem gateway)"
 
     class Status(models.TextChoices):
         PENDENTE = "pendente", "Pendente"

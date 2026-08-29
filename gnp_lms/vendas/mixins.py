@@ -29,7 +29,9 @@ class CarrinhoMixin:
 
 
 class PedidoDoUsuarioMixin:
-    """Restringe o queryset de Pedido ao usuário autenticado (exceto superuser)."""
+    """Restringe o queryset de Pedido ao usuário autenticado, exceto para
+    superusers e staff com a permissão vendas.view_pedido (que podem, por
+    exemplo, ter acabado de criar o pedido para outro usuário)."""
 
     def dispatch(self, request, *args, **kwargs):
         if not request.user.is_authenticated:
@@ -38,6 +40,7 @@ class PedidoDoUsuarioMixin:
 
     def get_queryset(self):
         queryset = super().get_queryset()
-        if self.request.user.is_superuser:
+        usuario = self.request.user
+        if usuario.is_superuser or usuario.has_perm("vendas.view_pedido"):
             return queryset
-        return queryset.filter(usuario=self.request.user)
+        return queryset.filter(usuario=usuario)
