@@ -71,8 +71,7 @@ class ModuloUsuarioListarView(LoginRequiredMixin, ListView):
     context_object_name = "modulos"
     
     def get_queryset(self):
-        queryset = ModuloUsuario.objects.filter(usuario=self.request.user)
-        return queryset
+        return Modulo.objects.filter(usuarios=self.request.user)
 
 class ModuloUsuarioDetalharView(LoginRequiredMixin, ModuloUsuarioLiberadoMixin, DetailView):
     model = ModuloUsuario

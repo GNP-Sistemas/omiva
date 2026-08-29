@@ -49,6 +49,8 @@ class Modulo(models.Model):
 
     nome_original = models.CharField(max_length=100, blank=True)
     nome = models.CharField(max_length=100, unique=True)
+    em_alta = models.BooleanField(default=False)
+    slug = models.SlugField(max_length=100, unique=True)
     descricao = models.TextField()
     foto = models.ImageField(upload_to="modulos/fotos/", blank=True, null=True)
     data_criacao = models.DateTimeField(auto_now_add=True)
@@ -68,6 +70,8 @@ class Modulo(models.Model):
     def save(self, *args, **kwargs):
         if not self.nome_original:
             self.nome_original = self.nome
+        if not self.slug:
+            self.slug = slugify(self.nome)
         super().save(*args, **kwargs)
 
 
@@ -82,6 +86,7 @@ class Arquivo(models.Model):
     """
 
     nome = models.CharField(max_length=100)
+    slug = models.SlugField(max_length=100, unique=True)
     arquivo_url = models.FileField(upload_to=gerar_caminho_midia_protegida_arquivo)
     preco = models.DecimalField(max_digits=10, decimal_places=2, default=0.00)
     data_criacao = models.DateTimeField(auto_now_add=True)
@@ -89,6 +94,11 @@ class Arquivo(models.Model):
 
     def __str__(self):
         return self.nome
+    
+    def save(self, *args, **kwargs):
+        if not self.slug:
+            self.slug = slugify(self.nome)
+        super().save(*args, **kwargs)
 
 
 class Aula(models.Model):
