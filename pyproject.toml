@@ -27,6 +27,7 @@ dependencies = [
   "pillow==12.3.0",
   "pre-commit",
   "psycopg-binary",
+  "psycopg2-binary>=2.9.12",
   "python-slugify==8.0.4",
   "redis==8.1.0",
   "stripe>=15.6.0",

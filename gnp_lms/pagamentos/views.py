@@ -39,7 +39,10 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
             provedor=gateway.provedor,
             valor=pedido.preco,
         )
-        cobranca = gateway.criar_cobranca(pagamento)
+        return_url = request.build_absolute_uri(
+            reverse("pagamentos:pagamento_retorno", kwargs={"pagamento_pk": pagamento.pk}),
+        )
+        cobranca = gateway.criar_cobranca(pagamento, return_url)
         pagamento.id_externo = cobranca.id_externo
         pagamento.save(update_fields=["id_externo"])
 
@@ -54,9 +57,7 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
                 "pagamento": pagamento,
                 "client_secret": cobranca.client_secret,
                 "stripe_public_key": settings.STRIPE_PUBLIC_KEY,
-                "return_url": request.build_absolute_uri(
-                    reverse("pagamentos:pagamento_retorno", kwargs={"pagamento_pk": pagamento.pk}),
-                ),
+                "return_url": return_url,
             },
         )
 
@@ -94,6 +95,9 @@ class PagamentoWebhookView(View):
             evento = gateway.processar_webhook(request)
         except WebhookInvalido:
             return HttpResponseBadRequest("Webhook inválido.")
+
+        if evento.ignorar:
+            return HttpResponse(status=200)
 
         pagamento = get_object_or_404(
             Pagamento,

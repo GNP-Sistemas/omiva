@@ -25,7 +25,8 @@ class CobrancaCriada:
         id_externo (str): Identificador da cobrança no provedor.
         client_secret (str | None): Segredo usado pelo front-end para
             confirmar o pagamento diretamente com o provedor (ex.: Stripe
-            PaymentIntent). Ausente em provedores que usam redirecionamento.
+            Checkout Session em ui_mode="elements"). Ausente em provedores
+            que usam redirecionamento.
         url_pagamento (str | None): URL para redirecionar o usuário para
             concluir o pagamento. Ausente em provedores que usam client_secret.
     """
@@ -44,12 +45,16 @@ class EventoWebhook:
         status (str): Um dos valores de `Pagamento.Status`.
         tipo_evento (str): Tipo bruto do evento, conforme o provedor.
         payload (dict): Payload bruto do evento, para auditoria (PagamentoEvento).
+        ignorar (bool): Quando True, o evento não corresponde a um Pagamento
+            (ex.: tipo de evento que este gateway não processa) e a view deve
+            responder 200 sem tentar localizar/atualizar nenhum Pagamento.
     """
 
     id_externo: str
     status: str
     tipo_evento: str
     payload: dict
+    ignorar: bool = False
 
 
 class PagamentoGateway(ABC):
@@ -65,8 +70,15 @@ class PagamentoGateway(ABC):
     provedor: str  # deve bater com um valor de Pagamento.Provedor
 
     @abstractmethod
-    def criar_cobranca(self, pagamento: "Pagamento") -> CobrancaCriada:
-        """Cria a cobrança no provedor para o Pagamento informado."""
+    def criar_cobranca(self, pagamento: "Pagamento", return_url: str) -> CobrancaCriada:
+        """Cria a cobrança no provedor para o Pagamento informado.
+
+        Args:
+            pagamento: Pagamento a cobrar.
+            return_url: URL para onde o provedor deve redirecionar o usuário
+                após a tentativa de pagamento (ex.: após 3D Secure, ou ao
+                confirmar um Payment Element embutido).
+        """
 
     @abstractmethod
     def processar_webhook(self, request: "HttpRequest") -> EventoWebhook:
