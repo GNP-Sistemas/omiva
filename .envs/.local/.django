@@ -1,7 +1,0 @@
-# General
-# ------------------------------------------------------------------------------
-USE_DOCKER=yes
-IPYTHONDIR=/app/.ipython
-
-DJANGO_SETTINGS_MODULE=config.settings.local
-MIDIA_PROTEGIDA_ROOT=Z:\gnp_lms_midia_protegida\gnp_lms
