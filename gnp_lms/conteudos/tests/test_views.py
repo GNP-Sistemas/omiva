@@ -176,3 +176,50 @@ class TestModuloDetalharView:
 
         assert response.status_code == HTTPStatus.OK
         assert "aulas_do_usuario" not in response.context
+
+    def test_dono_do_modulo_ve_botao_de_acessar_em_vez_de_comprar(self, client):
+        posse = ModuloUsuarioFactory()
+        client.force_login(posse.usuario)
+
+        response = client.get(
+            reverse("conteudos:modulo_detalhar", kwargs={"pk": posse.modulo.pk})
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        assert response.context["possui_modulo"] is True
+        assert "Adicionar ao carrinho".encode() not in response.content
+
+    def test_usuario_sem_posse_ve_botao_de_comprar(self, client):
+        modulo = ModuloFactory()
+        client.force_login(UsuarioFactory())
+
+        response = client.get(
+            reverse("conteudos:modulo_detalhar", kwargs={"pk": modulo.pk})
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        assert response.context["possui_modulo"] is False
+        assert "Adicionar ao carrinho".encode() in response.content
+        assert "Acessar módulo".encode() not in response.content
+
+    def test_superuser_ve_botao_de_acessar_mesmo_sem_registro_de_posse(self, client):
+        modulo = ModuloFactory()
+        client.force_login(UsuarioFactory(is_superuser=True))
+
+        response = client.get(
+            reverse("conteudos:modulo_detalhar", kwargs={"pk": modulo.pk})
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        assert response.context["possui_modulo"] is True
+
+    def test_anonimo_nao_recebe_possui_modulo_no_contexto(self, client):
+        modulo = ModuloFactory()
+
+        response = client.get(
+            reverse("conteudos:modulo_detalhar", kwargs={"pk": modulo.pk})
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        assert "possui_modulo" not in response.context
+        assert "Adicionar ao carrinho".encode() in response.content

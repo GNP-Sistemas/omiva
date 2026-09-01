@@ -6,6 +6,7 @@ from django.db.models import Q
 
 from gnp_lms.conteudos.models import Arquivo
 from gnp_lms.conteudos.models import ArquivoUsuario
+from gnp_lms.conteudos.models import AulaUsuario
 from gnp_lms.conteudos.models import Combo
 from gnp_lms.conteudos.models import ComboUsuario
 from gnp_lms.conteudos.models import Modulo
@@ -310,14 +311,21 @@ class Pedido(PedidoCarrinhoBase):
         for item in self.itens.all():
             if item.modulo_id:
                 ModuloUsuario.objects.get_or_create(usuario=self.usuario, modulo=item.modulo)
+                self._conceder_acesso_aulas(item.modulo)
             elif item.arquivo_id:
                 ArquivoUsuario.objects.get_or_create(usuario=self.usuario, arquivo=item.arquivo)
             elif item.combo_id:
                 ComboUsuario.objects.get_or_create(usuario=self.usuario, combo=item.combo)
                 for modulo in item.combo.modulos.all():
                     ModuloUsuario.objects.get_or_create(usuario=self.usuario, modulo=modulo)
+                    self._conceder_acesso_aulas(modulo)
                 for arquivo in item.combo.arquivos.all():
                     ArquivoUsuario.objects.get_or_create(usuario=self.usuario, arquivo=arquivo)
+
+    def _conceder_acesso_aulas(self, modulo):
+        """Libera todas as aulas do módulo para o usuário do pedido."""
+        for aula in modulo.aulas.all():
+            AulaUsuario.objects.get_or_create(usuario=self.usuario, aula=aula)
 
 
 class PedidoItem(ItemBase):

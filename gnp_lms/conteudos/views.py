@@ -40,7 +40,19 @@ class ModuloDetalharView(DetailView):
     template_name = "conteudos/modulo_detalhar.html"
     context_object_name = "modulo"
     permission_required = ["conteudos.view_modulo"]
-    get_context_data = lambda self, **kwargs: {**super().get_context_data(**kwargs), "aulas_do_usuario": self.object.aulas.filter(aulas_usuarios__usuario=self.request.user)} if self.request.user.is_authenticated else super().get_context_data(**kwargs)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        if self.request.user.is_authenticated:
+            context["aulas_do_usuario"] = self.object.aulas.filter(
+                aulas_usuarios__usuario=self.request.user,
+            )
+            context["possui_modulo"] = self.request.user.is_superuser or (
+                ModuloUsuario.objects.filter(
+                    usuario=self.request.user, modulo=self.object,
+                ).exists()
+            )
+        return context
 
 
 class ModuloCriarView(PermissionRequiredMixin, CreateView):
