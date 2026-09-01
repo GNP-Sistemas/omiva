@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+
+{% load i18n %}
+
+{% block title %}
+  {{ promocao.nome }}
+{% endblock title %}
+{% block content %}
+  <div class="d-flex justify-content-between align-items-center mb-4">
+    <h1 class="h3 mb-0">{{ promocao.nome }}</h1>
+    <div class="d-flex gap-2">
+      <a class="btn btn-outline-secondary btn-sm"
+         href="{% url 'vendas:promocao_atualizar' promocao.pk %}">
+        <i class="bi bi-pencil me-1"></i>{% translate "Editar" %}
+      </a>
+      <a class="btn btn-outline-danger btn-sm"
+         href="{% url 'vendas:promocao_excluir' promocao.pk %}">
+        <i class="bi bi-trash me-1"></i>{% translate "Excluir" %}
+      </a>
+    </div>
+  </div>
+  <p class="text-muted">{{ promocao.descricao }}</p>
+  <p>
+    <span class="badge bg-light text-dark border">{{ promocao.get_tipo_display }}</span>
+    <span class="badge bg-light text-dark border">{{ promocao.valor }}</span>
+    {% if promocao.ativo %}
+      <span class="badge bg-success">{% translate "Ativa" %}</span>
+    {% else %}
+      <span class="badge bg-secondary">{% translate "Inativa" %}</span>
+    {% endif %}
+  </p>
+  <h2 class="h5 mb-3 mt-4">{% translate "Produtos" %}</h2>
+  {% if promocao.promocao_itens.all %}
+    <ul class="list-group mb-3">
+      {% for promocao_item in promocao.promocao_itens.all %}
+        <li class="list-group-item">{{ promocao_item.produto }}</li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="text-muted">{% translate "Nenhum produto vinculado a esta promoção ainda." %}</p>
+  {% endif %}
+  <a class="btn btn-link ps-0"
+     href="{% url 'vendas:promocao_listar_admin' %}">
+    <i class="bi bi-arrow-left me-1"></i>{% translate "Voltar para promoções" %}
+  </a>
+{% endblock content %}

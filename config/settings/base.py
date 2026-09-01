@@ -85,6 +85,8 @@ THIRD_PARTY_APPS = [
 LOCAL_APPS = [
     "gnp_lms.usuarios",
     "gnp_lms.conteudos",
+    "gnp_lms.vendas",
+    "gnp_lms.pagamentos",
 ]
 # https://docs.djangoproject.com/en/dev/ref/settings/#installed-apps
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
@@ -188,6 +190,7 @@ TEMPLATES = [
                 "django.template.context_processors.tz",
                 "django.contrib.messages.context_processors.messages",
                 "gnp_lms.usuarios.context_processors.allauth_settings",
+                "gnp_lms.vendas.context_processors.carrinho",
             ],
         },
     },
@@ -286,3 +289,12 @@ SOCIALACCOUNT_FORMS = {"signup": "gnp_lms.usuarios.forms.UsuarioSocialSignupForm
 
 # Your stuff...
 # ------------------------------------------------------------------------------
+
+# Pagamentos
+# ------------------------------------------------------------------------------
+# Provedor usado para criar novas cobranças. Precisa ser uma chave registrada
+# em gnp_lms.pagamentos.gateways.GATEWAYS.
+PAGAMENTOS_GATEWAY_PADRAO = env("PAGAMENTOS_GATEWAY_PADRAO", default="stripe")
+STRIPE_API_KEY = env("STRIPE_API_KEY", default="")
+STRIPE_PUBLIC_KEY = env("STRIPE_PUBLIC_KEY", default="")
+STRIPE_WEBHOOK_SECRET = env("STRIPE_WEBHOOK_SECRET", default="")

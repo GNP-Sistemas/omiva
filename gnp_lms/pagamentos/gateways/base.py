@@ -1,0 +1,89 @@
+from abc import ABC
+from abc import abstractmethod
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from django.http import HttpRequest
+
+    from gnp_lms.pagamentos.models import Pagamento
+
+
+class WebhookInvalido(Exception):
+    """Levantada quando um webhook não pode ser validado ou interpretado
+    (assinatura inválida, payload malformado, etc.). As views do app
+    pagamentos só conhecem esta exceção, nunca as exceções específicas
+    do SDK de cada provedor.
+    """
+
+
+@dataclass(frozen=True)
+class CobrancaCriada:
+    """Resultado de `PagamentoGateway.criar_cobranca`.
+
+    Attributes:
+        id_externo (str): Identificador da cobrança no provedor.
+        client_secret (str | None): Segredo usado pelo front-end para
+            confirmar o pagamento diretamente com o provedor (ex.: Stripe
+            Checkout Session em ui_mode="elements"). Ausente em provedores
+            que usam redirecionamento.
+        url_pagamento (str | None): URL para redirecionar o usuário para
+            concluir o pagamento. Ausente em provedores que usam client_secret.
+    """
+
+    id_externo: str
+    client_secret: str | None = None
+    url_pagamento: str | None = None
+
+
+@dataclass(frozen=True)
+class EventoWebhook:
+    """Evento normalizado extraído do webhook de um provedor.
+
+    Attributes:
+        id_externo (str): Identificador da cobrança no provedor.
+        status (str): Um dos valores de `Pagamento.Status`.
+        tipo_evento (str): Tipo bruto do evento, conforme o provedor.
+        payload (dict): Payload bruto do evento, para auditoria (PagamentoEvento).
+        ignorar (bool): Quando True, o evento não corresponde a um Pagamento
+            (ex.: tipo de evento que este gateway não processa) e a view deve
+            responder 200 sem tentar localizar/atualizar nenhum Pagamento.
+    """
+
+    id_externo: str
+    status: str
+    tipo_evento: str
+    payload: dict
+    ignorar: bool = False
+
+
+class PagamentoGateway(ABC):
+    """Interface que qualquer provedor de pagamento (Stripe, Pagar.me,
+    Mercado Pago, ...) precisa implementar.
+
+    O resto do app pagamentos (views, models) depende apenas desta
+    interface — nunca de um SDK de provedor específico — para que trocar
+    de provedor seja uma questão de implementar uma nova subclasse e
+    registrá-la em `gnp_lms.pagamentos.gateways.GATEWAYS`.
+    """
+
+    provedor: str  # deve bater com um valor de Pagamento.Provedor
+
+    @abstractmethod
+    def criar_cobranca(self, pagamento: "Pagamento", return_url: str) -> CobrancaCriada:
+        """Cria a cobrança no provedor para o Pagamento informado.
+
+        Args:
+            pagamento: Pagamento a cobrar.
+            return_url: URL para onde o provedor deve redirecionar o usuário
+                após a tentativa de pagamento (ex.: após 3D Secure, ou ao
+                confirmar um Payment Element embutido).
+        """
+
+    @abstractmethod
+    def processar_webhook(self, request: "HttpRequest") -> EventoWebhook:
+        """Valida a assinatura e normaliza o payload de um webhook recebido.
+
+        Deve levantar `WebhookInvalido` se a assinatura/payload não forem
+        válidos.
+        """

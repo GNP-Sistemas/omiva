@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+
+{% load i18n %}
+
+{% block title %}
+  {% translate "Pagamento" %}
+{% endblock title %}
+{% block javascript %}
+  {{ block.super }}
+  <script src="https://js.stripe.com/dahlia/stripe.js"></script>
+{% endblock javascript %}
+{% block content %}
+  <div class="row justify-content-center">
+    <div class="col-lg-6">
+      <h1 class="h3 mb-4">{% translate "Pagamento" %}</h1>
+      <p class="text-muted">
+        {% blocktranslate with pk=pedido.pk total=pedido.preco %}Pedido #{{ pk }} &mdash; total R$ {{ total }}{% endblocktranslate %}
+      </p>
+      <form id="payment-form" method="post">
+        {% csrf_token %}
+        <div id="payment-element" class="mb-3"></div>
+        <div id="payment-message" class="alert alert-danger d-none"></div>
+        <button id="submit" type="submit" class="btn btn-brand w-100">
+          <span id="spinner" class="spinner-border spinner-border-sm d-none" role="status"></span>
+          <span id="submit-label">{% translate "Pagar agora" %}</span>
+        </button>
+      </form>
+    </div>
+  </div>
+{% endblock content %}
+{% block inline_javascript %}
+  <script>
+    window.addEventListener('DOMContentLoaded', async () => {
+      const stripe = Stripe('{{ stripe_public_key }}')
+      const form = document.getElementById('payment-form')
+      const submitButton = document.getElementById('submit')
+      const submitLabel = document.getElementById('submit-label')
+      const spinner = document.getElementById('spinner')
+      const messageBox = document.getElementById('payment-message')
+
+      function setLoading(isLoading) {
+        submitButton.disabled = isLoading
+        spinner.classList.toggle('d-none', !isLoading)
+        submitLabel.classList.toggle('d-none', isLoading)
+      }
+
+      // O client_secret já vem pronto do servidor (a Checkout Session foi
+      // criada ao renderizar esta página), então é passado como string, não
+      // como Promise/fetch — ver "Renderização do lado do servidor" nos
+      // docs da Stripe.
+      const checkout = stripe.initCheckoutElementsSdk({
+        clientSecret: '{{ client_secret }}',
+      })
+
+      checkout.on('change', (session) => {
+        submitButton.disabled = !session.canConfirm
+      })
+
+      let actions
+      const loadActionsResult = await checkout.loadActions()
+      if (loadActionsResult.type === 'success') {
+        actions = loadActionsResult.actions
+      }
+
+      const paymentElement = checkout.createPaymentElement()
+      paymentElement.mount('#payment-element')
+
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault()
+        setLoading(true)
+
+        const confirmResult = await actions.confirm()
+
+        // Só chega aqui em caso de erro imediato (ex.: cartão recusado).
+        // Em caso de sucesso, o Stripe redireciona para return_url.
+        if (confirmResult.type === 'error') {
+          messageBox.textContent = confirmResult.error.message
+          messageBox.classList.remove('d-none')
+          setLoading(false)
+        }
+      })
+    })
+  </script>
+{% endblock inline_javascript %}

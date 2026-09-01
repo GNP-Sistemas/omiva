@@ -82,6 +82,15 @@
                         <li><a class="dropdown-item" href="{% url 'conteudos:modulo_criar' %}">{% translate 'Criar módulo' %}</a></li>
                         <li><a class="dropdown-item"
    href="{% url 'conteudos:modulo_listar_admin' %}">{% translate 'Listar módulos' %}</a></li>
+                        <li>
+                          <hr class="dropdown-divider" />
+                        </li>
+                        <li><a class="dropdown-item" href="{% url 'vendas:cupom_criar' %}">{% translate 'Criar cupom' %}</a></li>
+                        <li><a class="dropdown-item" href="{% url 'vendas:cupom_listar_admin' %}">{% translate 'Listar cupons' %}</a></li>
+                        <li><a class="dropdown-item" href="{% url 'vendas:promocao_criar' %}">{% translate 'Criar promoção' %}</a></li>
+                        <li><a class="dropdown-item"
+   href="{% url 'vendas:promocao_listar_admin' %}">{% translate 'Listar promoções' %}</a></li>
+                        <li><a class="dropdown-item" href="{% url 'vendas:pedido_admin_criar' %}">{% translate 'Criar pedido (admin)' %}</a></li>
                       </ul>
                     </li>
                   {% endif %}
@@ -89,9 +98,23 @@
                 {% endif %}
               </ul>
               <ul class="navbar-nav mb-2 mb-md-0">
+                <li class="nav-item">
+                  <button class="nav-link btn btn-link"
+                          type="button"
+                          data-bs-toggle="modal"
+                          data-bs-target="#carrinhoModal">
+                    <i class="bi bi-cart-fill me-1"></i>{% translate 'Carrinho' %}
+                    {% if carrinho_atual.itens.all %}
+                      <span class="badge bg-brand rounded-pill">{{ carrinho_atual.itens.count }}</span>
+                    {% endif %}
+                  </button>
+                </li>
                 {% if request.user.is_authenticated %}
                   <li class="nav-item">
                     <a href="{% url 'conteudos:modulo_usuario_listar' %}" class="nav-link">Meus módulos</a>
+                  </li>
+                  <li class="nav-item">
+                    <a class="nav-link" href="{% url 'vendas:pedido_usuario_listar' %}">{% translate 'Meus pedidos' %}</a>
                   </li>
                   <li class="nav-item">
                     <a class="nav-link" href="{% url 'usuarios:detail' request.user.pk %}"><i class="bi bi-person-circle me-1"></i>{% translate 'Meu perfil' %}</a>
@@ -180,6 +203,7 @@
       </footer>
     {% endblock body %}
     {% block modal %}
+      {% include "vendas/_carrinho_modal.html" %}
     {% endblock modal %}
     {% block inline_javascript %}
       {% comment %}Script tags with only code, no src (defer by default). To run with a "defer" so that you run inline code:<script>

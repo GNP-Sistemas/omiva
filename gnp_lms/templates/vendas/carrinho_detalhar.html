@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+
+{% load i18n %}
+
+{% block title %}
+  {% translate "Meu carrinho" %}
+{% endblock title %}
+{% block content %}
+  <div class="d-flex justify-content-between align-items-center mb-4">
+    <h1 class="h3 mb-0">{% translate "Meu carrinho" %}</h1>
+  </div>
+  {% if carrinho.itens.all %}
+    <div class="table-responsive">
+      <table class="table align-middle">
+        <thead>
+          <tr>
+            <th>{% translate "Item" %}</th>
+            <th>{% translate "Preço" %}</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in carrinho.itens.all %}
+            <tr>
+              <td>{{ item.produto }}</td>
+              <td>R$ {{ item.preco }}</td>
+              <td class="text-end">
+                <form method="post"
+                      action="{% url 'vendas:carrinho_item_remover' item.pk %}">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn-outline-danger btn-sm">
+                    <i class="bi bi-trash me-1"></i>{% translate "Remover" %}
+                  </button>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if carrinho.descontos.all %}
+      <ul class="list-unstyled mb-3">
+        {% for desconto in carrinho.descontos.all %}
+          <li class="text-success">
+            <i class="bi bi-tag-fill me-1"></i>{{ desconto.origem }} − R$ {{ desconto.valor }}
+          </li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+    <div class="row justify-content-end">
+      <div class="col-md-5">
+        <form method="post"
+              action="{% url 'vendas:carrinho_cupom_aplicar' %}"
+              class="input-group mb-3">
+          {% csrf_token %}
+          <input type="text"
+                 name="codigo"
+                 class="form-control"
+                 placeholder="{% translate 'Código do cupom' %}" />
+          <button type="submit" class="btn btn-outline-secondary">{% translate "Aplicar" %}</button>
+        </form>
+        <div class="d-flex justify-content-between h5">
+          <span>{% translate "Total" %}</span>
+          <span>R$ {{ carrinho.preco }}</span>
+        </div>
+        {% if request.user.is_authenticated %}
+          <form method="post" action="{% url 'vendas:pedido_checkout' %}">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-brand w-100 mt-2">{% translate "Finalizar compra" %}</button>
+          </form>
+        {% else %}
+          <a class="btn btn-brand w-100 mt-2"
+             href="{% url 'account_login' %}?next={% url 'vendas:carrinho_detalhar' %}">
+            {% translate "Entrar para finalizar a compra" %}
+          </a>
+        {% endif %}
+      </div>
+    </div>
+  {% else %}
+    <p class="text-muted">{% translate "Seu carrinho está vazio." %}</p>
+    <a class="btn btn-brand" href="{% url 'conteudos:modulo_listar' %}">{% translate "Ver módulos" %}</a>
+  {% endif %}
+{% endblock content %}
