@@ -19,6 +19,7 @@ from gnp_lms.conteudos.models import Arquivo
 from gnp_lms.conteudos.models import AulaArquivo
 from gnp_lms.conteudos.models import AulaUsuario
 from gnp_lms.conteudos.models import Modulo
+from gnp_lms.conteudos.models import ModuloArquivo
 from gnp_lms.conteudos.models import ModuloUsuario
 
 
@@ -69,6 +70,28 @@ class ModuloAtualizarView(PermissionRequiredMixin, UpdateView):
     form_class = ModuloForm
     success_url = reverse_lazy("conteudos:modulo_listar")
     permission_required = ["conteudos.change_modulo"]
+
+    def get_initial(self):
+        initial = super().get_initial()
+        modulo = self.get_object()
+        initial["arquivos"] = modulo.arquivos.all()
+        return initial
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        arquivos = self.request.FILES.getlist("arquivos")
+        if arquivos:
+            lista_arquivos = []
+            for arquivo in arquivos:
+                lista_arquivos.append(Arquivo(nome=arquivo.name, arquivo_url=arquivo))
+            arquivos_criados = Arquivo.objects.bulk_create(lista_arquivos)
+            modulos_arquivos_lista = []
+            for arquivo_criado in arquivos_criados:
+                modulos_arquivos_lista.append(
+                    ModuloArquivo(modulo=self.object, arquivo=arquivo_criado)
+                )
+            ModuloArquivo.objects.bulk_create(modulos_arquivos_lista)
+        return response
 
 
 class ModuloExcluirView(PermissionRequiredMixin, DeleteView):

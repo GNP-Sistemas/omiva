@@ -23,6 +23,22 @@
       <form method="post" enctype="multipart/form-data">
         {% csrf_token %}
         {{ form|crispy }}
+        {% if object %}
+          <div class="mb-3">
+            <label class="form-label">{% translate "Arquivos cadastrados" %}</label>
+            {% if object.arquivos.all %}
+              <ul class="list-group mb-2">
+                {% for arquivo in object.arquivos.all %}
+                  <li class="list-group-item d-flex justify-content-between align-items-center">
+                    <a href="{{ arquivo.arquivo_url.url }}" target="_blank" rel="noopener">{{ arquivo.nome }}</a>
+                  </li>
+                {% endfor %}
+              </ul>
+            {% else %}
+              <p class="text-muted">{% translate "Nenhum arquivo cadastrado." %}</p>
+            {% endif %}
+          </div>
+        {% endif %}
         <div class="d-flex gap-2 mt-3">
           <button type="submit" class="btn btn-brand">{% translate "Salvar" %}</button>
           <a class="btn btn-outline-secondary"

@@ -3,9 +3,11 @@ from __future__ import annotations
 from http import HTTPStatus
 
 import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
 from gnp_lms.conteudos.models import Modulo
+from gnp_lms.conteudos.tests.factories import ArquivoFactory
 from gnp_lms.conteudos.tests.factories import AulaFactory
 from gnp_lms.conteudos.tests.factories import AulaUsuarioFactory
 from gnp_lms.conteudos.tests.factories import ModuloFactory
@@ -223,3 +225,64 @@ class TestModuloDetalharView:
         assert response.status_code == HTTPStatus.OK
         assert "possui_modulo" not in response.context
         assert "Adicionar ao carrinho".encode() in response.content
+
+    def test_materiais_aparecem_sem_link_de_download_para_quem_nao_possui(
+        self, client,
+    ):
+        modulo = ModuloFactory()
+        arquivo = ArquivoFactory()
+        modulo.arquivos.add(arquivo)
+
+        response = client.get(
+            reverse("conteudos:modulo_detalhar", kwargs={"pk": modulo.pk})
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        assert arquivo.nome.encode() in response.content
+        assert arquivo.arquivo_url.url.encode() not in response.content
+
+    def test_materiais_tem_link_de_download_para_dono_do_modulo(self, client):
+        posse = ModuloUsuarioFactory()
+        arquivo = ArquivoFactory()
+        posse.modulo.arquivos.add(arquivo)
+        client.force_login(posse.usuario)
+
+        response = client.get(
+            reverse("conteudos:modulo_detalhar", kwargs={"pk": posse.modulo.pk})
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        assert arquivo.arquivo_url.url.encode() in response.content
+
+    def test_sem_materiais_mostra_mensagem_vazia(self, client):
+        modulo = ModuloFactory()
+
+        response = client.get(
+            reverse("conteudos:modulo_detalhar", kwargs={"pk": modulo.pk})
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        assert "Nenhum material cadastrado para este módulo ainda.".encode() in response.content
+
+
+class TestModuloAtualizarView:
+    def test_upload_de_arquivos_cria_moduloarquivo(self, client):
+        modulo = ModuloFactory()
+        client.force_login(UsuarioFactory(is_superuser=True))
+        arquivo = SimpleUploadedFile(
+            "material.pdf", b"conteudo", content_type="application/pdf",
+        )
+
+        response = client.post(
+            reverse("conteudos:modulo_atualizar", kwargs={"pk": modulo.pk}),
+            data={
+                "nome": modulo.nome,
+                "descricao": modulo.descricao,
+                "preco": modulo.preco,
+                "arquivos": [arquivo],
+            },
+        )
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert modulo.arquivos.count() == 1
+        assert modulo.arquivos.first().nome == "material.pdf"

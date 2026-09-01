@@ -23,6 +23,8 @@ class MultipleFileField(forms.FileField):
 
 
 class ModuloForm(forms.ModelForm):
+    arquivos = MultipleFileField(required=False)
+
     class Meta:
         model = Modulo
         fields = ["nome", "descricao", "foto", "preco"]

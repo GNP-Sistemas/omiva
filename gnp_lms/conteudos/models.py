@@ -63,6 +63,13 @@ class Modulo(models.Model):
         blank=True,
     )
     preco = models.DecimalField(max_digits=10, decimal_places=2, default=0.00)
+    arquivos = models.ManyToManyField(
+        "Arquivo",
+        through="ModuloArquivo",
+        through_fields=("modulo", "arquivo"),
+        related_name="modulos",
+        blank=True,
+    )
 
     def __str__(self):
         return self.nome
@@ -100,6 +107,29 @@ class Arquivo(models.Model):
         if not self.slug:
             self.slug = slugify(self.nome)
         super().save(*args, **kwargs)
+
+
+class ModuloArquivo(models.Model):
+    modulo = models.ForeignKey(
+        Modulo,
+        on_delete=models.CASCADE,
+        related_name="modulo_arquivos",
+    )
+    arquivo = models.ForeignKey(
+        Arquivo,
+        on_delete=models.CASCADE,
+        related_name="modulo_arquivos",
+        null=True,
+        blank=True,
+    )
+    data_criacao = models.DateTimeField(auto_now_add=True)
+    data_atualizacao = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = ("modulo", "arquivo")
+
+    def __str__(self):
+        return f"{self.modulo} - {self.arquivo}"
 
 
 class Combo(models.Model):

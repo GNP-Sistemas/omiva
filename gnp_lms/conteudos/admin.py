@@ -10,6 +10,7 @@ from gnp_lms.conteudos.models import ComboArquivo
 from gnp_lms.conteudos.models import ComboModulo
 from gnp_lms.conteudos.models import ComboUsuario
 from gnp_lms.conteudos.models import Modulo
+from gnp_lms.conteudos.models import ModuloArquivo
 from gnp_lms.conteudos.models import ModuloUsuario
 from gnp_lms.conteudos.models import Progresso
 from gnp_lms.conteudos.models import Video
@@ -77,6 +78,13 @@ class AulaAdmin(admin.ModelAdmin):
 class AulaArquivoAdmin(admin.ModelAdmin):
     list_display = ["aula", "arquivo", "data_criacao", "data_atualizacao"]
     search_fields = ["aula__nome", "arquivo__nome"]
+    ordering = ["data_atualizacao"]
+
+
+@admin.register(ModuloArquivo)
+class ModuloArquivoAdmin(admin.ModelAdmin):
+    list_display = ["modulo", "arquivo", "data_criacao", "data_atualizacao"]
+    search_fields = ["modulo__nome", "arquivo__nome"]
     ordering = ["data_atualizacao"]
 
 @admin.register(AulaUsuario)
