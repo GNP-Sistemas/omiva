@@ -79,6 +79,14 @@ class ModuloAtualizarView(PermissionRequiredMixin, UpdateView):
 
     def form_valid(self, form):
         response = super().form_valid(form)
+        arquivos_remover_ids = self.request.POST.getlist("arquivos_remover")
+        if arquivos_remover_ids:
+            arquivos_remover = Arquivo.objects.filter(
+                pk__in=arquivos_remover_ids, modulo_arquivos__modulo=self.object,
+            )
+            for arquivo in arquivos_remover:
+                arquivo.arquivo_url.delete(save=False)
+            arquivos_remover.delete()
         arquivos = self.request.FILES.getlist("arquivos")
         if arquivos:
             lista_arquivos = []
@@ -159,6 +167,14 @@ class AulaUpdateView(LoginRequiredMixin, PermissionRequiredMixin, UpdateView):
 
     def form_valid(self, form):
         response = super().form_valid(form)
+        arquivos_remover_ids = self.request.POST.getlist("arquivos_remover")
+        if arquivos_remover_ids:
+            arquivos_remover = Arquivo.objects.filter(
+                pk__in=arquivos_remover_ids, aula_arquivos__aula=self.object,
+            )
+            for arquivo in arquivos_remover:
+                arquivo.arquivo_url.delete(save=False)
+            arquivos_remover.delete()
         arquivos = self.request.FILES.getlist("arquivos")
         if arquivos:
             lista_arquivos = []
@@ -171,6 +187,14 @@ class AulaUpdateView(LoginRequiredMixin, PermissionRequiredMixin, UpdateView):
                     AulaArquivo(aula=self.object, arquivo=arquivo_criado)
                 )
             AulaArquivo.objects.bulk_create(aulas_arquivos_lista)
+        videos_remover_ids = self.request.POST.getlist("videos_remover")
+        if videos_remover_ids:
+            videos_remover = Video.objects.filter(
+                pk__in=videos_remover_ids, aula=self.object,
+            )
+            for video_remover in videos_remover:
+                video_remover.video_url.delete(save=False)
+            videos_remover.delete()
         video = self.request.FILES.get("video")
         if video:
             Video.objects.create(

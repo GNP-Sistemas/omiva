@@ -20,7 +20,7 @@
           {% translate "Novo módulo" %}
         {% endif %}
       </h1>
-      <form method="post" enctype="multipart/form-data">
+      <form method="post" enctype="multipart/form-data" id="modulo-form">
         {% csrf_token %}
         {{ form|crispy }}
         {% if object %}
@@ -30,10 +30,20 @@
               <ul class="list-group mb-2">
                 {% for arquivo in object.arquivos.all %}
                   <li class="list-group-item d-flex justify-content-between align-items-center">
-                    <a href="{{ arquivo.arquivo_url.url }}" target="_blank" rel="noopener">{{ arquivo.nome }}</a>
+                    <div class="form-check mb-0">
+                      <input class="form-check-input"
+                             type="checkbox"
+                             name="arquivos_remover"
+                             value="{{ arquivo.pk }}"
+                             id="remover_arquivo_{{ arquivo.pk }}" />
+                      <label class="form-check-label" for="remover_arquivo_{{ arquivo.pk }}">
+                        <a href="{{ arquivo.arquivo_url.url }}" target="_blank" rel="noopener">{{ arquivo.nome }}</a>
+                      </label>
+                    </div>
                   </li>
                 {% endfor %}
               </ul>
+              <p class="form-text">{% translate "Marque os arquivos que deseja excluir ao salvar." %}</p>
             {% else %}
               <p class="text-muted">{% translate "Nenhum arquivo cadastrado." %}</p>
             {% endif %}
@@ -48,3 +58,16 @@
     </div>
   </div>
 {% endblock content %}
+{% block inline_javascript %}
+  <script>
+    window.addEventListener('DOMContentLoaded', () => {
+      const form = document.getElementById('modulo-form')
+      form.addEventListener('submit', (event) => {
+        const marcados = form.querySelectorAll('input[name="arquivos_remover"]:checked')
+        if (marcados.length > 0 && !window.confirm('Tem certeza que deseja excluir os arquivos selecionados? Essa ação não pode ser desfeita.')) {
+          event.preventDefault()
+        }
+      })
+    })
+  </script>
+{% endblock inline_javascript %}

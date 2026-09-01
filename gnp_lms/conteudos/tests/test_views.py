@@ -6,12 +6,15 @@ import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
+from gnp_lms.conteudos.models import Arquivo
 from gnp_lms.conteudos.models import Modulo
+from gnp_lms.conteudos.models import Video
 from gnp_lms.conteudos.tests.factories import ArquivoFactory
 from gnp_lms.conteudos.tests.factories import AulaFactory
 from gnp_lms.conteudos.tests.factories import AulaUsuarioFactory
 from gnp_lms.conteudos.tests.factories import ModuloFactory
 from gnp_lms.conteudos.tests.factories import ModuloUsuarioFactory
+from gnp_lms.conteudos.tests.factories import VideoFactory
 from gnp_lms.usuarios.tests.factories import UsuarioFactory
 
 pytestmark = pytest.mark.django_db
@@ -286,3 +289,122 @@ class TestModuloAtualizarView:
         assert response.status_code == HTTPStatus.FOUND
         assert modulo.arquivos.count() == 1
         assert modulo.arquivos.first().nome == "material.pdf"
+
+    def test_marcar_arquivo_para_remover_apaga_arquivo_e_vinculo(self, client):
+        modulo = ModuloFactory()
+        arquivo = ArquivoFactory()
+        modulo.arquivos.add(arquivo)
+        client.force_login(UsuarioFactory(is_superuser=True))
+
+        response = client.post(
+            reverse("conteudos:modulo_atualizar", kwargs={"pk": modulo.pk}),
+            data={
+                "nome": modulo.nome,
+                "descricao": modulo.descricao,
+                "preco": modulo.preco,
+                "arquivos_remover": [arquivo.pk],
+            },
+        )
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert not Arquivo.objects.filter(pk=arquivo.pk).exists()
+        assert modulo.arquivos.count() == 0
+
+    def test_nao_remove_arquivo_de_outro_modulo(self, client):
+        modulo = ModuloFactory()
+        outro_modulo = ModuloFactory()
+        arquivo_de_outro_modulo = ArquivoFactory()
+        outro_modulo.arquivos.add(arquivo_de_outro_modulo)
+        client.force_login(UsuarioFactory(is_superuser=True))
+
+        response = client.post(
+            reverse("conteudos:modulo_atualizar", kwargs={"pk": modulo.pk}),
+            data={
+                "nome": modulo.nome,
+                "descricao": modulo.descricao,
+                "preco": modulo.preco,
+                "arquivos_remover": [arquivo_de_outro_modulo.pk],
+            },
+        )
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert Arquivo.objects.filter(pk=arquivo_de_outro_modulo.pk).exists()
+
+
+class TestAulaUpdateView:
+    def test_marcar_arquivo_para_remover_apaga_arquivo_e_vinculo(self, client):
+        aula = AulaFactory()
+        arquivo = ArquivoFactory()
+        aula.arquivos.add(arquivo)
+        client.force_login(UsuarioFactory(is_superuser=True))
+
+        response = client.post(
+            reverse("conteudos:aula_atualizar", kwargs={"pk": aula.pk}),
+            data={
+                "modulo": aula.modulo_id,
+                "nome": aula.nome,
+                "descricao": aula.descricao,
+                "arquivos_remover": [arquivo.pk],
+            },
+        )
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert not Arquivo.objects.filter(pk=arquivo.pk).exists()
+        assert aula.arquivos.count() == 0
+
+    def test_nao_remove_arquivo_de_outra_aula(self, client):
+        aula = AulaFactory()
+        outra_aula = AulaFactory()
+        arquivo_de_outra_aula = ArquivoFactory()
+        outra_aula.arquivos.add(arquivo_de_outra_aula)
+        client.force_login(UsuarioFactory(is_superuser=True))
+
+        response = client.post(
+            reverse("conteudos:aula_atualizar", kwargs={"pk": aula.pk}),
+            data={
+                "modulo": aula.modulo_id,
+                "nome": aula.nome,
+                "descricao": aula.descricao,
+                "arquivos_remover": [arquivo_de_outra_aula.pk],
+            },
+        )
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert Arquivo.objects.filter(pk=arquivo_de_outra_aula.pk).exists()
+
+    def test_marcar_video_para_remover_apaga_video(self, client):
+        aula = AulaFactory()
+        video = VideoFactory(aula=aula)
+        client.force_login(UsuarioFactory(is_superuser=True))
+
+        response = client.post(
+            reverse("conteudos:aula_atualizar", kwargs={"pk": aula.pk}),
+            data={
+                "modulo": aula.modulo_id,
+                "nome": aula.nome,
+                "descricao": aula.descricao,
+                "videos_remover": [video.pk],
+            },
+        )
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert not Video.objects.filter(pk=video.pk).exists()
+
+    def test_nao_remove_video_de_outra_aula(self, client):
+        aula = AulaFactory()
+        outra_aula = AulaFactory()
+        video_de_outra_aula = VideoFactory(aula=outra_aula)
+        client.force_login(UsuarioFactory(is_superuser=True))
+
+        response = client.post(
+            reverse("conteudos:aula_atualizar", kwargs={"pk": aula.pk}),
+            data={
+                "modulo": aula.modulo_id,
+                "nome": aula.nome,
+                "descricao": aula.descricao,
+                "videos_remover": [video_de_outra_aula.pk],
+            },
+        )
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert Video.objects.filter(pk=video_de_outra_aula.pk).exists()
