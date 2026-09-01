@@ -13,17 +13,17 @@ from gnp_lms.usuarios.models import Usuario
 
 class TestUsuarioAdmin:
     def test_changelist(self, admin_client):
-        url = reverse("admin:Usuarios_Usuario_changelist")
+        url = reverse("admin:usuarios_usuario_changelist")
         response = admin_client.get(url)
         assert response.status_code == HTTPStatus.OK
 
     def test_search(self, admin_client):
-        url = reverse("admin:Usuarios_Usuario_changelist")
+        url = reverse("admin:usuarios_usuario_changelist")
         response = admin_client.get(url, data={"q": "test"})
         assert response.status_code == HTTPStatus.OK
 
     def test_add(self, admin_client):
-        url = reverse("admin:Usuarios_Usuario_add")
+        url = reverse("admin:usuarios_usuario_add")
         response = admin_client.get(url)
         assert response.status_code == HTTPStatus.OK
 

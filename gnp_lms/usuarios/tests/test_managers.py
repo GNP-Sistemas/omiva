@@ -3,13 +3,13 @@ from io import StringIO
 import pytest
 from django.core.management import call_command
 
-from gnp_lms.usuarios.models import User
+from gnp_lms.usuarios.models import Usuario
 
 
 @pytest.mark.django_db
-class TestUserManager:
+class TestUsuarioManager:
     def test_create_user(self):
-        user = User.objects.create_user(
+        user = Usuario.objects.create_user(
             email="john@example.com",
             password="something-r@nd0m!",  # noqa: S106
         )
@@ -20,7 +20,7 @@ class TestUserManager:
         assert user.username is None
 
     def test_create_superuser(self):
-        user = User.objects.create_superuser(
+        user = Usuario.objects.create_superuser(
             email="admin@example.com",
             password="something-r@nd0m!",  # noqa: S106
         )
@@ -30,7 +30,7 @@ class TestUserManager:
         assert user.username is None
 
     def test_create_superuser_username_ignored(self):
-        user = User.objects.create_superuser(
+        user = Usuario.objects.create_superuser(
             email="test@example.com",
             password="something-r@nd0m!",  # noqa: S106
         )
@@ -51,5 +51,5 @@ def test_createsuperuser_command():
 
     assert command_result is None
     assert out.getvalue() == "Superuser created successfully.\n"
-    user = User.objects.get(email="henry@example.com")
+    user = Usuario.objects.get(email="henry@example.com")
     assert not user.has_usable_password()
