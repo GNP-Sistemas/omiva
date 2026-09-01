@@ -7,7 +7,7 @@
 {% endblock title %}
 {% block javascript %}
   {{ block.super }}
-  <script src="https://js.stripe.com/v3/"></script>
+  <script src="https://js.stripe.com/dahlia/stripe.js"></script>
 {% endblock javascript %}
 {% block content %}
   <div class="row justify-content-center">
@@ -16,7 +16,8 @@
       <p class="text-muted">
         {% blocktranslate with pk=pedido.pk total=pedido.preco %}Pedido #{{ pk }} &mdash; total R$ {{ total }}{% endblocktranslate %}
       </p>
-      <form id="payment-form">
+      <form id="payment-form" method="post">
+        {% csrf_token %}
         <div id="payment-element" class="mb-3"></div>
         <div id="payment-message" class="alert alert-danger d-none"></div>
         <button id="submit" type="submit" class="btn btn-brand w-100">
