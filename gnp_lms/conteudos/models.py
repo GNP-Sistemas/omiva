@@ -132,39 +132,39 @@ class ModuloArquivo(models.Model):
         return f"{self.modulo} - {self.arquivo}"
 
 
-class Combo(models.Model):
-    """Representa um combo/mix de módulos e arquivos vendidos em conjunto
+class Pacote(models.Model):
+    """Representa um pacote/mix de módulos e arquivos vendidos em conjunto
 
     Attributes:
-        nome (str): Nome do combo
-        descricao (str): Descrição do combo
-        foto (ImageField): Foto do combo
-        preco (Decimal): Preço do combo (independente da soma dos itens)
-        ativo (bool): Se o combo está disponível para venda
-        modulos (Modulo): Módulos incluídos no combo
-        arquivos (Arquivo): Arquivos incluídos no combo
-        data_criacao (datetime): Data de criação do combo
-        data_atualizacao (datetime): Data de atualização do combo
+        nome (str): Nome do pacote
+        descricao (str): Descrição do pacote
+        foto (ImageField): Foto do pacote
+        preco (Decimal): Preço do pacote (independente da soma dos itens)
+        ativo (bool): Se o pacote está disponível para venda
+        modulos (Modulo): Módulos incluídos no pacote
+        arquivos (Arquivo): Arquivos incluídos no pacote
+        data_criacao (datetime): Data de criação do pacote
+        data_atualizacao (datetime): Data de atualização do pacote
     """
 
     nome = models.CharField(max_length=100, unique=True)
     slug = models.SlugField(max_length=100, unique=True)
     descricao = models.TextField()
-    foto = models.ImageField(upload_to="combos/fotos/", blank=True, null=True)
+    foto = models.ImageField(upload_to="pacotes/fotos/", blank=True, null=True)
     preco = models.DecimalField(max_digits=10, decimal_places=2, default=0.00)
     ativo = models.BooleanField(default=True)
     modulos = models.ManyToManyField(
         Modulo,
-        through="ComboModulo",
-        through_fields=("combo", "modulo"),
-        related_name="combos",
+        through="PacoteModulo",
+        through_fields=("pacote", "modulo"),
+        related_name="pacotes",
         blank=True,
     )
     arquivos = models.ManyToManyField(
         Arquivo,
-        through="ComboArquivo",
-        through_fields=("combo", "arquivo"),
-        related_name="combos",
+        through="PacoteArquivo",
+        through_fields=("pacote", "arquivo"),
+        related_name="pacotes",
         blank=True,
     )
     data_criacao = models.DateTimeField(auto_now_add=True)
@@ -179,44 +179,44 @@ class Combo(models.Model):
         super().save(*args, **kwargs)
 
 
-class ComboModulo(models.Model):
-    combo = models.ForeignKey(
-        Combo,
+class PacoteModulo(models.Model):
+    pacote = models.ForeignKey(
+        Pacote,
         on_delete=models.CASCADE,
-        related_name="combo_modulos",
+        related_name="pacote_modulos",
     )
     modulo = models.ForeignKey(
         Modulo,
         on_delete=models.CASCADE,
-        related_name="combo_modulos",
+        related_name="pacote_modulos",
     )
     data_criacao = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        unique_together = ("combo", "modulo")
+        unique_together = ("pacote", "modulo")
 
     def __str__(self):
-        return f"{self.combo} - {self.modulo}"
+        return f"{self.pacote} - {self.modulo}"
 
 
-class ComboArquivo(models.Model):
-    combo = models.ForeignKey(
-        Combo,
+class PacoteArquivo(models.Model):
+    pacote = models.ForeignKey(
+        Pacote,
         on_delete=models.CASCADE,
-        related_name="combo_arquivos",
+        related_name="pacote_arquivos",
     )
     arquivo = models.ForeignKey(
         Arquivo,
         on_delete=models.CASCADE,
-        related_name="combo_arquivos",
+        related_name="pacote_arquivos",
     )
     data_criacao = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        unique_together = ("combo", "arquivo")
+        unique_together = ("pacote", "arquivo")
 
     def __str__(self):
-        return f"{self.combo} - {self.arquivo}"
+        return f"{self.pacote} - {self.arquivo}"
 
 
 class Aula(models.Model):
@@ -359,22 +359,22 @@ class ArquivoUsuario(models.Model):
         return f"{self.usuario.nome} - {self.arquivo.nome}"
 
 
-class ComboUsuario(models.Model):
-    """Registra a compra de um combo por um usuário.
+class PacoteUsuario(models.Model):
+    """Registra a compra de um pacote por um usuário.
 
-    Não é consultada para controle de acesso: ao comprar um combo, o acesso
+    Não é consultada para controle de acesso: ao comprar um pacote, o acesso
     real aos módulos e arquivos incluídos é concedido criando os registros
     correspondentes em ModuloUsuario e ArquivoUsuario. Este modelo serve
-    apenas como histórico/comprovante da compra do combo em si.
+    apenas como histórico/comprovante da compra do pacote em si.
     """
 
     usuario = models.ForeignKey(
         Usuario,
         on_delete=models.CASCADE,
-        related_name="combos_comprados",
+        related_name="pacotes_comprados",
     )
-    combo = models.ForeignKey(
-        Combo,
+    pacote = models.ForeignKey(
+        Pacote,
         on_delete=models.CASCADE,
         related_name="usuarios_compradores",
     )
@@ -382,7 +382,7 @@ class ComboUsuario(models.Model):
     valido_ate = models.DateTimeField(blank=True, null=True)
 
     def __str__(self):
-        return f"{self.usuario.nome} - {self.combo.nome}"
+        return f"{self.usuario.nome} - {self.pacote.nome}"
 
 
 class Progresso(models.Model):
