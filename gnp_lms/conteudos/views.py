@@ -1,5 +1,8 @@
+import uuid
+
 from django.contrib.auth.mixins import PermissionRequiredMixin
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.utils.text import slugify
 from gnp_lms.conteudos.mixins import ArquivoUsuarioLiberadoMixin
 from gnp_lms.conteudos.mixins import ModuloUsuarioLiberadoMixin
 from gnp_lms.conteudos.mixins import AulaUsuarioLiberadoMixin
@@ -21,6 +24,18 @@ from gnp_lms.conteudos.models import AulaUsuario
 from gnp_lms.conteudos.models import Modulo
 from gnp_lms.conteudos.models import ModuloArquivo
 from gnp_lms.conteudos.models import ModuloUsuario
+
+
+def _gerar_slug_unico_arquivo(nome):
+    """Gera um slug único para um Arquivo criado via bulk_create.
+
+    bulk_create não chama Model.save(), então a geração automática de slug
+    em Arquivo.save() nunca roda e o campo fica vazio — o que causa
+    IntegrityError de unicidade a partir do segundo arquivo criado assim.
+    Usamos um sufixo aleatório (em vez de só slugify(nome)) porque nome não
+    é único: dois uploads podem ter o mesmo nome de arquivo original.
+    """
+    return f"{slugify(nome)[:80]}-{uuid.uuid4().hex[:8]}"
 
 
 class ModuloListarView(ListView):
@@ -91,7 +106,13 @@ class ModuloAtualizarView(PermissionRequiredMixin, UpdateView):
         if arquivos:
             lista_arquivos = []
             for arquivo in arquivos:
-                lista_arquivos.append(Arquivo(nome=arquivo.name, arquivo_url=arquivo))
+                lista_arquivos.append(
+                    Arquivo(
+                        nome=arquivo.name,
+                        slug=_gerar_slug_unico_arquivo(arquivo.name),
+                        arquivo_url=arquivo,
+                    )
+                )
             arquivos_criados = Arquivo.objects.bulk_create(lista_arquivos)
             modulos_arquivos_lista = []
             for arquivo_criado in arquivos_criados:
@@ -179,7 +200,13 @@ class AulaUpdateView(LoginRequiredMixin, PermissionRequiredMixin, UpdateView):
         if arquivos:
             lista_arquivos = []
             for arquivo in arquivos:
-                lista_arquivos.append(Arquivo(nome=arquivo.name, arquivo_url=arquivo))
+                lista_arquivos.append(
+                    Arquivo(
+                        nome=arquivo.name,
+                        slug=_gerar_slug_unico_arquivo(arquivo.name),
+                        arquivo_url=arquivo,
+                    )
+                )
             arquivos_criados = Arquivo.objects.bulk_create(lista_arquivos)
             aulas_arquivos_lista = []
             for arquivo_criado in arquivos_criados:

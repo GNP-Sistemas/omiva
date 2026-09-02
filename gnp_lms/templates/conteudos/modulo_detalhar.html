@@ -24,7 +24,7 @@
     </div>
     <div class="col-md-8">
       <h1 class="h2">{{ modulo.nome }}</h1>
-      <p class="text-muted">{{ modulo.descricao }}</p>
+      <p class="text-muted text-wrap">{{ modulo.descricao }}</p>
       <p class="h4">R$ {{ modulo.preco }}</p>
       {% if possui_modulo %}
         <p class="text-success small mt-2 mb-0">
@@ -65,7 +65,9 @@
             <p class="text-muted small mb-0">{{ aula.descricao|truncatewords:15 }}</p>
           </div>
           <div>
-            <span class="badge bg-light text-dark border">{{ aula.arquivos.count }} {% translate "arquivo(s)" %}</span>
+            {% if aula.arquivos.all %}
+              <span class="badge bg-light text-dark border">{{ aula.arquivos.count }} {% translate "arquivo(s)" %}</span>
+            {% endif %}
             {% if user.is_authenticated and aula in aulas_do_usuario %}
               <a class="btn btn-outline-primary btn-sm"
                  href="{% url 'conteudos:aula_usuario_estudar' aula.pk %}">

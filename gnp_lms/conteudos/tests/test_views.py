@@ -290,6 +290,30 @@ class TestModuloAtualizarView:
         assert modulo.arquivos.count() == 1
         assert modulo.arquivos.first().nome == "material.pdf"
 
+    def test_dois_uploads_sequenciais_nao_colidem_no_slug(self, client):
+        modulo = ModuloFactory()
+        client.force_login(UsuarioFactory(is_superuser=True))
+
+        for _ in range(2):
+            arquivo = SimpleUploadedFile(
+                "material.pdf", b"conteudo", content_type="application/pdf",
+            )
+            response = client.post(
+                reverse("conteudos:modulo_atualizar", kwargs={"pk": modulo.pk}),
+                data={
+                    "nome": modulo.nome,
+                    "descricao": modulo.descricao,
+                    "preco": modulo.preco,
+                    "arquivos": [arquivo],
+                },
+            )
+            assert response.status_code == HTTPStatus.FOUND
+
+        assert modulo.arquivos.count() == 2
+        slugs = list(modulo.arquivos.values_list("slug", flat=True))
+        assert all(slugs)
+        assert len(set(slugs)) == 2
+
     def test_marcar_arquivo_para_remover_apaga_arquivo_e_vinculo(self, client):
         modulo = ModuloFactory()
         arquivo = ArquivoFactory()
@@ -332,6 +356,30 @@ class TestModuloAtualizarView:
 
 
 class TestAulaUpdateView:
+    def test_dois_uploads_sequenciais_nao_colidem_no_slug(self, client):
+        aula = AulaFactory()
+        client.force_login(UsuarioFactory(is_superuser=True))
+
+        for _ in range(2):
+            arquivo = SimpleUploadedFile(
+                "material.pdf", b"conteudo", content_type="application/pdf",
+            )
+            response = client.post(
+                reverse("conteudos:aula_atualizar", kwargs={"pk": aula.pk}),
+                data={
+                    "modulo": aula.modulo_id,
+                    "nome": aula.nome,
+                    "descricao": aula.descricao,
+                    "arquivos": [arquivo],
+                },
+            )
+            assert response.status_code == HTTPStatus.FOUND
+
+        assert aula.arquivos.count() == 2
+        slugs = list(aula.arquivos.values_list("slug", flat=True))
+        assert all(slugs)
+        assert len(set(slugs)) == 2
+
     def test_marcar_arquivo_para_remover_apaga_arquivo_e_vinculo(self, client):
         aula = AulaFactory()
         arquivo = ArquivoFactory()
