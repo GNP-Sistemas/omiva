@@ -19,7 +19,7 @@ from django.views.generic import ListView
 from django.views.generic import UpdateView
 
 from gnp_lms.conteudos.models import Arquivo
-from gnp_lms.conteudos.models import Combo
+from gnp_lms.conteudos.models import Pacote
 from gnp_lms.conteudos.models import Modulo
 from gnp_lms.pagamentos.models import Pagamento
 from gnp_lms.vendas.forms import CarrinhoCupomForm
@@ -41,7 +41,7 @@ from gnp_lms.vendas.models import PedidoItemAcrescimo
 from gnp_lms.vendas.models import PedidoItemDesconto
 from gnp_lms.vendas.models import Promocao
 
-PRODUTO_MODELS = {"modulo": Modulo, "arquivo": Arquivo, "combo": Combo}
+PRODUTO_MODELS = {"modulo": Modulo, "arquivo": Arquivo, "pacote": Pacote}
 
 
 def _redirect_carrinho(request):
@@ -74,7 +74,7 @@ class CarrinhoItemAdicionarView(CarrinhoMixin, View):
         carrinho = self.get_carrinho()
         produto_campo = self._produto_do_post(request)
         if produto_campo is None:
-            messages.error(request, "Informe um módulo, arquivo ou combo para adicionar.")
+            messages.error(request, "Informe um módulo, arquivo ou pacote para adicionar.")
             return redirect("vendas:carrinho_detalhar")
 
         campo, produto_id = produto_campo
@@ -167,7 +167,7 @@ class PedidoCheckoutView(LoginRequiredMixin, CarrinhoMixin, View):
                     pedido=pedido,
                     modulo=item.modulo,
                     arquivo=item.arquivo,
-                    combo=item.combo,
+                    pacote=item.pacote,
                     preco=item.preco,
                 )
                 PedidoItemDesconto.objects.bulk_create(

@@ -7,8 +7,8 @@ from django.db.models import Q
 from gnp_lms.conteudos.models import Arquivo
 from gnp_lms.conteudos.models import ArquivoUsuario
 from gnp_lms.conteudos.models import AulaUsuario
-from gnp_lms.conteudos.models import Combo
-from gnp_lms.conteudos.models import ComboUsuario
+from gnp_lms.conteudos.models import Pacote
+from gnp_lms.conteudos.models import PacoteUsuario
 from gnp_lms.conteudos.models import Modulo
 from gnp_lms.conteudos.models import ModuloUsuario
 from gnp_lms.usuarios.models import Usuario
@@ -20,12 +20,12 @@ TIPO_DESCONTO_CHOICES = [
 
 
 class ProdutoRefBase(models.Model):
-    """Referencia exatamente um produto vendável: módulo, arquivo ou combo.
+    """Referencia exatamente um produto vendável: módulo, arquivo ou pacote.
 
     Attributes:
-        modulo (Modulo): Módulo referenciado (mutuamente exclusivo com arquivo/combo)
-        arquivo (Arquivo): Arquivo referenciado (mutuamente exclusivo com modulo/combo)
-        combo (Combo): Combo referenciado (mutuamente exclusivo com modulo/arquivo)
+        modulo (Modulo): Módulo referenciado (mutuamente exclusivo com arquivo/pacote)
+        arquivo (Arquivo): Arquivo referenciado (mutuamente exclusivo com modulo/pacote)
+        pacote (Pacote): Pacote referenciado (mutuamente exclusivo com modulo/arquivo)
     """
 
     modulo = models.ForeignKey(
@@ -42,8 +42,8 @@ class ProdutoRefBase(models.Model):
         blank=True,
         related_name="+",
     )
-    combo = models.ForeignKey(
-        Combo,
+    pacote = models.ForeignKey(
+        Pacote,
         on_delete=models.PROTECT,
         null=True,
         blank=True,
@@ -55,9 +55,9 @@ class ProdutoRefBase(models.Model):
         constraints = [
             models.CheckConstraint(
                 condition=(
-                    Q(modulo__isnull=False, arquivo__isnull=True, combo__isnull=True)
-                    | Q(modulo__isnull=True, arquivo__isnull=False, combo__isnull=True)
-                    | Q(modulo__isnull=True, arquivo__isnull=True, combo__isnull=False)
+                    Q(modulo__isnull=False, arquivo__isnull=True, pacote__isnull=True)
+                    | Q(modulo__isnull=True, arquivo__isnull=False, pacote__isnull=True)
+                    | Q(modulo__isnull=True, arquivo__isnull=True, pacote__isnull=False)
                 ),
                 name="%(app_label)s_%(class)s_exatamente_um_produto",
             ),
@@ -65,14 +65,14 @@ class ProdutoRefBase(models.Model):
 
     @property
     def produto(self):
-        return self.modulo or self.arquivo or self.combo
+        return self.modulo or self.arquivo or self.pacote
 
     def clean(self):
         super().clean()
-        campos = ("modulo", "arquivo", "combo")
+        campos = ("modulo", "arquivo", "pacote")
         preenchidos = [campo for campo in campos if getattr(self, f"{campo}_id")]
         if len(preenchidos) != 1:
-            erro = "Selecione exatamente um entre módulo, arquivo e combo."
+            erro = "Selecione exatamente um entre módulo, arquivo e pacote."
             raise ValidationError(dict.fromkeys(campos, erro))
 
 
@@ -81,7 +81,7 @@ class ItemBase(ProdutoRefBase):
 
     Attributes:
         preco (Decimal): Preço do item no momento da adição (independente do
-                          preço atual do módulo/arquivo/combo referenciado)
+                          preço atual do módulo/arquivo/pacote referenciado)
         data_criacao (datetime): Data de criação do item
         data_atualizacao (datetime): Data de atualização do item
     """
@@ -300,10 +300,10 @@ class Pedido(PedidoCarrinhoBase):
         uma vez com segurança — necessário porque webhooks de pagamento
         podem ser reentregues pelo provedor.
 
-        Um item de combo não dá acesso via ComboUsuario (que é apenas o
-        comprovante da compra do combo); concede-se acesso a cada módulo/
-        arquivo incluído no combo individualmente, conforme documentado em
-        ComboUsuario.
+        Um item de pacote não dá acesso via PacoteUsuario (que é apenas o
+        comprovante da compra do pacote); concede-se acesso a cada módulo/
+        arquivo incluído no pacote individualmente, conforme documentado em
+        PacoteUsuario.
         """
         if self.usuario_id is None:
             return
@@ -314,12 +314,12 @@ class Pedido(PedidoCarrinhoBase):
                 self._conceder_acesso_aulas(item.modulo)
             elif item.arquivo_id:
                 ArquivoUsuario.objects.get_or_create(usuario=self.usuario, arquivo=item.arquivo)
-            elif item.combo_id:
-                ComboUsuario.objects.get_or_create(usuario=self.usuario, combo=item.combo)
-                for modulo in item.combo.modulos.all():
+            elif item.pacote_id:
+                PacoteUsuario.objects.get_or_create(usuario=self.usuario, pacote=item.pacote)
+                for modulo in item.pacote.modulos.all():
                     ModuloUsuario.objects.get_or_create(usuario=self.usuario, modulo=modulo)
                     self._conceder_acesso_aulas(modulo)
-                for arquivo in item.combo.arquivos.all():
+                for arquivo in item.pacote.arquivos.all():
                     ArquivoUsuario.objects.get_or_create(usuario=self.usuario, arquivo=arquivo)
 
     def _conceder_acesso_aulas(self, modulo):
@@ -339,7 +339,7 @@ class PedidoItem(ItemBase):
         pass
 
     def __str__(self):
-        return f"{self.pedido} - {self.modulo or self.arquivo or self.combo}"
+        return f"{self.pedido} - {self.modulo or self.arquivo or self.pacote}"
 
 
 class PedidoItemDesconto(models.Model):
@@ -411,7 +411,7 @@ class CarrinhoItem(ItemBase):
         pass
 
     def __str__(self):
-        return f"{self.carrinho} - {self.modulo or self.arquivo or self.combo}"
+        return f"{self.carrinho} - {self.modulo or self.arquivo or self.pacote}"
 
 
 class CarrinhoItemDesconto(models.Model):

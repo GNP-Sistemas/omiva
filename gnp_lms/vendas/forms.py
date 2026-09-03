@@ -72,7 +72,7 @@ class PedidoAdminForm(forms.Form):
 class PedidoItemAdminForm(forms.ModelForm):
     class Meta:
         model = PedidoItem
-        fields = ["modulo", "arquivo", "combo"]
+        fields = ["modulo", "arquivo", "pacote"]
 
 
 # Usado por PedidoAdminCriarView para montar as linhas de item do pedido.
