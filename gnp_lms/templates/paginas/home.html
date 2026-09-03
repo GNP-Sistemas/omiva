@@ -34,41 +34,25 @@
       <div class="carousel-inner">
         <div class="carousel-item active">
           <div class="row g-4">
-            {% for i in "12" %}
+            {% for modulo in modulos_em_alta %}
               <div class="col-12 col-sm-6">
                 <div class="card modulo-card home-card h-100">
                   <span class="badge bg-brand card-badge position-absolute top-0 end-0 m-2"><i class="bi bi-fire me-1"></i>{% translate "Em alta" %}</span>
-                  <div class="card-img-top d-flex align-items-center justify-content-center">
-                    <i class="bi bi-mortarboard-fill text-brand"></i>
+                  <div class="card-img-top d-flex align-items-center justify-content-center h-75">
+                    {% if not modulo.foto %}
+                      <i class="bi bi-mortarboard-fill text-brand"></i>
+                    {% else %}
+                      <img src="{{ modulo.foto.url }}"
+                           alt="{{ modulo.nome }}"
+                           class="img-fluid" />
+                    {% endif %}
                   </div>
                   <div class="card-body d-flex flex-column">
-                    <h5 class="card-title">{% translate "Módulo em alta" %} #{{ forloop.counter }}</h5>
-                    <p class="card-text text-muted flex-grow-1">{% translate "Descrição breve do módulo, conteúdo ainda a ser cadastrado." %}</p>
+                    <h5 class="card-title">{{ modulo.nome }}</h5>
+                    <p class="card-text text-muted flex-grow-1">{{ modulo.descricao }}</p>
                     <div class="d-flex justify-content-between align-items-center mt-2">
-                      <span class="fw-bold text-brand">R$ 000,00</span>
-                      <a href="#" class="btn btn-brand btn-sm">{% translate "Ver módulo" %}</a>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            {% endfor %}
-          </div>
-        </div>
-        <div class="carousel-item">
-          <div class="row g-4">
-            {% for i in "34" %}
-              <div class="col-12 col-sm-6">
-                <div class="card modulo-card home-card h-100">
-                  <span class="badge bg-brand card-badge position-absolute top-0 end-0 m-2"><i class="bi bi-fire me-1"></i>{% translate "Em alta" %}</span>
-                  <div class="card-img-top d-flex align-items-center justify-content-center">
-                    <i class="bi bi-mortarboard-fill text-brand"></i>
-                  </div>
-                  <div class="card-body d-flex flex-column">
-                    <h5 class="card-title">{% translate "Módulo em alta" %} #{{ forloop.counter|add:2 }}</h5>
-                    <p class="card-text text-muted flex-grow-1">{% translate "Descrição breve do módulo, conteúdo ainda a ser cadastrado." %}</p>
-                    <div class="d-flex justify-content-between align-items-center mt-2">
-                      <span class="fw-bold text-brand">R$ 000,00</span>
-                      <a href="#" class="btn btn-brand btn-sm">{% translate "Ver módulo" %}</a>
+                      <span class="fw-bold text-brand">R$ {{ modulo.preco|floatformat:2 }}</span>
+                      <a href="{% url "conteudos:modulo_detalhar" modulo.pk %}" class="btn btn-brand btn-sm">{% translate "Ver módulo" %}</a>
                     </div>
                   </div>
                 </div>

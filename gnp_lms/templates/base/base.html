@@ -47,7 +47,7 @@
       <header>
         <nav class="navbar navbar-expand-md navbar-dark bg-brand shadow-sm">
           <div class="container">
-            <a class="navbar-brand fw-bold" href="{% url 'home' %}"><i class="bi bi-mortarboard-fill me-1"></i>JM Cursos</a>
+            <a class="navbar-brand fw-bold" href="{% url 'paginas:home' %}"><i class="bi bi-mortarboard-fill me-1"></i>JM Cursos</a>
             <button class="navbar-toggler"
                     type="button"
                     data-bs-toggle="collapse"
@@ -60,13 +60,10 @@
             <div class="collapse navbar-collapse" id="navbarSupportedContent">
               <ul class="navbar-nav me-auto mb-2 mb-md-0">
                 <li class="nav-item">
-                  <a class="nav-link" href="{% url 'home' %}">{% translate 'Início' %}</a>
+                  <a class="nav-link" href="{% url 'paginas:home' %}">{% translate 'Início' %}</a>
                 </li>
                 <li class="nav-item">
                   <a class="nav-link" href="{% url 'conteudos:modulo_listar' %}">{% translate 'Módulos' %}</a>
-                </li>
-                <li class="nav-item">
-                  <a class="nav-link" href="{% url 'about' %}">{% translate 'Sobre' %}</a>
                 </li>
                 {% if request.user.is_authenticated %}
                   {% if request.user.is_staff %}
@@ -176,13 +173,10 @@
               <h6 class="text-uppercase fw-bold">{% translate 'Links' %}</h6>
               <ul class="list-unstyled">
                 <li>
-                  <a class="footer-link" href="{% url 'home' %}">{% translate 'Início' %}</a>
+                  <a class="footer-link" href="{% url 'paginas:home' %}">{% translate 'Início' %}</a>
                 </li>
                 <li>
                   <a class="footer-link" href="{% url 'conteudos:modulo_listar' %}">{% translate 'Cursos' %}</a>
-                </li>
-                <li>
-                  <a class="footer-link" href="{% url 'about' %}">{% translate 'Sobre' %}</a>
                 </li>
               </ul>
             </div>

@@ -27,7 +27,7 @@ class ModuloForm(forms.ModelForm):
 
     class Meta:
         model = Modulo
-        fields = ["nome", "descricao", "foto", "preco"]
+        fields = ["nome", "descricao", "foto", "preco", "em_alta"]
 
 
 class AulaForm(forms.ModelForm):
