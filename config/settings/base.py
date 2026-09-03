@@ -87,6 +87,7 @@ LOCAL_APPS = [
     "gnp_lms.conteudos",
     "gnp_lms.vendas",
     "gnp_lms.pagamentos",
+    "gnp_lms.paginas",
 ]
 # https://docs.djangoproject.com/en/dev/ref/settings/#installed-apps
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
