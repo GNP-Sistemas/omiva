@@ -7,21 +7,16 @@ from django.views import defaults as default_views
 from django.views.generic import TemplateView
 
 urlpatterns = [
-    path("", TemplateView.as_view(template_name="base/home.html"), name="home"),
-    path(
-        "sobre/",
-        TemplateView.as_view(template_name="base/about.html"),
-        name="about",
-    ),
+    path("", include("gnp_lms.paginas.urls")),
     # Django Admin, use {% url 'admin:index' %}
     path(settings.ADMIN_URL, admin.site.urls),
     # User management
-    path("usuarios/", include("gnp_lms.usuarios.urls", namespace="usuarios")),
+    path("usuarios/", include("gnp_lms.usuarios.urls")),
     path("contas/", include("allauth.urls")),
     # Your stuff: custom urls includes go here
-    path("conteudos/", include("gnp_lms.conteudos.urls", namespace="conteudos")),
-    path("vendas/", include("gnp_lms.vendas.urls", namespace="vendas")),
-    path("pagamentos/", include("gnp_lms.pagamentos.urls", namespace="pagamentos")),
+    path("conteudos/", include("gnp_lms.conteudos.urls")),
+    path("vendas/", include("gnp_lms.vendas.urls")),
+    path("pagamentos/", include("gnp_lms.pagamentos.urls")),
     # Media files
     *static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT),
 ]
