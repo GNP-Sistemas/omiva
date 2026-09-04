@@ -245,7 +245,7 @@ class DescontoAplicadoBase(models.Model):
         on_delete=models.PROTECT,
         null=True,
         blank=True,
-        related_name="+",
+        related_name="%(app_label)s_%(class)s_promocao",
     )
     valor = models.DecimalField(max_digits=10, decimal_places=2)
     data_criacao = models.DateTimeField(auto_now_add=True)
