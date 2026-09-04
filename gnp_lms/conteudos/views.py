@@ -1,5 +1,8 @@
+import uuid
+
 from django.contrib.auth.mixins import PermissionRequiredMixin
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.utils.text import slugify
 from gnp_lms.conteudos.mixins import ArquivoUsuarioLiberadoMixin
 from gnp_lms.conteudos.mixins import ModuloUsuarioLiberadoMixin
 from gnp_lms.conteudos.mixins import AulaUsuarioLiberadoMixin
@@ -19,7 +22,20 @@ from gnp_lms.conteudos.models import Arquivo
 from gnp_lms.conteudos.models import AulaArquivo
 from gnp_lms.conteudos.models import AulaUsuario
 from gnp_lms.conteudos.models import Modulo
+from gnp_lms.conteudos.models import ModuloArquivo
 from gnp_lms.conteudos.models import ModuloUsuario
+
+
+def _gerar_slug_unico_arquivo(nome):
+    """Gera um slug único para um Arquivo criado via bulk_create.
+
+    bulk_create não chama Model.save(), então a geração automática de slug
+    em Arquivo.save() nunca roda e o campo fica vazio — o que causa
+    IntegrityError de unicidade a partir do segundo arquivo criado assim.
+    Usamos um sufixo aleatório (em vez de só slugify(nome)) porque nome não
+    é único: dois uploads podem ter o mesmo nome de arquivo original.
+    """
+    return f"{slugify(nome)[:80]}-{uuid.uuid4().hex[:8]}"
 
 
 class ModuloListarView(ListView):
@@ -40,7 +56,19 @@ class ModuloDetalharView(DetailView):
     template_name = "conteudos/modulo_detalhar.html"
     context_object_name = "modulo"
     permission_required = ["conteudos.view_modulo"]
-    get_context_data = lambda self, **kwargs: {**super().get_context_data(**kwargs), "aulas_do_usuario": self.object.aulas.filter(aulas_usuarios__usuario=self.request.user)} if self.request.user.is_authenticated else super().get_context_data(**kwargs)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        if self.request.user.is_authenticated:
+            context["aulas_do_usuario"] = self.object.aulas.filter(
+                aulas_usuarios__usuario=self.request.user,
+            )
+            context["possui_modulo"] = self.request.user.is_superuser or (
+                ModuloUsuario.objects.filter(
+                    usuario=self.request.user, modulo=self.object,
+                ).exists()
+            )
+        return context
 
 
 class ModuloCriarView(PermissionRequiredMixin, CreateView):
@@ -57,6 +85,42 @@ class ModuloAtualizarView(PermissionRequiredMixin, UpdateView):
     form_class = ModuloForm
     success_url = reverse_lazy("conteudos:modulo_listar")
     permission_required = ["conteudos.change_modulo"]
+
+    def get_initial(self):
+        initial = super().get_initial()
+        modulo = self.get_object()
+        initial["arquivos"] = modulo.arquivos.all()
+        return initial
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        arquivos_remover_ids = self.request.POST.getlist("arquivos_remover")
+        if arquivos_remover_ids:
+            arquivos_remover = Arquivo.objects.filter(
+                pk__in=arquivos_remover_ids, modulo_arquivos__modulo=self.object,
+            )
+            for arquivo in arquivos_remover:
+                arquivo.arquivo_url.delete(save=False)
+            arquivos_remover.delete()
+        arquivos = self.request.FILES.getlist("arquivos")
+        if arquivos:
+            lista_arquivos = []
+            for arquivo in arquivos:
+                lista_arquivos.append(
+                    Arquivo(
+                        nome=arquivo.name,
+                        slug=_gerar_slug_unico_arquivo(arquivo.name),
+                        arquivo_url=arquivo,
+                    )
+                )
+            arquivos_criados = Arquivo.objects.bulk_create(lista_arquivos)
+            modulos_arquivos_lista = []
+            for arquivo_criado in arquivos_criados:
+                modulos_arquivos_lista.append(
+                    ModuloArquivo(modulo=self.object, arquivo=arquivo_criado)
+                )
+            ModuloArquivo.objects.bulk_create(modulos_arquivos_lista)
+        return response
 
 
 class ModuloExcluirView(PermissionRequiredMixin, DeleteView):
@@ -124,11 +188,25 @@ class AulaUpdateView(LoginRequiredMixin, PermissionRequiredMixin, UpdateView):
 
     def form_valid(self, form):
         response = super().form_valid(form)
+        arquivos_remover_ids = self.request.POST.getlist("arquivos_remover")
+        if arquivos_remover_ids:
+            arquivos_remover = Arquivo.objects.filter(
+                pk__in=arquivos_remover_ids, aula_arquivos__aula=self.object,
+            )
+            for arquivo in arquivos_remover:
+                arquivo.arquivo_url.delete(save=False)
+            arquivos_remover.delete()
         arquivos = self.request.FILES.getlist("arquivos")
         if arquivos:
             lista_arquivos = []
             for arquivo in arquivos:
-                lista_arquivos.append(Arquivo(nome=arquivo.name, arquivo_url=arquivo))
+                lista_arquivos.append(
+                    Arquivo(
+                        nome=arquivo.name,
+                        slug=_gerar_slug_unico_arquivo(arquivo.name),
+                        arquivo_url=arquivo,
+                    )
+                )
             arquivos_criados = Arquivo.objects.bulk_create(lista_arquivos)
             aulas_arquivos_lista = []
             for arquivo_criado in arquivos_criados:
@@ -136,6 +214,14 @@ class AulaUpdateView(LoginRequiredMixin, PermissionRequiredMixin, UpdateView):
                     AulaArquivo(aula=self.object, arquivo=arquivo_criado)
                 )
             AulaArquivo.objects.bulk_create(aulas_arquivos_lista)
+        videos_remover_ids = self.request.POST.getlist("videos_remover")
+        if videos_remover_ids:
+            videos_remover = Video.objects.filter(
+                pk__in=videos_remover_ids, aula=self.object,
+            )
+            for video_remover in videos_remover:
+                video_remover.video_url.delete(save=False)
+            videos_remover.delete()
         video = self.request.FILES.get("video")
         if video:
             Video.objects.create(

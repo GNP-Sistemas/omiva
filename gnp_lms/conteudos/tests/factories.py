@@ -11,6 +11,7 @@ from gnp_lms.conteudos.models import Aula
 from gnp_lms.conteudos.models import AulaUsuario
 from gnp_lms.conteudos.models import Modulo
 from gnp_lms.conteudos.models import ModuloUsuario
+from gnp_lms.conteudos.models import Video
 from gnp_lms.usuarios.tests.factories import UsuarioFactory
 
 
@@ -37,6 +38,15 @@ class ArquivoFactory(DjangoModelFactory):
 
     class Meta:
         model = Arquivo
+
+
+class VideoFactory(DjangoModelFactory):
+    aula = SubFactory(AulaFactory)
+    nome = factory.Sequence(lambda n: f"Vídeo {n}")
+    video_url = FileField(filename="video.mp4")
+
+    class Meta:
+        model = Video
 
 
 class ModuloUsuarioFactory(DjangoModelFactory):

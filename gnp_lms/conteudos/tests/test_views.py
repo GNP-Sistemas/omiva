@@ -3,13 +3,18 @@ from __future__ import annotations
 from http import HTTPStatus
 
 import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
+from gnp_lms.conteudos.models import Arquivo
 from gnp_lms.conteudos.models import Modulo
+from gnp_lms.conteudos.models import Video
+from gnp_lms.conteudos.tests.factories import ArquivoFactory
 from gnp_lms.conteudos.tests.factories import AulaFactory
 from gnp_lms.conteudos.tests.factories import AulaUsuarioFactory
 from gnp_lms.conteudos.tests.factories import ModuloFactory
 from gnp_lms.conteudos.tests.factories import ModuloUsuarioFactory
+from gnp_lms.conteudos.tests.factories import VideoFactory
 from gnp_lms.usuarios.tests.factories import UsuarioFactory
 
 pytestmark = pytest.mark.django_db
@@ -176,3 +181,278 @@ class TestModuloDetalharView:
 
         assert response.status_code == HTTPStatus.OK
         assert "aulas_do_usuario" not in response.context
+
+    def test_dono_do_modulo_ve_botao_de_acessar_em_vez_de_comprar(self, client):
+        posse = ModuloUsuarioFactory()
+        client.force_login(posse.usuario)
+
+        response = client.get(
+            reverse("conteudos:modulo_detalhar", kwargs={"pk": posse.modulo.pk})
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        assert response.context["possui_modulo"] is True
+        assert "Adicionar ao carrinho".encode() not in response.content
+
+    def test_usuario_sem_posse_ve_botao_de_comprar(self, client):
+        modulo = ModuloFactory()
+        client.force_login(UsuarioFactory())
+
+        response = client.get(
+            reverse("conteudos:modulo_detalhar", kwargs={"pk": modulo.pk})
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        assert response.context["possui_modulo"] is False
+        assert "Adicionar ao carrinho".encode() in response.content
+        assert "Acessar módulo".encode() not in response.content
+
+    def test_superuser_ve_botao_de_acessar_mesmo_sem_registro_de_posse(self, client):
+        modulo = ModuloFactory()
+        client.force_login(UsuarioFactory(is_superuser=True))
+
+        response = client.get(
+            reverse("conteudos:modulo_detalhar", kwargs={"pk": modulo.pk})
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        assert response.context["possui_modulo"] is True
+
+    def test_anonimo_nao_recebe_possui_modulo_no_contexto(self, client):
+        modulo = ModuloFactory()
+
+        response = client.get(
+            reverse("conteudos:modulo_detalhar", kwargs={"pk": modulo.pk})
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        assert "possui_modulo" not in response.context
+        assert "Adicionar ao carrinho".encode() in response.content
+
+    def test_materiais_aparecem_sem_link_de_download_para_quem_nao_possui(
+        self, client,
+    ):
+        modulo = ModuloFactory()
+        arquivo = ArquivoFactory()
+        modulo.arquivos.add(arquivo)
+
+        response = client.get(
+            reverse("conteudos:modulo_detalhar", kwargs={"pk": modulo.pk})
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        assert arquivo.nome.encode() in response.content
+        assert arquivo.arquivo_url.url.encode() not in response.content
+
+    def test_materiais_tem_link_de_download_para_dono_do_modulo(self, client):
+        posse = ModuloUsuarioFactory()
+        arquivo = ArquivoFactory()
+        posse.modulo.arquivos.add(arquivo)
+        client.force_login(posse.usuario)
+
+        response = client.get(
+            reverse("conteudos:modulo_detalhar", kwargs={"pk": posse.modulo.pk})
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        assert arquivo.arquivo_url.url.encode() in response.content
+
+    def test_sem_materiais_mostra_mensagem_vazia(self, client):
+        modulo = ModuloFactory()
+
+        response = client.get(
+            reverse("conteudos:modulo_detalhar", kwargs={"pk": modulo.pk})
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        assert "Nenhum material cadastrado para este módulo ainda.".encode() in response.content
+
+
+class TestModuloAtualizarView:
+    def test_upload_de_arquivos_cria_moduloarquivo(self, client):
+        modulo = ModuloFactory()
+        client.force_login(UsuarioFactory(is_superuser=True))
+        arquivo = SimpleUploadedFile(
+            "material.pdf", b"conteudo", content_type="application/pdf",
+        )
+
+        response = client.post(
+            reverse("conteudos:modulo_atualizar", kwargs={"pk": modulo.pk}),
+            data={
+                "nome": modulo.nome,
+                "descricao": modulo.descricao,
+                "preco": modulo.preco,
+                "arquivos": [arquivo],
+            },
+        )
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert modulo.arquivos.count() == 1
+        assert modulo.arquivos.first().nome == "material.pdf"
+
+    def test_dois_uploads_sequenciais_nao_colidem_no_slug(self, client):
+        modulo = ModuloFactory()
+        client.force_login(UsuarioFactory(is_superuser=True))
+
+        for _ in range(2):
+            arquivo = SimpleUploadedFile(
+                "material.pdf", b"conteudo", content_type="application/pdf",
+            )
+            response = client.post(
+                reverse("conteudos:modulo_atualizar", kwargs={"pk": modulo.pk}),
+                data={
+                    "nome": modulo.nome,
+                    "descricao": modulo.descricao,
+                    "preco": modulo.preco,
+                    "arquivos": [arquivo],
+                },
+            )
+            assert response.status_code == HTTPStatus.FOUND
+
+        assert modulo.arquivos.count() == 2
+        slugs = list(modulo.arquivos.values_list("slug", flat=True))
+        assert all(slugs)
+        assert len(set(slugs)) == 2
+
+    def test_marcar_arquivo_para_remover_apaga_arquivo_e_vinculo(self, client):
+        modulo = ModuloFactory()
+        arquivo = ArquivoFactory()
+        modulo.arquivos.add(arquivo)
+        client.force_login(UsuarioFactory(is_superuser=True))
+
+        response = client.post(
+            reverse("conteudos:modulo_atualizar", kwargs={"pk": modulo.pk}),
+            data={
+                "nome": modulo.nome,
+                "descricao": modulo.descricao,
+                "preco": modulo.preco,
+                "arquivos_remover": [arquivo.pk],
+            },
+        )
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert not Arquivo.objects.filter(pk=arquivo.pk).exists()
+        assert modulo.arquivos.count() == 0
+
+    def test_nao_remove_arquivo_de_outro_modulo(self, client):
+        modulo = ModuloFactory()
+        outro_modulo = ModuloFactory()
+        arquivo_de_outro_modulo = ArquivoFactory()
+        outro_modulo.arquivos.add(arquivo_de_outro_modulo)
+        client.force_login(UsuarioFactory(is_superuser=True))
+
+        response = client.post(
+            reverse("conteudos:modulo_atualizar", kwargs={"pk": modulo.pk}),
+            data={
+                "nome": modulo.nome,
+                "descricao": modulo.descricao,
+                "preco": modulo.preco,
+                "arquivos_remover": [arquivo_de_outro_modulo.pk],
+            },
+        )
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert Arquivo.objects.filter(pk=arquivo_de_outro_modulo.pk).exists()
+
+
+class TestAulaUpdateView:
+    def test_dois_uploads_sequenciais_nao_colidem_no_slug(self, client):
+        aula = AulaFactory()
+        client.force_login(UsuarioFactory(is_superuser=True))
+
+        for _ in range(2):
+            arquivo = SimpleUploadedFile(
+                "material.pdf", b"conteudo", content_type="application/pdf",
+            )
+            response = client.post(
+                reverse("conteudos:aula_atualizar", kwargs={"pk": aula.pk}),
+                data={
+                    "modulo": aula.modulo_id,
+                    "nome": aula.nome,
+                    "descricao": aula.descricao,
+                    "arquivos": [arquivo],
+                },
+            )
+            assert response.status_code == HTTPStatus.FOUND
+
+        assert aula.arquivos.count() == 2
+        slugs = list(aula.arquivos.values_list("slug", flat=True))
+        assert all(slugs)
+        assert len(set(slugs)) == 2
+
+    def test_marcar_arquivo_para_remover_apaga_arquivo_e_vinculo(self, client):
+        aula = AulaFactory()
+        arquivo = ArquivoFactory()
+        aula.arquivos.add(arquivo)
+        client.force_login(UsuarioFactory(is_superuser=True))
+
+        response = client.post(
+            reverse("conteudos:aula_atualizar", kwargs={"pk": aula.pk}),
+            data={
+                "modulo": aula.modulo_id,
+                "nome": aula.nome,
+                "descricao": aula.descricao,
+                "arquivos_remover": [arquivo.pk],
+            },
+        )
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert not Arquivo.objects.filter(pk=arquivo.pk).exists()
+        assert aula.arquivos.count() == 0
+
+    def test_nao_remove_arquivo_de_outra_aula(self, client):
+        aula = AulaFactory()
+        outra_aula = AulaFactory()
+        arquivo_de_outra_aula = ArquivoFactory()
+        outra_aula.arquivos.add(arquivo_de_outra_aula)
+        client.force_login(UsuarioFactory(is_superuser=True))
+
+        response = client.post(
+            reverse("conteudos:aula_atualizar", kwargs={"pk": aula.pk}),
+            data={
+                "modulo": aula.modulo_id,
+                "nome": aula.nome,
+                "descricao": aula.descricao,
+                "arquivos_remover": [arquivo_de_outra_aula.pk],
+            },
+        )
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert Arquivo.objects.filter(pk=arquivo_de_outra_aula.pk).exists()
+
+    def test_marcar_video_para_remover_apaga_video(self, client):
+        aula = AulaFactory()
+        video = VideoFactory(aula=aula)
+        client.force_login(UsuarioFactory(is_superuser=True))
+
+        response = client.post(
+            reverse("conteudos:aula_atualizar", kwargs={"pk": aula.pk}),
+            data={
+                "modulo": aula.modulo_id,
+                "nome": aula.nome,
+                "descricao": aula.descricao,
+                "videos_remover": [video.pk],
+            },
+        )
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert not Video.objects.filter(pk=video.pk).exists()
+
+    def test_nao_remove_video_de_outra_aula(self, client):
+        aula = AulaFactory()
+        outra_aula = AulaFactory()
+        video_de_outra_aula = VideoFactory(aula=outra_aula)
+        client.force_login(UsuarioFactory(is_superuser=True))
+
+        response = client.post(
+            reverse("conteudos:aula_atualizar", kwargs={"pk": aula.pk}),
+            data={
+                "modulo": aula.modulo_id,
+                "nome": aula.nome,
+                "descricao": aula.descricao,
+                "videos_remover": [video_de_outra_aula.pk],
+            },
+        )
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert Video.objects.filter(pk=video_de_outra_aula.pk).exists()

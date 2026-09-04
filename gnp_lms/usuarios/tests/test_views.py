@@ -14,21 +14,21 @@ from django.http import HttpResponseRedirect
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 
-from gnp_lms.usuarios.forms import UserAdminChangeForm
-from gnp_lms.usuarios.tests.factories import UserFactory
-from gnp_lms.usuarios.views import UserRedirectView
-from gnp_lms.usuarios.views import UserUpdateView
-from gnp_lms.usuarios.views import user_detail_view
+from gnp_lms.usuarios.forms import UsuarioAdminChangeForm
+from gnp_lms.usuarios.tests.factories import UsuarioFactory
+from gnp_lms.usuarios.views import UsuarioRedirectView
+from gnp_lms.usuarios.views import UsuarioUpdateView
+from gnp_lms.usuarios.views import usuario_detail_view
 
 if TYPE_CHECKING:
     from django.test import RequestFactory
 
-    from gnp_lms.usuarios.models import User
+    from gnp_lms.usuarios.models import Usuario
 
 pytestmark = pytest.mark.django_db
 
 
-class TestUserUpdateView:
+class TestUsuarioUpdateView:
     """
     TODO:
         extracting view initialization code as class-scoped fixture
@@ -40,16 +40,16 @@ class TestUserUpdateView:
     def dummy_get_response(self, request: HttpRequest):
         return None
 
-    def test_get_success_url(self, user: User, rf: RequestFactory):
-        view = UserUpdateView()
+    def test_get_success_url(self, user: Usuario, rf: RequestFactory):
+        view = UsuarioUpdateView()
         request = rf.get("/fake-url/")
         request.user = user
 
         view.request = request
-        assert view.get_success_url() == f"/users/{user.pk}/"
+        assert view.get_success_url() == f"/usuarios/{user.pk}/"
 
-    def test_get_object(self, user: User, rf: RequestFactory):
-        view = UserUpdateView()
+    def test_get_object(self, user: Usuario, rf: RequestFactory):
+        view = UsuarioUpdateView()
         request = rf.get("/fake-url/")
         request.user = user
 
@@ -57,8 +57,8 @@ class TestUserUpdateView:
 
         assert view.get_object() == user
 
-    def test_form_valid(self, user: User, rf: RequestFactory):
-        view = UserUpdateView()
+    def test_form_valid(self, user: Usuario, rf: RequestFactory):
+        view = UsuarioUpdateView()
         request = rf.get("/fake-url/")
 
         # Add the session/message middleware to the request
@@ -69,37 +69,37 @@ class TestUserUpdateView:
         view.request = request
 
         # Initialize the form
-        form = UserAdminChangeForm()
+        form = UsuarioAdminChangeForm()
         form.cleaned_data = {}
         form.instance = user
         view.form_valid(form)
 
         messages_sent = [m.message for m in messages.get_messages(request)]
-        assert messages_sent == [_("Information successfully updated")]
+        assert messages_sent == [_("Informação atualizada com sucesso!")]
 
 
-class TestUserRedirectView:
-    def test_get_redirect_url(self, user: User, rf: RequestFactory):
-        view = UserRedirectView()
+class TestUsuarioRedirectView:
+    def test_get_redirect_url(self, user: Usuario, rf: RequestFactory):
+        view = UsuarioRedirectView()
         request = rf.get("/fake-url")
         request.user = user
 
         view.request = request
-        assert view.get_redirect_url() == f"/users/{user.pk}/"
+        assert view.get_redirect_url() == f"/usuarios/{user.pk}/"
 
 
-class TestUserDetailView:
-    def test_authenticated(self, user: User, rf: RequestFactory):
+class TestUsuarioDetailView:
+    def test_authenticated(self, user: Usuario, rf: RequestFactory):
         request = rf.get("/fake-url/")
-        request.user = UserFactory.create()
-        response = user_detail_view(request, pk=user.pk)
+        request.user = UsuarioFactory.create()
+        response = usuario_detail_view(request, pk=user.pk)
 
         assert response.status_code == HTTPStatus.OK
 
-    def test_not_authenticated(self, user: User, rf: RequestFactory):
+    def test_not_authenticated(self, user: Usuario, rf: RequestFactory):
         request = rf.get("/fake-url/")
         request.user = AnonymousUser()
-        response = user_detail_view(request, pk=user.pk)
+        response = usuario_detail_view(request, pk=user.pk)
         login_url = reverse(settings.LOGIN_URL)
 
         assert isinstance(response, HttpResponseRedirect)

@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "base/base.html" %}
 
 {% load static i18n %}
 
@@ -27,7 +27,7 @@
             <tr>
               <td>{{ aula.nome }}</td>
               <td>{{ aula.modulo.nome }}</td>
-              <td>{{ aula.descricao|truncatewords:20 }}</td>
+              <td class="text-wrap">{{ aula.descricao|truncatewords:20 }}</td>
               <td>
                 <a class="btn btn-warning"
                    href="{% url 'conteudos:aula_atualizar' aula.pk %}">{% translate "Atualizar" %}</a>

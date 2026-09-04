@@ -1,0 +1,30 @@
+{% extends "base/base.html" %}
+
+{% load i18n %}
+
+{% block title %}
+  {% translate "Pagamento" %}
+{% endblock title %}
+{% block content %}
+  <div class="row justify-content-center">
+    <div class="col-lg-6 text-center">
+      {% if pagamento.status == "aprovado" %}
+        <i class="bi bi-check-circle-fill text-success display-4"></i>
+        <h1 class="h3 mt-3">{% translate "Pagamento aprovado!" %}</h1>
+      {% elif pagamento.status == "recusado" %}
+        <i class="bi bi-x-circle-fill text-danger display-4"></i>
+        <h1 class="h3 mt-3">{% translate "Pagamento recusado" %}</h1>
+      {% else %}
+        <i class="bi bi-hourglass-split text-brand display-4"></i>
+        <h1 class="h3 mt-3">{% translate "Confirmando seu pagamento..." %}</h1>
+        <p class="text-muted">
+          {% translate "Isso pode levar alguns instantes. Você pode acompanhar o status na página do pedido." %}
+        </p>
+      {% endif %}
+      <a class="btn btn-brand mt-3"
+         href="{% url 'vendas:pedido_detalhar' pagamento.pedido_id %}">
+        {% translate "Ver pedido" %}
+      </a>
+    </div>
+  </div>
+{% endblock content %}

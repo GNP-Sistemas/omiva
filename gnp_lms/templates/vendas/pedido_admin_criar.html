@@ -1,0 +1,34 @@
+{% extends "base/base.html" %}
+
+{% load i18n %}
+{% load crispy_forms_tags %}
+
+{% block title %}
+  {% translate "Criar pedido" %}
+{% endblock title %}
+{% block content %}
+  <div class="row justify-content-center">
+    <div class="col-lg-8">
+      <h1 class="h3 mb-4">{% translate "Criar pedido em nome de um usuário" %}</h1>
+      <form method="post">
+        {% csrf_token %}
+        {{ form|crispy }}
+        <h2 class="h5 mt-4 mb-3">{% translate "Itens" %}</h2>
+        {{ formset.management_form }}
+        {% if formset.non_form_errors %}
+          <div class="alert alert-danger">{{ formset.non_form_errors }}</div>
+        {% endif %}
+        {% for item_form in formset %}
+          <div class="card mb-2">
+            <div class="card-body py-3">{{ item_form|crispy }}</div>
+          </div>
+        {% endfor %}
+        <div class="d-flex gap-2 mt-3">
+          <button type="submit" class="btn btn-brand">{% translate "Criar pedido" %}</button>
+          <a class="btn btn-outline-secondary"
+             href="{% url 'vendas:pedido_usuario_listar' %}">{% translate "Cancelar" %}</a>
+        </div>
+      </form>
+    </div>
+  </div>
+{% endblock content %}

@@ -5,7 +5,12 @@ from gnp_lms.conteudos.models import ArquivoUsuario
 from gnp_lms.conteudos.models import Aula
 from gnp_lms.conteudos.models import AulaArquivo
 from gnp_lms.conteudos.models import AulaUsuario
+from gnp_lms.conteudos.models import Pacote
+from gnp_lms.conteudos.models import PacoteArquivo
+from gnp_lms.conteudos.models import PacoteModulo
+from gnp_lms.conteudos.models import PacoteUsuario
 from gnp_lms.conteudos.models import Modulo
+from gnp_lms.conteudos.models import ModuloArquivo
 from gnp_lms.conteudos.models import ModuloUsuario
 from gnp_lms.conteudos.models import Progresso
 from gnp_lms.conteudos.models import Video
@@ -13,9 +18,45 @@ from gnp_lms.conteudos.models import Video
 
 @admin.register(Arquivo)
 class ArquivoAdmin(admin.ModelAdmin):
-    list_display = ["nome", "arquivo_url", "data_criacao", "data_atualizacao"]
+    list_display = [
+        "nome",
+        "arquivo_url",
+        "preco",
+        "disponivel_avulso",
+        "data_criacao",
+        "data_atualizacao",
+    ]
     search_fields = ["nome"]
     ordering = ["data_atualizacao"]
+
+
+@admin.register(Pacote)
+class PacoteAdmin(admin.ModelAdmin):
+    list_display = ["nome", "preco", "ativo", "data_criacao", "data_atualizacao"]
+    search_fields = ["nome"]
+    ordering = ["data_atualizacao"]
+    prepopulated_fields = {"slug": ("nome",)}
+
+
+@admin.register(PacoteModulo)
+class PacoteModuloAdmin(admin.ModelAdmin):
+    list_display = ["pacote", "modulo", "data_criacao"]
+    search_fields = ["pacote__nome", "modulo__nome"]
+    ordering = ["data_criacao"]
+
+
+@admin.register(PacoteArquivo)
+class PacoteArquivoAdmin(admin.ModelAdmin):
+    list_display = ["pacote", "arquivo", "data_criacao"]
+    search_fields = ["pacote__nome", "arquivo__nome"]
+    ordering = ["data_criacao"]
+
+
+@admin.register(PacoteUsuario)
+class PacoteUsuarioAdmin(admin.ModelAdmin):
+    list_display = ["usuario", "pacote", "data_criacao", "valido_ate"]
+    search_fields = ["usuario__nome", "pacote__nome"]
+    ordering = ["data_criacao"]
 
 
 @admin.register(Modulo)
@@ -37,6 +78,13 @@ class AulaAdmin(admin.ModelAdmin):
 class AulaArquivoAdmin(admin.ModelAdmin):
     list_display = ["aula", "arquivo", "data_criacao", "data_atualizacao"]
     search_fields = ["aula__nome", "arquivo__nome"]
+    ordering = ["data_atualizacao"]
+
+
+@admin.register(ModuloArquivo)
+class ModuloArquivoAdmin(admin.ModelAdmin):
+    list_display = ["modulo", "arquivo", "data_criacao", "data_atualizacao"]
+    search_fields = ["modulo__nome", "arquivo__nome"]
     ordering = ["data_atualizacao"]
 
 @admin.register(AulaUsuario)

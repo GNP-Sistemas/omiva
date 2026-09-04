@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "base/base.html" %}
 
 {% load static i18n %}
 
@@ -24,7 +24,22 @@
     </div>
     <div class="col-md-8">
       <h1 class="h2">{{ modulo.nome }}</h1>
-      <p class="text-muted">{{ modulo.descricao }}</p>
+      <p class="text-muted text-wrap">{{ modulo.descricao }}</p>
+      <p class="h4">R$ {{ modulo.preco }}</p>
+      {% if possui_modulo %}
+        <p class="text-success small mt-2 mb-0">
+          <i class="bi bi-check-circle-fill me-1"></i>{% translate "Você já possui este módulo" %}
+        </p>
+      {% else %}
+        <form method="post"
+              action="{% url 'vendas:carrinho_item_adicionar' %}">
+          {% csrf_token %}
+          <input type="hidden" name="modulo_id" value="{{ modulo.pk }}" />
+          <button type="submit" class="btn btn-brand">
+            <i class="bi bi-cart-plus me-1"></i>{% translate "Adicionar ao carrinho" %}
+          </button>
+        </form>
+      {% endif %}
       {% if request.user.is_authenticated and request.user.is_staff %}
         <div class="d-flex gap-2 mt-3">
           <a class="btn btn-outline-secondary btn-sm"
@@ -39,7 +54,7 @@
       {% endif %}
     </div>
   </div>
-  <h2 class="h4 mb-3">{% translate "Aulas" %}</h2>
+  <h2 id="aulas" class="h4 mb-3">{% translate "Aulas" %}</h2>
   {% if modulo.aulas.all %}
     <div class="list-group">
       {% for aula in modulo.aulas.all %}
@@ -50,7 +65,9 @@
             <p class="text-muted small mb-0">{{ aula.descricao|truncatewords:15 }}</p>
           </div>
           <div>
-            <span class="badge bg-light text-dark border">{{ aula.arquivos.count }} {% translate "arquivo(s)" %}</span>
+            {% if aula.arquivos.all %}
+              <span class="badge bg-light text-dark border">{{ aula.arquivos.count }} {% translate "arquivo(s)" %}</span>
+            {% endif %}
             {% if user.is_authenticated and aula in aulas_do_usuario %}
               <a class="btn btn-outline-primary btn-sm"
                  href="{% url 'conteudos:aula_usuario_estudar' aula.pk %}">
@@ -69,6 +86,26 @@
        aria-label="{% translate 'Adicionar Aula' %}">
       <i class="bi bi-plus-circle me-1"></i>{% translate "Adicionar Aula" %}
     </a>
+  {% endif %}
+  <h2 id="materiais" class="h4 mb-3 mt-4">{% translate "Materiais do módulo" %}</h2>
+  {% if modulo.arquivos.all %}
+    <ul class="list-group">
+      {% for arquivo in modulo.arquivos.all %}
+        <li class="list-group-item d-flex justify-content-between align-items-center">
+          {% if possui_modulo %}
+            <a href="{{ arquivo.arquivo_url.url }}" target="_blank" rel="noopener">
+              <i class="bi bi-file-earmark-arrow-down me-2"></i>{{ arquivo.nome }}
+            </a>
+          {% else %}
+            <span>
+              <i class="bi bi-file-earmark-lock me-2"></i>{{ arquivo.nome }}
+            </span>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="text-muted">{% translate "Nenhum material cadastrado para este módulo ainda." %}</p>
   {% endif %}
   <a class="btn btn-link ps-0 mt-3"
      href="{% url 'conteudos:modulo_listar' %}">

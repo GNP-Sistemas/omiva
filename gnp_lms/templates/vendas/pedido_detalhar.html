@@ -1,0 +1,95 @@
+{% extends "base/base.html" %}
+
+{% load i18n %}
+
+{% block title %}
+  {% blocktranslate with pk=pedido.pk %}Pedido #{{ pk }}{% endblocktranslate %}
+{% endblock title %}
+{% block content %}
+  <div class="d-flex justify-content-between align-items-center mb-4">
+    <h1 class="h3 mb-0">{% blocktranslate with pk=pedido.pk %}Pedido #{{ pk }}{% endblocktranslate %}</h1>
+    <a class="btn btn-outline-secondary btn-sm"
+       href="{% url 'vendas:pedido_usuario_listar' %}">{% translate "Voltar" %}</a>
+  </div>
+  <p class="text-muted">{{ pedido.data_criacao }}</p>
+  <div class="table-responsive mb-4">
+    <table class="table align-middle">
+      <thead>
+        <tr>
+          <th>{% translate "Item" %}</th>
+          <th>{% translate "Preço" %}</th>
+          <th>{% translate "Descontos" %}</th>
+          <th>{% translate "Acréscimos" %}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in pedido.itens.all %}
+          <tr>
+            <td>{{ item.produto }}</td>
+            <td>R$ {{ item.preco }}</td>
+            <td>
+              {% for desconto in item.descontos.all %}R$ {{ desconto.valor }}{% if not forloop.last %}, {% endif %}{% endfor %}
+            </td>
+            <td>
+              {% for acrescimo in item.acrescimos.all %}R$ {{ acrescimo.valor }}{% if not forloop.last %}, {% endif %}{% endfor %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if pedido.descontos.all %}
+    <ul class="list-unstyled mb-3">
+      {% for desconto in pedido.descontos.all %}
+        <li class="text-success">
+          <i class="bi bi-tag-fill me-1"></i>{{ desconto.origem }} − R$ {{ desconto.valor }}
+        </li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+  <div class="d-flex justify-content-end h5 mb-4">
+    <span class="me-2">{% translate "Total" %}</span>
+    <span>R$ {{ pedido.preco }}</span>
+  </div>
+  {% if not tem_pagamento_aprovado %}
+    <div class="d-flex justify-content-end mb-4">
+      <form method="post"
+            action="{% url 'pagamentos:pagamento_iniciar' pedido.pk %}">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-brand">
+          <i class="bi bi-credit-card me-1"></i>{% translate "Pagar agora" %}
+        </button>
+      </form>
+    </div>
+  {% endif %}
+  {% if pedido.pagamentos.all %}
+    <h2 class="h5 mb-3">{% translate "Tentativas de pagamento" %}</h2>
+    <ul class="list-group mb-4">
+      {% for pagamento in pedido.pagamentos.all %}
+        <li class="list-group-item d-flex justify-content-between">
+          <span>{{ pagamento.get_provedor_display }}</span>
+          <span class="badge bg-light text-dark border">{{ pagamento.get_status_display }}</span>
+          <span class="text-muted small">{{ pagamento.data_atualizacao }}</span>
+        </li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+  <h2 class="h5 mb-3">{% translate "Histórico" %}</h2>
+  {% if pedido.historico.all %}
+    <ul class="list-group">
+      {% for evento in pedido.historico.all %}
+        <li class="list-group-item d-flex justify-content-between">
+          <span>
+            {% if evento.status_anterior %}
+              {{ evento.status_anterior }} →
+            {% endif %}
+            {{ evento.status_novo }}
+          </span>
+          <span class="text-muted small">{{ evento.data_criacao }}</span>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="text-muted">{% translate "Sem eventos registrados." %}</p>
+  {% endif %}
+{% endblock content %}
