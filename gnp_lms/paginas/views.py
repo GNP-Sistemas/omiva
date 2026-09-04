@@ -5,4 +5,8 @@ from gnp_lms.conteudos.models import Modulo
 
 class HomePageView(TemplateView):
     template_name = "paginas/home.html"
-    get_context_data = lambda self, **kwargs: {"titulo": "Página Inicial", "modulos_em_alta": Modulo.objects.filter(em_alta=True)}
+    get_context_data = lambda self, **kwargs: {
+        "titulo": "Página Inicial", 
+        "modulos_em_alta": Modulo.objects.filter(em_alta=True),
+        "modulos_em_promocao": Modulo.objects.filter()
+        }
