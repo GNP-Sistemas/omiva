@@ -3,6 +3,7 @@ from decimal import Decimal
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q
+from django.utils import timezone
 
 from gnp_lms.conteudos.models import Arquivo
 from gnp_lms.conteudos.models import ArquivoUsuario
@@ -33,21 +34,21 @@ class ProdutoRefBase(models.Model):
         on_delete=models.PROTECT,
         null=True,
         blank=True,
-        related_name="+",
+        related_name="%(app_label)s_%(class)s_modulo",
     )
     arquivo = models.ForeignKey(
         Arquivo,
         on_delete=models.PROTECT,
         null=True,
         blank=True,
-        related_name="+",
+        related_name="%(app_label)s_%(class)s_arquivo",
     )
     pacote = models.ForeignKey(
         Pacote,
         on_delete=models.PROTECT,
         null=True,
         blank=True,
-        related_name="+",
+        related_name="%(app_label)s_%(class)s_pacote",
     )
 
     class Meta:
@@ -109,7 +110,7 @@ class PedidoCarrinhoBase(models.Model):
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
-        related_name="+",
+        related_name="%(app_label)s_%(class)s_usuario",
     )
     preco = models.DecimalField(max_digits=10, decimal_places=2, default=0.00)
     data_criacao = models.DateTimeField(auto_now_add=True)
@@ -205,6 +206,26 @@ class Promocao(models.Model):
     def __str__(self):
         return self.nome
 
+    @property
+    def vigente(self):
+        if not self.ativo:
+            return False
+        agora = timezone.now()
+        if self.data_inicio and self.data_inicio > agora:
+            return False
+        if self.data_fim and self.data_fim < agora:
+            return False
+        return True
+
+    def calcular_preco(self, preco):
+        """Aplica o desconto da promoção sobre `preco` (sem checar vigência)."""
+        preco = Decimal(preco)
+        if self.tipo == "percentual":
+            desconto = preco * (self.valor / Decimal("100"))
+        else:
+            desconto = self.valor
+        return max(preco - desconto, Decimal("0.00"))
+
 
 class PromocaoItem(ProdutoRefBase):
     """Produto ao qual uma Promocao se aplica."""
@@ -238,14 +259,14 @@ class DescontoAplicadoBase(models.Model):
         on_delete=models.PROTECT,
         null=True,
         blank=True,
-        related_name="+",
+        related_name="%(app_label)s_%(class)s_cupom",
     )
     promocao = models.ForeignKey(
         Promocao,
         on_delete=models.PROTECT,
         null=True,
         blank=True,
-        related_name="+",
+        related_name="%(app_label)s_%(class)s_promocao",
     )
     valor = models.DecimalField(max_digits=10, decimal_places=2)
     data_criacao = models.DateTimeField(auto_now_add=True)
