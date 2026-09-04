@@ -3,6 +3,7 @@ from decimal import Decimal
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q
+from django.utils import timezone
 
 from gnp_lms.conteudos.models import Arquivo
 from gnp_lms.conteudos.models import ArquivoUsuario
@@ -204,6 +205,26 @@ class Promocao(models.Model):
 
     def __str__(self):
         return self.nome
+
+    @property
+    def vigente(self):
+        if not self.ativo:
+            return False
+        agora = timezone.now()
+        if self.data_inicio and self.data_inicio > agora:
+            return False
+        if self.data_fim and self.data_fim < agora:
+            return False
+        return True
+
+    def calcular_preco(self, preco):
+        """Aplica o desconto da promoção sobre `preco` (sem checar vigência)."""
+        preco = Decimal(preco)
+        if self.tipo == "percentual":
+            desconto = preco * (self.valor / Decimal("100"))
+        else:
+            desconto = self.valor
+        return max(preco - desconto, Decimal("0.00"))
 
 
 class PromocaoItem(ProdutoRefBase):
