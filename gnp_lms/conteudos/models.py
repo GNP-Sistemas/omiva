@@ -20,6 +20,20 @@ def gerar_caminho_midia_protegida_arquivo(instance, filename):
     return f"{midia_protegida_root}/arquivos/{filename}"
 
 
+def _menor_preco_promocional(preco, promocao_itens):
+    """Retorna o menor preço entre `preco` e o resultado de aplicar cada
+    promoção vigente em `promocao_itens` (queryset de PromocaoItem).
+    """
+    menor_preco = preco
+    for item in promocao_itens:
+        promocao = item.promocao
+        if promocao.vigente:
+            preco_com_desconto = promocao.calcular_preco(preco)
+            if preco_com_desconto < menor_preco:
+                menor_preco = preco_com_desconto
+    return menor_preco
+
+
 def gerar_caminho_midia_protegida_video(instance, filename):
     """Gera o caminho para salvar vídeos de mídia protegida.
 
@@ -81,6 +95,14 @@ class Modulo(models.Model):
             self.slug = slugify(self.nome)
         super().save(*args, **kwargs)
 
+    @property
+    def preco_promocional(self):
+        return _menor_preco_promocional(self.preco, self.vendas_promocaoitem_modulo.all())
+
+    @property
+    def em_promocao(self):
+        return self.preco_promocional < self.preco
+
 
 class Arquivo(models.Model):
     """Representa um arquivo de arquivo de aula
@@ -102,11 +124,19 @@ class Arquivo(models.Model):
 
     def __str__(self):
         return self.nome
-    
+
     def save(self, *args, **kwargs):
         if not self.slug:
             self.slug = slugify(self.nome)
         super().save(*args, **kwargs)
+
+    @property
+    def preco_promocional(self):
+        return _menor_preco_promocional(self.preco, self.vendas_promocaoitem_arquivo.all())
+
+    @property
+    def em_promocao(self):
+        return self.preco_promocional < self.preco
 
 
 class ModuloArquivo(models.Model):
@@ -177,6 +207,14 @@ class Pacote(models.Model):
         if not self.slug:
             self.slug = slugify(self.nome)
         super().save(*args, **kwargs)
+
+    @property
+    def preco_promocional(self):
+        return _menor_preco_promocional(self.preco, self.vendas_promocaoitem_pacote.all())
+
+    @property
+    def em_promocao(self):
+        return self.preco_promocional < self.preco
 
 
 class PacoteModulo(models.Model):
