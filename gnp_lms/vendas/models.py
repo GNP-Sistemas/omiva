@@ -33,21 +33,21 @@ class ProdutoRefBase(models.Model):
         on_delete=models.PROTECT,
         null=True,
         blank=True,
-        related_name="+",
+        related_name="%(app_label)s_%(class)s_modulo",
     )
     arquivo = models.ForeignKey(
         Arquivo,
         on_delete=models.PROTECT,
         null=True,
         blank=True,
-        related_name="+",
+        related_name="%(app_label)s_%(class)s_arquivo",
     )
     pacote = models.ForeignKey(
         Pacote,
         on_delete=models.PROTECT,
         null=True,
         blank=True,
-        related_name="+",
+        related_name="%(app_label)s_%(class)s_pacote",
     )
 
     class Meta:
@@ -109,7 +109,7 @@ class PedidoCarrinhoBase(models.Model):
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
-        related_name="+",
+        related_name="%(app_label)s_%(class)s_usuario",
     )
     preco = models.DecimalField(max_digits=10, decimal_places=2, default=0.00)
     data_criacao = models.DateTimeField(auto_now_add=True)
@@ -238,7 +238,7 @@ class DescontoAplicadoBase(models.Model):
         on_delete=models.PROTECT,
         null=True,
         blank=True,
-        related_name="+",
+        related_name="%(app_label)s_%(class)s_cupom",
     )
     promocao = models.ForeignKey(
         Promocao,
