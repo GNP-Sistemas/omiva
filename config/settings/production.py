@@ -114,13 +114,13 @@ INSTALLED_APPS += ["anymail"]
 # https://docs.djangoproject.com/en/dev/ref/settings/#email-backend
 # https://anymail.readthedocs.io/en/stable/installation/#anymail-settings-reference
 # https://anymail.readthedocs.io/en/stable/esps
-EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
-EMAIL_HOST = env("EMAIL_HOST")
-EMAIL_PORT = env("EMAIL_PORT", default=587)
-EMAIL_USE_TLS = env("EMAIL_USE_TLS", default=True)
-EMAIL_HOST_USER = env("EMAIL_HOST_USER")
-EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD")
-DEFAULT_FROM_EMAIL = env("DJANGO_DEFAULT_FROM_EMAIL")
+DJANGO_EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+DJANGO_EMAIL_HOST = env("EMAIL_HOST")
+DJANGO_EMAIL_PORT = env("EMAIL_PORT", default=587)
+DJANGO_EMAIL_USE_TLS = env("EMAIL_USE_TLS", default=True)
+DJANGO_EMAIL_HOST_USER = env("EMAIL_HOST_USER")
+DJANGO_EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD")
+DJANGO_DEFAULT_FROM_EMAIL = env("DJANGO_DEFAULT_FROM_EMAIL")
 
 ANYMAIL = {}
 
