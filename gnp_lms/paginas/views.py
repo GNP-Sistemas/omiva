@@ -2,6 +2,7 @@ from django.db.models import Q
 from django.utils import timezone
 from django.views.generic import TemplateView
 
+from gnp_lms.conteudos.models import Arquivo
 from gnp_lms.conteudos.models import Modulo
 
 
@@ -29,6 +30,9 @@ class HomePageView(TemplateView):
                 "modulos_em_promocao": Modulo.objects.filter(promocao_vigente)
                 .distinct()
                 .prefetch_related("vendas_promocaoitem_modulo__promocao"),
+                "arquivos_disponiveis": Arquivo.objects.filter(
+                    disponivel_avulso=True,
+                ).prefetch_related("vendas_promocaoitem_arquivo__promocao"),
             }
         )
         return context
