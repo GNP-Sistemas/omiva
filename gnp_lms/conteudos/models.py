@@ -65,7 +65,7 @@ class Modulo(models.Model):
     nome = models.CharField(max_length=100, unique=True)
     em_alta = models.BooleanField(default=False)
     slug = models.SlugField(max_length=100, unique=True)
-    descricao = models.TextField()
+    descricao = models.TextField(verbose_name="Descrição")
     foto = models.ImageField(upload_to="modulos/fotos/", blank=True, null=True)
     data_criacao = models.DateTimeField(auto_now_add=True)
     data_atualizacao = models.DateTimeField(auto_now=True)
@@ -76,7 +76,9 @@ class Modulo(models.Model):
         related_name="modulos",
         blank=True,
     )
-    preco = models.DecimalField(max_digits=10, decimal_places=2, default=0.00)
+    preco = models.DecimalField(
+        max_digits=10, decimal_places=2, default=0.00, verbose_name="Preço"
+    )
     arquivos = models.ManyToManyField(
         "Arquivo",
         through="ModuloArquivo",
@@ -116,9 +118,13 @@ class Arquivo(models.Model):
 
     nome = models.CharField(max_length=100)
     slug = models.SlugField(max_length=100, unique=True)
-    arquivo_url = models.FileField(upload_to=gerar_caminho_midia_protegida_arquivo)
-    preco = models.DecimalField(max_digits=10, decimal_places=2, default=0.00)
-    disponivel_avulso = models.BooleanField(default=False)
+    arquivo_url = models.FileField(
+        upload_to=gerar_caminho_midia_protegida_arquivo, verbose_name="Arquivo"
+    )
+    preco = models.DecimalField(
+        max_digits=10, decimal_places=2, default=0.00, verbose_name="Preço"
+    )
+    disponivel_avulso = models.BooleanField(default=False, verbose_name="Disponível avulso")
     data_criacao = models.DateTimeField(auto_now_add=True)
     data_atualizacao = models.DateTimeField(auto_now=True)
 
@@ -269,10 +275,12 @@ class Aula(models.Model):
         data_atualizacao (datetime): Data de atualização da aula
     """
 
-    modulo = models.ForeignKey(Modulo, on_delete=models.CASCADE, related_name="aulas")
+    modulo = models.ForeignKey(
+        Modulo, on_delete=models.CASCADE, related_name="aulas", verbose_name="Módulo"
+    )
     nome = models.CharField(max_length=100)
     slug = models.SlugField(max_length=100, unique=True)
-    descricao = models.TextField()
+    descricao = models.TextField(verbose_name="Descrição")
     data_criacao = models.DateTimeField(auto_now_add=True)
     data_atualizacao = models.DateTimeField(auto_now=True)
     arquivos = models.ManyToManyField(

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from decimal import Decimal
 from http import HTTPStatus
 
 import pytest
@@ -456,3 +457,105 @@ class TestAulaUpdateView:
 
         assert response.status_code == HTTPStatus.FOUND
         assert Video.objects.filter(pk=video_de_outra_aula.pk).exists()
+
+
+class TestArquivoListarAdminView:
+    def test_anonimo_e_redirecionado_para_login(self, client):
+        response = client.get(reverse("conteudos:arquivo_listar_admin"))
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert response.url.startswith(reverse("account_login"))
+
+    def test_usuario_sem_permissao_recebe_403(self, client):
+        client.force_login(UsuarioFactory())
+
+        response = client.get(reverse("conteudos:arquivo_listar_admin"))
+
+        assert response.status_code == HTTPStatus.FORBIDDEN
+
+    def test_superuser_ve_todos_os_arquivos(self, client):
+        ArquivoFactory.create_batch(2)
+        client.force_login(UsuarioFactory(is_superuser=True))
+
+        response = client.get(reverse("conteudos:arquivo_listar_admin"))
+
+        assert response.status_code == HTTPStatus.OK
+        assert len(response.context["arquivos"]) == 2
+
+
+class TestArquivoCriarView:
+    def test_cria_arquivo_e_vincula_modulos_e_aulas(self, client):
+        modulo = ModuloFactory()
+        aula = AulaFactory()
+        client.force_login(UsuarioFactory(is_superuser=True))
+        arquivo_upload = SimpleUploadedFile(
+            "material.pdf", b"conteudo", content_type="application/pdf",
+        )
+
+        response = client.post(
+            reverse("conteudos:arquivo_criar"),
+            data={
+                "nome": "Material novo",
+                "arquivo_url": arquivo_upload,
+                "preco": "10.00",
+                "disponivel_avulso": True,
+                "modulos": [modulo.pk],
+                "aulas": [aula.pk],
+            },
+        )
+
+        assert response.status_code == HTTPStatus.FOUND
+        arquivo_criado = Arquivo.objects.get(nome="Material novo")
+        assert arquivo_criado.disponivel_avulso is True
+        assert list(arquivo_criado.modulos.all()) == [modulo]
+        assert list(arquivo_criado.aulas.all()) == [aula]
+
+
+class TestArquivoAtualizarView:
+    def test_atualiza_dados_do_arquivo(self, client):
+        arquivo = ArquivoFactory(preco=10, disponivel_avulso=False)
+        client.force_login(UsuarioFactory(is_superuser=True))
+
+        response = client.post(
+            reverse("conteudos:arquivo_atualizar", kwargs={"pk": arquivo.pk}),
+            data={
+                "nome": arquivo.nome,
+                "preco": "25.00",
+                "disponivel_avulso": True,
+            },
+        )
+
+        assert response.status_code == HTTPStatus.FOUND
+        arquivo.refresh_from_db()
+        assert arquivo.preco == Decimal("25.00")
+        assert arquivo.disponivel_avulso is True
+
+    def test_atualizar_vinculos_substitui_modulos_e_aulas_anteriores(self, client):
+        arquivo = ArquivoFactory()
+        modulo_antigo = ModuloFactory()
+        modulo_antigo.arquivos.add(arquivo)
+        modulo_novo = ModuloFactory()
+        client.force_login(UsuarioFactory(is_superuser=True))
+
+        response = client.post(
+            reverse("conteudos:arquivo_atualizar", kwargs={"pk": arquivo.pk}),
+            data={
+                "nome": arquivo.nome,
+                "preco": arquivo.preco,
+                "modulos": [modulo_novo.pk],
+            },
+        )
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert list(arquivo.modulos.all()) == [modulo_novo]
+
+
+class TestArquivoExcluirView:
+    def test_exclui_arquivo_e_remove_arquivo_do_storage(self, client):
+        arquivo = ArquivoFactory()
+        client.force_login(UsuarioFactory(is_superuser=True))
+
+        response = client.post(reverse("conteudos:arquivo_excluir", kwargs={"pk": arquivo.pk}))
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert not Arquivo.objects.filter(pk=arquivo.pk).exists()

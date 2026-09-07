@@ -35,6 +35,7 @@ class ProdutoRefBase(models.Model):
         null=True,
         blank=True,
         related_name="%(app_label)s_%(class)s_modulo",
+        verbose_name="Módulo",
     )
     arquivo = models.ForeignKey(
         Arquivo,
@@ -167,12 +168,12 @@ class Cupom(models.Model):
         data_criacao (datetime): Data de criação do cupom
     """
 
-    codigo = models.CharField(max_length=50, unique=True)
+    codigo = models.CharField(max_length=50, unique=True, verbose_name="Código")
     tipo = models.CharField(max_length=10, choices=TIPO_DESCONTO_CHOICES)
     valor = models.DecimalField(max_digits=10, decimal_places=2)
-    data_inicio = models.DateTimeField(blank=True, null=True)
+    data_inicio = models.DateTimeField(blank=True, null=True, verbose_name="Data início")
     data_fim = models.DateTimeField(blank=True, null=True)
-    uso_maximo = models.PositiveIntegerField(blank=True, null=True)
+    uso_maximo = models.PositiveIntegerField(blank=True, null=True, verbose_name="Uso máximo")
     ativo = models.BooleanField(default=True)
     data_criacao = models.DateTimeField(auto_now_add=True)
 
@@ -195,10 +196,10 @@ class Promocao(models.Model):
     """
 
     nome = models.CharField(max_length=100)
-    descricao = models.TextField(blank=True)
+    descricao = models.TextField(blank=True, verbose_name="Descrição")
     tipo = models.CharField(max_length=10, choices=TIPO_DESCONTO_CHOICES)
     valor = models.DecimalField(max_digits=10, decimal_places=2)
-    data_inicio = models.DateTimeField(blank=True, null=True)
+    data_inicio = models.DateTimeField(blank=True, null=True, verbose_name="Data início")
     data_fim = models.DateTimeField(blank=True, null=True)
     ativo = models.BooleanField(default=True)
     data_criacao = models.DateTimeField(auto_now_add=True)
@@ -347,6 +348,68 @@ class Pedido(PedidoCarrinhoBase):
         """Libera todas as aulas do módulo para o usuário do pedido."""
         for aula in modulo.aulas.all():
             AulaUsuario.objects.get_or_create(usuario=self.usuario, aula=aula)
+
+    def revogar_acesso(self):
+        """Revoga o acesso concedido por `conceder_acesso` a este pedido
+        (estorno/chargeback). Idempotente, pode ser chamado mais de uma vez
+        com segurança.
+
+        Antes de remover o acesso a um módulo/arquivo, verifica se o usuário
+        ainda tem acesso a ele por outro pedido com pagamento aprovado
+        (comprou de novo, ou também via um pacote comprado separadamente) —
+        nesse caso, o acesso é preservado.
+
+        Não remove o `PacoteUsuario` de itens de pacote: ele é apenas o
+        comprovante histórico da compra do pacote (não controla acesso,
+        conforme documentado em PacoteUsuario), então preservá-lo mantém o
+        registro de que a compra existiu, mesmo estornada.
+        """
+        if self.usuario_id is None:
+            return
+
+        for item in self.itens.all():
+            if item.modulo_id:
+                self._revogar_acesso_modulo(item.modulo)
+            elif item.arquivo_id:
+                self._revogar_acesso_arquivo(item.arquivo)
+            elif item.pacote_id:
+                for modulo in item.pacote.modulos.all():
+                    self._revogar_acesso_modulo(modulo)
+                for arquivo in item.pacote.arquivos.all():
+                    self._revogar_acesso_arquivo(arquivo)
+
+    def _revogar_acesso_modulo(self, modulo):
+        if self._tem_acesso_por_outro_pedido(modulo=modulo):
+            return
+        ModuloUsuario.objects.filter(usuario=self.usuario, modulo=modulo).delete()
+        AulaUsuario.objects.filter(usuario=self.usuario, aula__modulo=modulo).delete()
+
+    def _revogar_acesso_arquivo(self, arquivo):
+        if self._tem_acesso_por_outro_pedido(arquivo=arquivo):
+            return
+        ArquivoUsuario.objects.filter(usuario=self.usuario, arquivo=arquivo).delete()
+
+    def _tem_acesso_por_outro_pedido(self, *, modulo=None, arquivo=None):
+        """Verifica se o usuário tem acesso a `modulo` ou `arquivo` (direto
+        ou incluído em um pacote) por um pedido diferente deste, com
+        pagamento aprovado.
+        """
+        # Import tardio: pagamentos.models importa Pedido daqui, então um
+        # import no topo do módulo criaria um ciclo.
+        from gnp_lms.pagamentos.models import Pagamento
+
+        filtro_produto = Q(modulo=modulo) | Q(pacote__modulos=modulo) if modulo else Q(
+            arquivo=arquivo
+        ) | Q(pacote__arquivos=arquivo)
+        return (
+            PedidoItem.objects.filter(
+                filtro_produto,
+                pedido__usuario=self.usuario,
+                pedido__pagamentos__status=Pagamento.Status.APROVADO,
+            )
+            .exclude(pedido=self)
+            .exists()
+        )
 
 
 class PedidoItem(ItemBase):
