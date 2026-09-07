@@ -33,41 +33,42 @@ class StripeGateway(PagamentoGateway):
     provedor = Pagamento.Provedor.STRIPE
 
     def __init__(self):
-        stripe.api_key = settings.STRIPE_API_KEY
-        
+        self._client = stripe.StripeClient(settings.STRIPE_API_KEY)
 
     def criar_cobranca(self, pagamento: Pagamento, return_url: str) -> CobrancaCriada:
         metadata = {
             "pagamento_id": str(pagamento.pk),
             "pedido_id": str(pagamento.pedido_id),
         }
-        session = stripe.checkout.Session.create(
-            ui_mode="elements",
-            mode="payment",
-            return_url=return_url,
-            customer_email=pagamento.pedido.usuario.email,
-            line_items=[
-                {
-                    "quantity": 1,
-                    "price_data": {
-                        "currency": "brl",
-                        "unit_amount": int(pagamento.valor * 100),
-                        "product_data": {
-                            "name": f"Pedido #{pagamento.pedido_id}",
+        session = self._client.v1.checkout.sessions.create(
+            {
+                "ui_mode": "elements",
+                "mode": "payment",
+                "return_url": return_url,
+                "customer_email": pagamento.pedido.usuario.email,
+                "line_items": [
+                    {
+                        "quantity": 1,
+                        "price_data": {
+                            "currency": "brl",
+                            "unit_amount": int(pagamento.valor * 100),
+                            "product_data": {
+                                "name": f"Pedido #{pagamento.pedido_id}",
+                            },
                         },
                     },
-                },
-            ],
-            metadata=metadata,
-            payment_intent_data={"metadata": metadata},
-            idempotency_key=f"pagamento-{pagamento.pk}-checkout-session",
+                ],
+                "metadata": metadata,
+                "payment_intent_data": {"metadata": metadata},
+            },
+            options={"idempotency_key": f"pagamento-{pagamento.pk}-checkout-session"},
         )
         return CobrancaCriada(id_externo=session.id, client_secret=session.client_secret)
 
     def processar_webhook(self, request) -> EventoWebhook:
         assinatura = request.headers.get("Stripe-Signature", "")
         try:
-            evento = stripe.Webhook.construct_event(
+            evento = self._client.construct_event(
                 request.body,
                 assinatura,
                 settings.STRIPE_WEBHOOK_SECRET,
