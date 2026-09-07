@@ -349,6 +349,39 @@ class Pedido(PedidoCarrinhoBase):
         for aula in modulo.aulas.all():
             AulaUsuario.objects.get_or_create(usuario=self.usuario, aula=aula)
 
+    def revogar_acesso(self):
+        """Revoga o acesso concedido por `conceder_acesso` a este pedido
+        (estorno/chargeback). Idempotente, pode ser chamado mais de uma vez
+        com segurança.
+
+        Remove exatamente o que este pedido concedeu, sem checar se o
+        usuário tem acesso ao mesmo módulo/arquivo por outro pedido (ex.:
+        comprou duas vezes, ou também via um pacote comprado separadamente)
+        — mesmo nível de simplicidade de `conceder_acesso`.
+
+        Não remove o `PacoteUsuario` de itens de pacote: ele é apenas o
+        comprovante histórico da compra do pacote (não controla acesso,
+        conforme documentado em PacoteUsuario), então preservá-lo mantém o
+        registro de que a compra existiu, mesmo estornada.
+        """
+        if self.usuario_id is None:
+            return
+
+        for item in self.itens.all():
+            if item.modulo_id:
+                self._revogar_acesso_modulo(item.modulo)
+            elif item.arquivo_id:
+                ArquivoUsuario.objects.filter(usuario=self.usuario, arquivo=item.arquivo).delete()
+            elif item.pacote_id:
+                for modulo in item.pacote.modulos.all():
+                    self._revogar_acesso_modulo(modulo)
+                for arquivo in item.pacote.arquivos.all():
+                    ArquivoUsuario.objects.filter(usuario=self.usuario, arquivo=arquivo).delete()
+
+    def _revogar_acesso_modulo(self, modulo):
+        ModuloUsuario.objects.filter(usuario=self.usuario, modulo=modulo).delete()
+        AulaUsuario.objects.filter(usuario=self.usuario, aula__modulo=modulo).delete()
+
 
 class PedidoItem(ItemBase):
     pedido = models.ForeignKey(

@@ -99,11 +99,18 @@ class PagamentoWebhookView(View):
         if evento.ignorar:
             return HttpResponse(status=200)
 
-        pagamento = get_object_or_404(
-            Pagamento,
-            provedor=gateway.provedor,
-            id_externo=evento.id_externo,
-        )
+        if evento.pagamento_id is not None:
+            pagamento = get_object_or_404(
+                Pagamento,
+                provedor=gateway.provedor,
+                pk=evento.pagamento_id,
+            )
+        else:
+            pagamento = get_object_or_404(
+                Pagamento,
+                provedor=gateway.provedor,
+                id_externo=evento.id_externo,
+            )
         PagamentoEvento.objects.create(
             pagamento=pagamento,
             tipo_evento=evento.tipo_evento,
@@ -116,5 +123,8 @@ class PagamentoWebhookView(View):
             if evento.status == Pagamento.Status.APROVADO:
                 PedidoHistorico.objects.create(pedido=pagamento.pedido, status_novo="pago")
                 pagamento.pedido.conceder_acesso()
+            elif evento.status == Pagamento.Status.ESTORNADO:
+                PedidoHistorico.objects.create(pedido=pagamento.pedido, status_novo="estornado")
+                pagamento.pedido.revogar_acesso()
 
         return HttpResponse(status=200)

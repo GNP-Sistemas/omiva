@@ -31,6 +31,7 @@ class Pagamento(models.Model):
         APROVADO = "aprovado", "Aprovado"
         RECUSADO = "recusado", "Recusado"
         CANCELADO = "cancelado", "Cancelado"
+        EM_DISPUTA = "em_disputa", "Em disputa"
         ESTORNADO = "estornado", "Estornado"
 
     pedido = models.ForeignKey(Pedido, on_delete=models.PROTECT, related_name="pagamentos")

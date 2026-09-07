@@ -41,7 +41,14 @@ class EventoWebhook:
     """Evento normalizado extraído do webhook de um provedor.
 
     Attributes:
-        id_externo (str): Identificador da cobrança no provedor.
+        id_externo (str): Identificador da cobrança no provedor. Usado para
+            localizar o Pagamento quando o evento é sobre a própria cobrança
+            (ex.: checkout session). Vazio quando `pagamento_id` é usado no
+            lugar (ex.: eventos de estorno/disputa, que chegam sobre o
+            Charge/Dispute da Stripe, não sobre a checkout session).
+        pagamento_id (int | None): Pk do Pagamento, quando o gateway consegue
+            resolvê-lo diretamente (ex.: via metadata) em vez de por
+            `id_externo`. Tem prioridade sobre `id_externo` quando presente.
         status (str): Um dos valores de `Pagamento.Status`.
         tipo_evento (str): Tipo bruto do evento, conforme o provedor.
         payload (dict): Payload bruto do evento, para auditoria (PagamentoEvento).
@@ -54,6 +61,7 @@ class EventoWebhook:
     status: str
     tipo_evento: str
     payload: dict
+    pagamento_id: int | None = None
     ignorar: bool = False
 
 
