@@ -14,6 +14,7 @@ from django.views.generic import DetailView
 from django.views.generic import ListView
 from django.views.generic import UpdateView
 
+from gnp_lms.conteudos.forms import ArquivoForm
 from gnp_lms.conteudos.forms import AulaForm
 from gnp_lms.conteudos.forms import ModuloForm
 from gnp_lms.conteudos.models import Aula
@@ -237,3 +238,56 @@ class AulaExcluirView(LoginRequiredMixin, PermissionRequiredMixin, DeleteView):
     template_name = "conteudos/aula_excluir.html"
     success_url = reverse_lazy("conteudos:aula_listar_admin")
     permission_required = ["conteudos.delete_aula"]
+
+
+class ArquivoListarAdminView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
+    model = Arquivo
+    template_name = "conteudos/arquivo_listar_admin.html"
+    context_object_name = "arquivos"
+    permission_required = ["conteudos.view_arquivo"]
+
+
+class ArquivoCriarView(LoginRequiredMixin, PermissionRequiredMixin, CreateView):
+    model = Arquivo
+    template_name = "conteudos/arquivo_form.html"
+    form_class = ArquivoForm
+    success_url = reverse_lazy("conteudos:arquivo_listar_admin")
+    permission_required = ["conteudos.add_arquivo"]
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        self.object.modulos.set(form.cleaned_data["modulos"])
+        self.object.aulas.set(form.cleaned_data["aulas"])
+        return response
+
+
+class ArquivoAtualizarView(LoginRequiredMixin, PermissionRequiredMixin, UpdateView):
+    model = Arquivo
+    template_name = "conteudos/arquivo_form.html"
+    form_class = ArquivoForm
+    success_url = reverse_lazy("conteudos:arquivo_listar_admin")
+    permission_required = ["conteudos.change_arquivo"]
+
+    def get_initial(self):
+        initial = super().get_initial()
+        arquivo = self.get_object()
+        initial["modulos"] = arquivo.modulos.all()
+        initial["aulas"] = arquivo.aulas.all()
+        return initial
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        self.object.modulos.set(form.cleaned_data["modulos"])
+        self.object.aulas.set(form.cleaned_data["aulas"])
+        return response
+
+
+class ArquivoExcluirView(LoginRequiredMixin, PermissionRequiredMixin, DeleteView):
+    model = Arquivo
+    template_name = "conteudos/arquivo_excluir.html"
+    success_url = reverse_lazy("conteudos:arquivo_listar_admin")
+    permission_required = ["conteudos.delete_arquivo"]
+
+    def form_valid(self, form):
+        self.object.arquivo_url.delete(save=False)
+        return super().form_valid(form)

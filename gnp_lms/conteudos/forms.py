@@ -1,5 +1,6 @@
 from django import forms
 
+from .models import Arquivo
 from .models import Aula
 from .models import Modulo
 
@@ -39,3 +40,20 @@ class AulaForm(forms.ModelForm):
     class Meta:
         model = Aula
         fields = ["modulo", "nome", "descricao"]
+
+
+class ArquivoForm(forms.ModelForm):
+    modulos = forms.ModelMultipleChoiceField(
+        queryset=Modulo.objects.all(),
+        required=False,
+        widget=forms.CheckboxSelectMultiple,
+    )
+    aulas = forms.ModelMultipleChoiceField(
+        queryset=Aula.objects.all(),
+        required=False,
+        widget=forms.CheckboxSelectMultiple,
+    )
+
+    class Meta:
+        model = Arquivo
+        fields = ["nome", "arquivo_url", "preco", "disponivel_avulso"]
