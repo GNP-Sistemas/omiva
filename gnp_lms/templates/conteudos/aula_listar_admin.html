@@ -29,10 +29,12 @@
               <td>{{ aula.modulo.nome }}</td>
               <td class="text-wrap">{{ aula.descricao|truncatewords:20 }}</td>
               <td>
-                <a class="btn btn-warning"
-                   href="{% url 'conteudos:aula_atualizar' aula.pk %}">{% translate "Atualizar" %}</a>
-                <a class="btn btn-danger"
-                   href="{% url 'conteudos:aula_excluir' aula.pk %}">{% translate "Excluir" %}</a>
+                <div class="d-flex gap-2">
+                  <a class="btn btn-warning btn-sm"
+                     href="{% url 'conteudos:aula_atualizar' aula.pk %}">{% translate "Atualizar" %}</a>
+                  <a class="btn btn-danger btn-sm"
+                     href="{% url 'conteudos:aula_excluir' aula.pk %}">{% translate "Excluir" %}</a>
+                </div>
               </td>
             </tr>
           {% endfor %}

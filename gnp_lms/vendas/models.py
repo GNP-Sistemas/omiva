@@ -35,6 +35,7 @@ class ProdutoRefBase(models.Model):
         null=True,
         blank=True,
         related_name="%(app_label)s_%(class)s_modulo",
+        verbose_name="Módulo",
     )
     arquivo = models.ForeignKey(
         Arquivo,
@@ -167,12 +168,12 @@ class Cupom(models.Model):
         data_criacao (datetime): Data de criação do cupom
     """
 
-    codigo = models.CharField(max_length=50, unique=True)
+    codigo = models.CharField(max_length=50, unique=True, verbose_name="Código")
     tipo = models.CharField(max_length=10, choices=TIPO_DESCONTO_CHOICES)
     valor = models.DecimalField(max_digits=10, decimal_places=2)
-    data_inicio = models.DateTimeField(blank=True, null=True)
+    data_inicio = models.DateTimeField(blank=True, null=True, verbose_name="Data início")
     data_fim = models.DateTimeField(blank=True, null=True)
-    uso_maximo = models.PositiveIntegerField(blank=True, null=True)
+    uso_maximo = models.PositiveIntegerField(blank=True, null=True, verbose_name="Uso máximo")
     ativo = models.BooleanField(default=True)
     data_criacao = models.DateTimeField(auto_now_add=True)
 
@@ -195,10 +196,10 @@ class Promocao(models.Model):
     """
 
     nome = models.CharField(max_length=100)
-    descricao = models.TextField(blank=True)
+    descricao = models.TextField(blank=True, verbose_name="Descrição")
     tipo = models.CharField(max_length=10, choices=TIPO_DESCONTO_CHOICES)
     valor = models.DecimalField(max_digits=10, decimal_places=2)
-    data_inicio = models.DateTimeField(blank=True, null=True)
+    data_inicio = models.DateTimeField(blank=True, null=True, verbose_name="Data início")
     data_fim = models.DateTimeField(blank=True, null=True)
     ativo = models.BooleanField(default=True)
     data_criacao = models.DateTimeField(auto_now_add=True)
