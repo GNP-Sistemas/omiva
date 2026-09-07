@@ -1,5 +1,9 @@
 from django.urls import path
 
+from gnp_lms.conteudos.views import ArquivoAtualizarView
+from gnp_lms.conteudos.views import ArquivoCriarView
+from gnp_lms.conteudos.views import ArquivoExcluirView
+from gnp_lms.conteudos.views import ArquivoListarAdminView
 from gnp_lms.conteudos.views import AulaCriarView
 from gnp_lms.conteudos.views import AulaDetalharView
 from gnp_lms.conteudos.views import AulaExcluirView
@@ -44,4 +48,16 @@ urlpatterns = [
     path("aulas/<int:pk>/excluir/", AulaExcluirView.as_view(), name="aula_excluir"),
     path("aulas/minhas-aulas/", AulaUsuarioListarView.as_view(), name="aula_usuario_listar"),
     path("aulas/<int:pk>/", AulaUsuarioEstudarView.as_view(), name="aula_usuario_estudar"),
+    path("arquivos/listar/", ArquivoListarAdminView.as_view(), name="arquivo_listar_admin"),
+    path("arquivos/criar/", ArquivoCriarView.as_view(), name="arquivo_criar"),
+    path(
+        "arquivos/<int:pk>/editar/",
+        ArquivoAtualizarView.as_view(),
+        name="arquivo_atualizar",
+    ),
+    path(
+        "arquivos/<int:pk>/excluir/",
+        ArquivoExcluirView.as_view(),
+        name="arquivo_excluir",
+    ),
 ]
