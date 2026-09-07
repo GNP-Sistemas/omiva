@@ -354,10 +354,10 @@ class Pedido(PedidoCarrinhoBase):
         (estorno/chargeback). Idempotente, pode ser chamado mais de uma vez
         com segurança.
 
-        Remove exatamente o que este pedido concedeu, sem checar se o
-        usuário tem acesso ao mesmo módulo/arquivo por outro pedido (ex.:
-        comprou duas vezes, ou também via um pacote comprado separadamente)
-        — mesmo nível de simplicidade de `conceder_acesso`.
+        Antes de remover o acesso a um módulo/arquivo, verifica se o usuário
+        ainda tem acesso a ele por outro pedido com pagamento aprovado
+        (comprou de novo, ou também via um pacote comprado separadamente) —
+        nesse caso, o acesso é preservado.
 
         Não remove o `PacoteUsuario` de itens de pacote: ele é apenas o
         comprovante histórico da compra do pacote (não controla acesso,
@@ -371,16 +371,45 @@ class Pedido(PedidoCarrinhoBase):
             if item.modulo_id:
                 self._revogar_acesso_modulo(item.modulo)
             elif item.arquivo_id:
-                ArquivoUsuario.objects.filter(usuario=self.usuario, arquivo=item.arquivo).delete()
+                self._revogar_acesso_arquivo(item.arquivo)
             elif item.pacote_id:
                 for modulo in item.pacote.modulos.all():
                     self._revogar_acesso_modulo(modulo)
                 for arquivo in item.pacote.arquivos.all():
-                    ArquivoUsuario.objects.filter(usuario=self.usuario, arquivo=arquivo).delete()
+                    self._revogar_acesso_arquivo(arquivo)
 
     def _revogar_acesso_modulo(self, modulo):
+        if self._tem_acesso_por_outro_pedido(modulo=modulo):
+            return
         ModuloUsuario.objects.filter(usuario=self.usuario, modulo=modulo).delete()
         AulaUsuario.objects.filter(usuario=self.usuario, aula__modulo=modulo).delete()
+
+    def _revogar_acesso_arquivo(self, arquivo):
+        if self._tem_acesso_por_outro_pedido(arquivo=arquivo):
+            return
+        ArquivoUsuario.objects.filter(usuario=self.usuario, arquivo=arquivo).delete()
+
+    def _tem_acesso_por_outro_pedido(self, *, modulo=None, arquivo=None):
+        """Verifica se o usuário tem acesso a `modulo` ou `arquivo` (direto
+        ou incluído em um pacote) por um pedido diferente deste, com
+        pagamento aprovado.
+        """
+        # Import tardio: pagamentos.models importa Pedido daqui, então um
+        # import no topo do módulo criaria um ciclo.
+        from gnp_lms.pagamentos.models import Pagamento
+
+        filtro_produto = Q(modulo=modulo) | Q(pacote__modulos=modulo) if modulo else Q(
+            arquivo=arquivo
+        ) | Q(pacote__arquivos=arquivo)
+        return (
+            PedidoItem.objects.filter(
+                filtro_produto,
+                pedido__usuario=self.usuario,
+                pedido__pagamentos__status=Pagamento.Status.APROVADO,
+            )
+            .exclude(pedido=self)
+            .exists()
+        )
 
 
 class PedidoItem(ItemBase):

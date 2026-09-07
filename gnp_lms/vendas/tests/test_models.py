@@ -5,9 +5,12 @@ import pytest
 from gnp_lms.conteudos.models import ArquivoUsuario
 from gnp_lms.conteudos.models import AulaUsuario
 from gnp_lms.conteudos.models import ModuloUsuario
+from gnp_lms.conteudos.models import Pacote
+from gnp_lms.conteudos.models import PacoteModulo
 from gnp_lms.conteudos.tests.factories import ArquivoFactory
 from gnp_lms.conteudos.tests.factories import AulaFactory
 from gnp_lms.conteudos.tests.factories import ModuloFactory
+from gnp_lms.pagamentos.models import Pagamento
 from gnp_lms.usuarios.tests.factories import UsuarioFactory
 from gnp_lms.vendas.models import Pedido
 from gnp_lms.vendas.models import PedidoItem
@@ -100,19 +103,84 @@ class TestPedidoRevogarAcesso:
 
         assert not ModuloUsuario.objects.filter(usuario=usuario, modulo=modulo).exists()
 
-    def test_nao_mexe_em_acesso_de_outro_pedido(self):
-        """Limitação conhecida e intencional: revogar_acesso não verifica
-        sobreposição entre pedidos — por isso, se outro pedido também
-        concedeu acesso ao mesmo módulo, revogar um dos dois remove o
-        acesso por completo. Este teste documenta esse comportamento."""
+    def test_preserva_acesso_se_outro_pedido_aprovado_da_o_mesmo_modulo(self):
+        usuario = UsuarioFactory()
+        modulo = ModuloFactory()
+        aula = AulaFactory(modulo=modulo)
+        pedido_1 = Pedido.objects.create(usuario=usuario)
+        pedido_2 = Pedido.objects.create(usuario=usuario)
+        PedidoItem.objects.create(pedido=pedido_1, modulo=modulo, preco=modulo.preco)
+        PedidoItem.objects.create(pedido=pedido_2, modulo=modulo, preco=modulo.preco)
+        Pagamento.objects.create(
+            pedido=pedido_2,
+            provedor=Pagamento.Provedor.MANUAL,
+            status=Pagamento.Status.APROVADO,
+            valor=modulo.preco,
+        )
+        pedido_1.conceder_acesso()
+        pedido_2.conceder_acesso()
+
+        pedido_1.revogar_acesso()
+
+        assert ModuloUsuario.objects.filter(usuario=usuario, modulo=modulo).exists()
+        assert AulaUsuario.objects.filter(usuario=usuario, aula=aula).exists()
+
+    def test_preserva_acesso_se_outro_pedido_aprovado_da_o_mesmo_arquivo(self):
+        usuario = UsuarioFactory()
+        arquivo = ArquivoFactory()
+        pedido_1 = Pedido.objects.create(usuario=usuario)
+        pedido_2 = Pedido.objects.create(usuario=usuario)
+        PedidoItem.objects.create(pedido=pedido_1, arquivo=arquivo, preco=arquivo.preco)
+        PedidoItem.objects.create(pedido=pedido_2, arquivo=arquivo, preco=arquivo.preco)
+        Pagamento.objects.create(
+            pedido=pedido_2,
+            provedor=Pagamento.Provedor.MANUAL,
+            status=Pagamento.Status.APROVADO,
+            valor=arquivo.preco,
+        )
+        pedido_1.conceder_acesso()
+        pedido_2.conceder_acesso()
+
+        pedido_1.revogar_acesso()
+
+        assert ArquivoUsuario.objects.filter(usuario=usuario, arquivo=arquivo).exists()
+
+    def test_preserva_acesso_se_outro_pedido_aprovado_da_o_modulo_via_pacote(self):
+        usuario = UsuarioFactory()
+        modulo = ModuloFactory()
+        pacote = Pacote.objects.create(nome="Pacote X", descricao="desc")
+        PacoteModulo.objects.create(pacote=pacote, modulo=modulo)
+        pedido_1 = Pedido.objects.create(usuario=usuario)
+        pedido_2 = Pedido.objects.create(usuario=usuario)
+        PedidoItem.objects.create(pedido=pedido_1, modulo=modulo, preco=modulo.preco)
+        PedidoItem.objects.create(pedido=pedido_2, pacote=pacote, preco=pacote.preco)
+        Pagamento.objects.create(
+            pedido=pedido_2,
+            provedor=Pagamento.Provedor.MANUAL,
+            status=Pagamento.Status.APROVADO,
+            valor=pacote.preco,
+        )
+        pedido_1.conceder_acesso()
+        pedido_2.conceder_acesso()
+
+        pedido_1.revogar_acesso()
+
+        assert ModuloUsuario.objects.filter(usuario=usuario, modulo=modulo).exists()
+
+    def test_revoga_se_outro_pedido_do_mesmo_modulo_nao_esta_aprovado(self):
         usuario = UsuarioFactory()
         modulo = ModuloFactory()
         pedido_1 = Pedido.objects.create(usuario=usuario)
         pedido_2 = Pedido.objects.create(usuario=usuario)
         PedidoItem.objects.create(pedido=pedido_1, modulo=modulo, preco=modulo.preco)
         PedidoItem.objects.create(pedido=pedido_2, modulo=modulo, preco=modulo.preco)
+        Pagamento.objects.create(
+            pedido=pedido_2,
+            provedor=Pagamento.Provedor.MANUAL,
+            status=Pagamento.Status.PENDENTE,
+            valor=modulo.preco,
+        )
         pedido_1.conceder_acesso()
-        pedido_2.conceder_acesso()
 
         pedido_1.revogar_acesso()
 
