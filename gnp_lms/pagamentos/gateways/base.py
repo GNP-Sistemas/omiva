@@ -17,6 +17,14 @@ class WebhookInvalido(Exception):
     """
 
 
+class CobrancaFalhou(Exception):
+    """Levantada quando o provedor não consegue criar a cobrança (erro de
+    rede, autenticação, requisição inválida, rate limit, etc.). As views do
+    app pagamentos só conhecem esta exceção, nunca as exceções específicas
+    do SDK de cada provedor.
+    """
+
+
 @dataclass(frozen=True)
 class CobrancaCriada:
     """Resultado de `PagamentoGateway.criar_cobranca`.

@@ -20,13 +20,19 @@ def _fake_evento(tipo_evento: str, objeto: dict) -> _FakeStripeObject:
     )
 
 
-def _gateway_com_evento(evento: _FakeStripeObject, payment_intent_metadata: dict | None = None):
+def _gateway_com_evento(
+    evento: _FakeStripeObject,
+    payment_intent_metadata: dict | None = None,
+    charge: dict | None = None,
+):
     gateway = StripeGateway()
     gateway._client.construct_event = lambda *args, **kwargs: evento  # noqa: SLF001
     if payment_intent_metadata is not None:
         gateway._client.v1.payment_intents.retrieve = lambda *_args, **_kwargs: SimpleNamespace(
             metadata=payment_intent_metadata
         )
+    if charge is not None:
+        gateway._client.v1.charges.retrieve = lambda *_args, **_kwargs: _FakeStripeObject(charge)
     return gateway
 
 
@@ -65,7 +71,11 @@ class TestCheckoutSessionRegressao:
 
 
 class TestEstornoEDisputa:
-    def test_charge_refunded_estorna_usando_metadata_do_proprio_charge(self):
+    def test_charge_refunded_sozinho_e_ignorado(self):
+        """Estorno é detectado via "refund.updated", não "charge.refunded"
+        (ver comentário de _EVENTOS_ESTORNO_DISPUTA em stripe_gateway.py) —
+        "charge.refunded" continua chegando (habilitado no endpoint por
+        compatibilidade), mas deve ser ignorado."""
         evento = _fake_evento(
             "charge.refunded",
             {"id": "ch_1", "metadata": {"pagamento_id": "42"}},
@@ -74,13 +84,82 @@ class TestEstornoEDisputa:
 
         resultado = gateway.processar_webhook(_fake_request())
 
+        assert resultado.ignorar
+
+    def test_refund_updated_total_estorna_buscando_metadata_via_charge(self):
+        evento = _fake_evento(
+            "refund.updated",
+            {"id": "re_1", "status": "succeeded", "charge": "ch_1"},
+        )
+        gateway = _gateway_com_evento(
+            evento,
+            charge={"id": "ch_1", "refunded": True, "metadata": {"pagamento_id": "42"}},
+        )
+
+        resultado = gateway.processar_webhook(_fake_request())
+
         assert not resultado.ignorar
         assert resultado.status == Pagamento.Status.ESTORNADO
         assert resultado.pagamento_id == 42
 
-    def test_charge_refunded_sem_metadata_e_ignorado(self):
-        evento = _fake_evento("charge.refunded", {"id": "ch_2", "metadata": {}})
-        gateway = _gateway_com_evento(evento)
+    def test_refund_updated_parcial_mantem_aprovado(self):
+        """Um estorno parcial (Charge.refunded ainda False) não deve
+        revogar o acesso ao conteúdo comprado."""
+        evento = _fake_evento(
+            "refund.updated",
+            {"id": "re_2", "status": "succeeded", "charge": "ch_2"},
+        )
+        gateway = _gateway_com_evento(
+            evento,
+            charge={"id": "ch_2", "refunded": False, "metadata": {"pagamento_id": "43"}},
+        )
+
+        resultado = gateway.processar_webhook(_fake_request())
+
+        assert not resultado.ignorar
+        assert resultado.status == Pagamento.Status.APROVADO
+        assert resultado.pagamento_id == 43
+
+    def test_refund_updated_pendente_mantem_aprovado(self):
+        """Um estorno que ainda não foi concluído (ex.: reembolso via boleto/
+        pix) não deve mudar o status enquanto o resultado final não chega
+        em um novo "refund.updated"."""
+        evento = _fake_evento(
+            "refund.updated",
+            {"id": "re_3", "status": "pending", "charge": "ch_3"},
+        )
+        gateway = _gateway_com_evento(
+            evento,
+            charge={"id": "ch_3", "refunded": False, "metadata": {"pagamento_id": "44"}},
+        )
+
+        resultado = gateway.processar_webhook(_fake_request())
+
+        assert resultado.status == Pagamento.Status.APROVADO
+
+    def test_refund_updated_que_falhou_mantem_aprovado(self):
+        evento = _fake_evento(
+            "refund.updated",
+            {"id": "re_4", "status": "failed", "charge": "ch_4"},
+        )
+        gateway = _gateway_com_evento(
+            evento,
+            charge={"id": "ch_4", "refunded": False, "metadata": {"pagamento_id": "45"}},
+        )
+
+        resultado = gateway.processar_webhook(_fake_request())
+
+        assert resultado.status == Pagamento.Status.APROVADO
+
+    def test_refund_updated_sem_metadata_no_charge_e_ignorado(self):
+        evento = _fake_evento(
+            "refund.updated",
+            {"id": "re_5", "status": "succeeded", "charge": "ch_5"},
+        )
+        gateway = _gateway_com_evento(
+            evento,
+            charge={"id": "ch_5", "refunded": True, "metadata": {}},
+        )
 
         resultado = gateway.processar_webhook(_fake_request())
 
@@ -143,6 +222,40 @@ class TestEstornoEDisputa:
         resultado = gateway.processar_webhook(_fake_request())
 
         assert resultado.ignorar
+
+
+def _fake_pagamento(*, pk=1, pedido_id=10, valor=100, email="cliente@example.com"):
+    return SimpleNamespace(
+        pk=pk,
+        pedido_id=pedido_id,
+        valor=valor,
+        pedido=SimpleNamespace(usuario=SimpleNamespace(email=email)),
+    )
+
+
+class TestCriarCobranca:
+    """Erros da Stripe ao criar a cobrança (rede, autenticação, requisição
+    inválida, rate limit, etc.) nunca devem vazar como exceção do SDK — a
+    view só conhece CobrancaFalhou."""
+
+    def test_erro_da_stripe_vira_cobranca_falhou(self):
+        import stripe
+
+        from gnp_lms.pagamentos.gateways import CobrancaFalhou
+
+        gateway = StripeGateway()
+
+        def _levanta(*_args, **_kwargs):
+            raise stripe.APIConnectionError("falha de rede")
+
+        with patch.object(gateway._client.v1.checkout.sessions, "create", _levanta):
+            try:
+                gateway.criar_cobranca(_fake_pagamento(), "https://example.com/retorno")
+            except CobrancaFalhou:
+                pass
+            else:
+                msg = "Esperava CobrancaFalhou"
+                raise AssertionError(msg)
 
 
 class TestTipoDeEventoNaoTratado:

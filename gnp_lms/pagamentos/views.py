@@ -1,5 +1,7 @@
 from django.conf import settings
+from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.db import transaction
 from django.http import HttpResponse
 from django.http import HttpResponseBadRequest
 from django.shortcuts import get_object_or_404
@@ -10,6 +12,7 @@ from django.utils.decorators import method_decorator
 from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 
+from gnp_lms.pagamentos.gateways import CobrancaFalhou
 from gnp_lms.pagamentos.gateways import WebhookInvalido
 from gnp_lms.pagamentos.gateways import obter_gateway
 from gnp_lms.pagamentos.models import Pagamento
@@ -42,7 +45,19 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
         return_url = request.build_absolute_uri(
             reverse("pagamentos:pagamento_retorno", kwargs={"pagamento_pk": pagamento.pk}),
         )
-        cobranca = gateway.criar_cobranca(pagamento, return_url)
+        try:
+            cobranca = gateway.criar_cobranca(pagamento, return_url)
+        except CobrancaFalhou:
+            # A cobrança nunca chegou a existir no provedor: este Pagamento
+            # não tem mais como avançar, então é marcado como cancelado em
+            # vez de ficar "pendente" para sempre.
+            pagamento.status = Pagamento.Status.CANCELADO
+            pagamento.save(update_fields=["status", "data_atualizacao"])
+            messages.error(
+                request,
+                "Não foi possível iniciar o pagamento agora. Tente novamente em instantes.",
+            )
+            return redirect("vendas:pedido_detalhar", pk=pedido.pk)
         pagamento.id_externo = cobranca.id_externo
         pagamento.save(update_fields=["id_externo"])
 
@@ -89,7 +104,10 @@ class PagamentoWebhookView(View):
     """
 
     def post(self, request, *args, **kwargs):
-        gateway = obter_gateway(kwargs["provedor"])
+        try:
+            gateway = obter_gateway(kwargs["provedor"])
+        except ValueError:
+            return HttpResponseBadRequest("Provedor de pagamento desconhecido.")
 
         try:
             evento = gateway.processar_webhook(request)
@@ -99,32 +117,38 @@ class PagamentoWebhookView(View):
         if evento.ignorar:
             return HttpResponse(status=200)
 
-        if evento.pagamento_id is not None:
-            pagamento = get_object_or_404(
-                Pagamento,
-                provedor=gateway.provedor,
-                pk=evento.pagamento_id,
+        # select_for_update + atomic: a Stripe reentrega webhooks (timeout,
+        # 5xx, etc.), então duas entregas do mesmo evento podem chegar quase
+        # simultaneamente. Sem travar a linha, ambas passariam pelo check de
+        # "evento.status != pagamento.status" antes de qualquer uma gravar,
+        # duplicando o PedidoHistorico e a chamada a conceder/revogar_acesso.
+        with transaction.atomic():
+            if evento.pagamento_id is not None:
+                pagamento = get_object_or_404(
+                    Pagamento.objects.select_for_update(),
+                    provedor=gateway.provedor,
+                    pk=evento.pagamento_id,
+                )
+            else:
+                pagamento = get_object_or_404(
+                    Pagamento.objects.select_for_update(),
+                    provedor=gateway.provedor,
+                    id_externo=evento.id_externo,
+                )
+            PagamentoEvento.objects.create(
+                pagamento=pagamento,
+                tipo_evento=evento.tipo_evento,
+                payload=evento.payload,
             )
-        else:
-            pagamento = get_object_or_404(
-                Pagamento,
-                provedor=gateway.provedor,
-                id_externo=evento.id_externo,
-            )
-        PagamentoEvento.objects.create(
-            pagamento=pagamento,
-            tipo_evento=evento.tipo_evento,
-            payload=evento.payload,
-        )
 
-        if evento.status != pagamento.status:
-            pagamento.status = evento.status
-            pagamento.save(update_fields=["status", "data_atualizacao"])
-            if evento.status == Pagamento.Status.APROVADO:
-                PedidoHistorico.objects.create(pedido=pagamento.pedido, status_novo="pago")
-                pagamento.pedido.conceder_acesso()
-            elif evento.status == Pagamento.Status.ESTORNADO:
-                PedidoHistorico.objects.create(pedido=pagamento.pedido, status_novo="estornado")
-                pagamento.pedido.revogar_acesso()
+            if evento.status != pagamento.status:
+                pagamento.status = evento.status
+                pagamento.save(update_fields=["status", "data_atualizacao"])
+                if evento.status == Pagamento.Status.APROVADO:
+                    PedidoHistorico.objects.create(pedido=pagamento.pedido, status_novo="pago")
+                    pagamento.pedido.conceder_acesso()
+                elif evento.status == Pagamento.Status.ESTORNADO:
+                    PedidoHistorico.objects.create(pedido=pagamento.pedido, status_novo="estornado")
+                    pagamento.pedido.revogar_acesso()
 
         return HttpResponse(status=200)
