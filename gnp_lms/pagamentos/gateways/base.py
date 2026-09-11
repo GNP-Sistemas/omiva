@@ -17,6 +17,21 @@ class WebhookInvalido(Exception):
     """
 
 
+class CobrancaFalhou(Exception):
+    """Levantada quando o provedor não consegue criar a cobrança (erro de
+    rede, autenticação, requisição inválida, rate limit, etc.). As views do
+    app pagamentos só conhecem esta exceção, nunca as exceções específicas
+    do SDK de cada provedor.
+    """
+
+
+class ConsultaFalhou(Exception):
+    """Levantada quando o provedor não consegue responder a uma consulta de
+    status (erro de rede, autenticação, rate limit, etc.). A reconciliação
+    trata isso por linha: loga e segue para o próximo pagamento.
+    """
+
+
 @dataclass(frozen=True)
 class CobrancaCriada:
     """Resultado de `PagamentoGateway.criar_cobranca`.
@@ -55,6 +70,10 @@ class EventoWebhook:
         ignorar (bool): Quando True, o evento não corresponde a um Pagamento
             (ex.: tipo de evento que este gateway não processa) e a view deve
             responder 200 sem tentar localizar/atualizar nenhum Pagamento.
+        id_evento_externo (str): Identificador único do evento no provedor
+            (ex.: `evt_...` na Stripe). Usado para reconhecer reentregas do
+            mesmo evento e não processá-las duas vezes. Vazio se o provedor
+            não fornece um id por evento.
     """
 
     id_externo: str
@@ -63,6 +82,7 @@ class EventoWebhook:
     payload: dict
     pagamento_id: int | None = None
     ignorar: bool = False
+    id_evento_externo: str = ""
 
 
 class PagamentoGateway(ABC):
@@ -86,6 +106,31 @@ class PagamentoGateway(ABC):
             return_url: URL para onde o provedor deve redirecionar o usuário
                 após a tentativa de pagamento (ex.: após 3D Secure, ou ao
                 confirmar um Payment Element embutido).
+        """
+
+    @abstractmethod
+    def recuperar_cobranca(self, pagamento: "Pagamento") -> CobrancaCriada | None:
+        """Tenta reaproveitar a cobrança já criada no provedor para este
+        Pagamento (`pagamento.id_externo`).
+
+        Devolve uma `CobrancaCriada` se a cobrança ainda estiver aberta e
+        puder ser retomada pelo usuário (mesmo client_secret/url); `None` se
+        ela já foi concluída, expirou ou não pode ser reaproveitada — nesse
+        caso o provedor deve garantir que ela não fique aberta em paralelo a
+        uma nova (ex.: expirando-a), para que nunca haja duas cobranças
+        pagáveis para o mesmo pedido.
+
+        Deve levantar `CobrancaFalhou` se não conseguir consultar o provedor.
+        """
+
+    @abstractmethod
+    def consultar_status(self, pagamento: "Pagamento") -> str:
+        """Consulta ativamente no provedor a situação da cobrança deste
+        Pagamento (`pagamento.id_externo`) e devolve o `Pagamento.Status`
+        correspondente. Usado pela reconciliação periódica quando o webhook
+        não chegou (endpoint fora do ar, segredo errado, evento desabilitado).
+
+        Deve levantar `ConsultaFalhou` se não conseguir consultar o provedor.
         """
 
     @abstractmethod

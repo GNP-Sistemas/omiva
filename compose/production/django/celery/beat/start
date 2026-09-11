@@ -1,0 +1,11 @@
+#!/bin/bash
+
+set -o errexit
+set -o pipefail
+set -o nounset
+
+
+# Uma única instância de beat por stack (não escalar): duas agendariam
+# cada task periódica em dobro. O arquivo de agenda fica em /tmp porque o
+# scheduler padrão precisa de um caminho gravável pelo usuário django.
+exec celery -A config.celery_app beat -l INFO -s /tmp/celerybeat-schedule
