@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -49,12 +50,14 @@ class TestCheckoutSessionRegressao:
             "checkout.session.completed",
             {"id": "cs_1", "payment_status": "paid"},
         )
+        evento["id"] = "evt_cs_1"
         gateway = _gateway_com_evento(evento)
 
         resultado = gateway.processar_webhook(_fake_request())
 
         assert resultado.status == Pagamento.Status.APROVADO
         assert resultado.id_externo == "cs_1"
+        assert resultado.id_evento_externo == "evt_cs_1"
         assert resultado.pagamento_id is None
         assert not resultado.ignorar
 
@@ -150,6 +153,85 @@ class TestEstornoEDisputa:
         resultado = gateway.processar_webhook(_fake_request())
 
         assert resultado.status == Pagamento.Status.APROVADO
+
+    def test_refund_created_total_estorna(self):
+        """Estorno de cartão nasce "succeeded" em refund.created e pode
+        nunca gerar refund.updated — precisa revogar o acesso já aqui."""
+        evento = _fake_evento(
+            "refund.created",
+            {"id": "re_10", "status": "succeeded", "charge": "ch_10"},
+        )
+        gateway = _gateway_com_evento(
+            evento,
+            charge={"id": "ch_10", "refunded": True, "metadata": {"pagamento_id": "50"}},
+        )
+
+        resultado = gateway.processar_webhook(_fake_request())
+
+        assert not resultado.ignorar
+        assert resultado.status == Pagamento.Status.ESTORNADO
+        assert resultado.pagamento_id == 50
+
+    def test_refund_created_parcial_mantem_aprovado(self):
+        evento = _fake_evento(
+            "refund.created",
+            {"id": "re_11", "status": "succeeded", "charge": "ch_11"},
+        )
+        gateway = _gateway_com_evento(
+            evento,
+            charge={"id": "ch_11", "refunded": False, "metadata": {"pagamento_id": "51"}},
+        )
+
+        resultado = gateway.processar_webhook(_fake_request())
+
+        assert resultado.status == Pagamento.Status.APROVADO
+        assert resultado.pagamento_id == 51
+
+    def test_refund_created_pendente_mantem_aprovado(self):
+        """Reembolso assíncrono (boleto/pix) nasce "pending": o resultado
+        chega depois em refund.updated/refund.failed."""
+        evento = _fake_evento(
+            "refund.created",
+            {"id": "re_12", "status": "pending", "charge": "ch_12"},
+        )
+        gateway = _gateway_com_evento(
+            evento,
+            charge={"id": "ch_12", "refunded": True, "metadata": {"pagamento_id": "52"}},
+        )
+
+        resultado = gateway.processar_webhook(_fake_request())
+
+        assert resultado.status == Pagamento.Status.APROVADO
+
+    def test_refund_failed_mantem_aprovado_e_loga_warning(self, caplog):
+        evento = _fake_evento(
+            "refund.failed",
+            {"id": "re_13", "status": "failed", "charge": "ch_13", "failure_reason": "expired_or_canceled_card"},
+        )
+        gateway = _gateway_com_evento(
+            evento,
+            charge={"id": "ch_13", "refunded": True, "metadata": {"pagamento_id": "53"}},
+        )
+
+        with caplog.at_level(logging.WARNING, logger="gnp_lms.pagamentos.gateways.stripe_gateway"):
+            resultado = gateway.processar_webhook(_fake_request())
+
+        assert not resultado.ignorar
+        assert resultado.status == Pagamento.Status.APROVADO
+        assert resultado.pagamento_id == 53
+        assert "re_13" in caplog.text
+
+    def test_evento_carrega_id_evento_externo(self):
+        evento = _fake_evento("refund.created", {"id": "re_14", "status": "succeeded", "charge": "ch_14"})
+        evento["id"] = "evt_14"
+        gateway = _gateway_com_evento(
+            evento,
+            charge={"id": "ch_14", "refunded": True, "metadata": {"pagamento_id": "54"}},
+        )
+
+        resultado = gateway.processar_webhook(_fake_request())
+
+        assert resultado.id_evento_externo == "evt_14"
 
     def test_refund_updated_sem_metadata_no_charge_e_ignorado(self):
         evento = _fake_evento(
