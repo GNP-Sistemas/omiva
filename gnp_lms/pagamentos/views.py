@@ -1,3 +1,5 @@
+import logging
+
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -17,8 +19,10 @@ from gnp_lms.pagamentos.gateways import WebhookInvalido
 from gnp_lms.pagamentos.gateways import obter_gateway
 from gnp_lms.pagamentos.models import Pagamento
 from gnp_lms.pagamentos.models import PagamentoEvento
+from gnp_lms.pagamentos.services import aplicar_status
 from gnp_lms.vendas.models import Pedido
-from gnp_lms.vendas.models import PedidoHistorico
+
+logger = logging.getLogger(__name__)
 
 
 class PagamentoIniciarView(LoginRequiredMixin, View):
@@ -51,8 +55,13 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
             # A cobrança nunca chegou a existir no provedor: este Pagamento
             # não tem mais como avançar, então é marcado como cancelado em
             # vez de ficar "pendente" para sempre.
-            pagamento.status = Pagamento.Status.CANCELADO
-            pagamento.save(update_fields=["status", "data_atualizacao"])
+            logger.warning("Falha ao criar cobrança para o pagamento #%s.", pagamento.pk)
+            aplicar_status(
+                pagamento,
+                Pagamento.Status.CANCELADO,
+                origem=PagamentoEvento.Origem.CHECKOUT,
+                tipo_evento="cobranca_falhou",
+            )
             messages.error(
                 request,
                 "Não foi possível iniciar o pagamento agora. Tente novamente em instantes.",
@@ -119,9 +128,11 @@ class PagamentoWebhookView(View):
 
         # select_for_update + atomic: a Stripe reentrega webhooks (timeout,
         # 5xx, etc.), então duas entregas do mesmo evento podem chegar quase
-        # simultaneamente. Sem travar a linha, ambas passariam pelo check de
-        # "evento.status != pagamento.status" antes de qualquer uma gravar,
-        # duplicando o PedidoHistorico e a chamada a conceder/revogar_acesso.
+        # simultaneamente. Travar a linha do Pagamento serializa as duas: a
+        # segunda só roda depois que a primeira gravou seu PagamentoEvento,
+        # e então é reconhecida como duplicada pelo id_evento_externo. A
+        # tabela de transições em aplicar_status cuida do resto (eventos
+        # fora de ordem, "resend" pelo Dashboard, etc.).
         with transaction.atomic():
             if evento.pagamento_id is not None:
                 pagamento = get_object_or_404(
@@ -135,20 +146,26 @@ class PagamentoWebhookView(View):
                     provedor=gateway.provedor,
                     id_externo=evento.id_externo,
                 )
-            PagamentoEvento.objects.create(
-                pagamento=pagamento,
+
+            if (
+                evento.id_evento_externo
+                and pagamento.eventos.filter(id_evento_externo=evento.id_evento_externo).exists()
+            ):
+                logger.info(
+                    "Webhook %s (%s) já processado para o pagamento #%s; ignorando reentrega.",
+                    evento.id_evento_externo,
+                    evento.tipo_evento,
+                    pagamento.pk,
+                )
+                return HttpResponse(status=200)
+
+            aplicar_status(
+                pagamento,
+                evento.status,
+                origem=PagamentoEvento.Origem.WEBHOOK,
                 tipo_evento=evento.tipo_evento,
                 payload=evento.payload,
+                id_evento_externo=evento.id_evento_externo,
             )
-
-            if evento.status != pagamento.status:
-                pagamento.status = evento.status
-                pagamento.save(update_fields=["status", "data_atualizacao"])
-                if evento.status == Pagamento.Status.APROVADO:
-                    PedidoHistorico.objects.create(pedido=pagamento.pedido, status_novo="pago")
-                    pagamento.pedido.conceder_acesso()
-                elif evento.status == Pagamento.Status.ESTORNADO:
-                    PedidoHistorico.objects.create(pedido=pagamento.pedido, status_novo="estornado")
-                    pagamento.pedido.revogar_acesso()
 
         return HttpResponse(status=200)

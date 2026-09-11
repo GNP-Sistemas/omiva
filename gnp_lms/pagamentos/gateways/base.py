@@ -63,6 +63,10 @@ class EventoWebhook:
         ignorar (bool): Quando True, o evento não corresponde a um Pagamento
             (ex.: tipo de evento que este gateway não processa) e a view deve
             responder 200 sem tentar localizar/atualizar nenhum Pagamento.
+        id_evento_externo (str): Identificador único do evento no provedor
+            (ex.: `evt_...` na Stripe). Usado para reconhecer reentregas do
+            mesmo evento e não processá-las duas vezes. Vazio se o provedor
+            não fornece um id por evento.
     """
 
     id_externo: str
@@ -71,6 +75,7 @@ class EventoWebhook:
     payload: dict
     pagamento_id: int | None = None
     ignorar: bool = False
+    id_evento_externo: str = ""
 
 
 class PagamentoGateway(ABC):

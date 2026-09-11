@@ -113,6 +113,7 @@ class StripeGateway(PagamentoGateway):
             raise WebhookInvalido(msg) from exc
 
         tipo_evento = evento["type"]
+        id_evento = evento.get("id", "") or ""
         objeto = evento["data"]["object"].to_dict()
 
         if tipo_evento.startswith("checkout.session."):
@@ -121,6 +122,7 @@ class StripeGateway(PagamentoGateway):
                 status=self._status_da_sessao(tipo_evento, objeto),
                 tipo_evento=tipo_evento,
                 payload=evento.to_dict(),
+                id_evento_externo=id_evento,
             )
 
         if tipo_evento in _EVENTOS_ESTORNO_DISPUTA:
@@ -148,6 +150,7 @@ class StripeGateway(PagamentoGateway):
                 status=self._status_da_disputa(tipo_evento, objeto, charge=charge),
                 tipo_evento=tipo_evento,
                 payload=evento.to_dict(),
+                id_evento_externo=id_evento,
             )
 
         # O endpoint deve ser configurado na Stripe para enviar apenas os
