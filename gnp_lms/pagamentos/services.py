@@ -10,7 +10,13 @@ pagamento ESTORNADO para APROVADO e liberar o conteúdo de novo.
 """
 
 import logging
+from datetime import timedelta
 
+from django.db import transaction
+from django.utils import timezone
+
+from gnp_lms.pagamentos.gateways import GATEWAYS
+from gnp_lms.pagamentos.gateways import obter_gateway
 from gnp_lms.pagamentos.models import Pagamento
 from gnp_lms.pagamentos.models import PagamentoEvento
 from gnp_lms.vendas.models import PedidoHistorico
@@ -121,3 +127,134 @@ def aplicar_status(
         pagamento.pedido.revogar_acesso()
 
     return True
+
+
+# Reconciliação periódica
+# ------------------------------------------------------------------------------
+# Se o webhook não chega (endpoint fora do ar por mais de 3 dias, segredo
+# errado, evento desabilitado no Dashboard, bug), o Pagamento fica PENDENTE
+# para sempre e o cliente que pagou não recebe acesso. As funções abaixo
+# consultam o provedor ativamente; são chamadas pela task Celery
+# (pagamentos.tasks) e pelo management command reconciliar_pagamentos.
+
+
+def reconciliar_pagamento(pagamento_id: int) -> bool:
+    """Consulta o provedor sobre um Pagamento PENDENTE e corrige o status
+    pela máquina de estados.
+
+    A linha é travada com `skip_locked=True`: se um webhook estiver
+    processando o mesmo Pagamento neste instante, a reconciliação
+    simplesmente pula (o webhook vai deixá-lo correto) em vez de esperar.
+
+    Returns:
+        True se o status foi corrigido. False se não havia nada a fazer
+        (já não é PENDENTE, não tem cobrança no provedor, está travado ou
+        o provedor confirmou que continua pendente).
+
+    Raises:
+        ConsultaFalhou: o provedor não respondeu; quem chama decide se
+            aborta ou segue para o próximo.
+    """
+    with transaction.atomic():
+        pagamento = (
+            Pagamento.objects.select_for_update(skip_locked=True)
+            .filter(pk=pagamento_id, status=Status.PENDENTE, provedor__in=list(GATEWAYS))
+            .exclude(id_externo="")
+            .first()
+        )
+        if pagamento is None:
+            return False
+
+        gateway = obter_gateway(pagamento.provedor)
+        status_consultado = gateway.consultar_status(pagamento)
+        if status_consultado == pagamento.status:
+            # Nada a corrigir: não gera PagamentoEvento (a cada 10 min isso
+            # encheria a tabela para um boleto legitimamente em aberto).
+            return False
+
+        aplicado = aplicar_status(
+            pagamento,
+            status_consultado,
+            origem=PagamentoEvento.Origem.RECONCILIACAO,
+            tipo_evento="reconciliacao",
+            payload={"status_consultado": status_consultado},
+        )
+        if aplicado:
+            # WARNING de propósito: se a reconciliação corrige com frequência,
+            # o webhook está quebrado e alguém precisa olhar.
+            logger.warning(
+                "Reconciliação corrigiu o pagamento #%s (%s): PENDENTE -> %s. "
+                "Se isso se repete, o webhook do provedor não está chegando.",
+                pagamento.pk,
+                pagamento.provedor,
+                status_consultado,
+            )
+        return aplicado
+
+
+def reconciliar_pagamentos_pendentes(*, limite: int = 100, minutos: int = 15) -> dict[str, int]:
+    """Reconcilia, do mais antigo para o mais novo, até `limite` Pagamentos
+    PENDENTE com cobrança no provedor e sem atualização há mais de
+    `minutos` (dá tempo de o webhook normal chegar antes de consultarmos).
+    Falha ao consultar uma linha não aborta o lote.
+    """
+    # Import tardio para não acoplar o módulo ao pacote de gateways além
+    # do necessário e evitar ciclos em testes que fazem patch.
+    from gnp_lms.pagamentos.gateways import ConsultaFalhou
+
+    corte = timezone.now() - timedelta(minutes=minutos)
+    ids = list(
+        Pagamento.objects.filter(
+            status=Status.PENDENTE,
+            provedor__in=list(GATEWAYS),
+            data_atualizacao__lt=corte,
+        )
+        .exclude(id_externo="")
+        .order_by("data_atualizacao")
+        .values_list("pk", flat=True)[:limite]
+    )
+    resultado = {"verificados": len(ids), "corrigidos": 0, "falhas": 0}
+    for pk in ids:
+        try:
+            if reconciliar_pagamento(pk):
+                resultado["corrigidos"] += 1
+        except ConsultaFalhou:
+            resultado["falhas"] += 1
+            logger.warning(
+                "Reconciliação: falha ao consultar o pagamento #%s no provedor; seguindo.",
+                pk,
+                exc_info=True,
+            )
+    return resultado
+
+
+def cancelar_pagamentos_sem_cobranca(*, horas: int = 24, limite: int = 100) -> int:
+    """Pagamentos PENDENTE que nunca chegaram a ter cobrança no provedor
+    (`id_externo` vazio — a criação da cobrança falhou entre o INSERT e o
+    save do id, ou o processo caiu) há mais de `horas`: marca CANCELADO.
+    Não há nada a consultar no provedor para eles.
+    """
+    corte = timezone.now() - timedelta(hours=horas)
+    ids = list(
+        Pagamento.objects.filter(status=Status.PENDENTE, id_externo="", data_criacao__lt=corte)
+        .order_by("data_criacao")
+        .values_list("pk", flat=True)[:limite]
+    )
+    cancelados = 0
+    for pk in ids:
+        with transaction.atomic():
+            pagamento = (
+                Pagamento.objects.select_for_update(skip_locked=True)
+                .filter(pk=pk, status=Status.PENDENTE, id_externo="")
+                .first()
+            )
+            if pagamento is None:
+                continue
+            if aplicar_status(
+                pagamento,
+                Status.CANCELADO,
+                origem=PagamentoEvento.Origem.RECONCILIACAO,
+                tipo_evento="sem_cobranca",
+            ):
+                cancelados += 1
+    return cancelados

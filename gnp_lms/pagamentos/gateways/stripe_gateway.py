@@ -5,6 +5,7 @@ from django.conf import settings
 
 from gnp_lms.pagamentos.gateways.base import CobrancaCriada
 from gnp_lms.pagamentos.gateways.base import CobrancaFalhou
+from gnp_lms.pagamentos.gateways.base import ConsultaFalhou
 from gnp_lms.pagamentos.gateways.base import EventoWebhook
 from gnp_lms.pagamentos.gateways.base import PagamentoGateway
 from gnp_lms.pagamentos.gateways.base import WebhookInvalido
@@ -141,6 +142,39 @@ class StripeGateway(PagamentoGateway):
             msg = f"Falha ao consultar a Checkout Session do pagamento #{pagamento.pk} na Stripe."
             raise CobrancaFalhou(msg) from exc
         return None
+
+    def consultar_status(self, pagamento: Pagamento) -> str:
+        try:
+            session = self._client.v1.checkout.sessions.retrieve(pagamento.id_externo)
+        except stripe.StripeError as exc:
+            msg = f"Falha ao consultar a Checkout Session do pagamento #{pagamento.pk} na Stripe."
+            raise ConsultaFalhou(msg) from exc
+        return self._status_da_sessao_consultada(session.status, session.payment_status)
+
+    @staticmethod
+    def _status_da_sessao_consultada(status: str, payment_status: str) -> str:
+        """Mapeia (status, payment_status) de uma Checkout Session consultada
+        na API para um Pagamento.Status:
+
+        | status   | payment_status | resultado                              |
+        |----------|----------------|----------------------------------------|
+        | complete | paid           | APROVADO                               |
+        | complete | unpaid         | PENDENTE (boleto/pix ainda em aberto)  |
+        | expired  | qualquer       | CANCELADO                              |
+        | open     | qualquer       | PENDENTE                               |
+        """
+        if status == "complete":
+            if payment_status == "paid":
+                return Pagamento.Status.APROVADO
+            if payment_status == "no_payment_required":
+                # Sessão de valor zero: nunca deveria existir (o checkout
+                # barra pedidos abaixo do mínimo). Não aprovamos sem
+                # cobrança — fica pendente e chama atenção no log.
+                logger.warning("Checkout Session completa sem cobrança (no_payment_required).")
+            return Pagamento.Status.PENDENTE
+        if status == "expired":
+            return Pagamento.Status.CANCELADO
+        return Pagamento.Status.PENDENTE
 
     def processar_webhook(self, request) -> EventoWebhook:
         assinatura = request.headers.get("Stripe-Signature", "")

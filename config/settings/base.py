@@ -303,7 +303,14 @@ CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
 # usado porque sua versão atual declara django<6.1. Cada app registra suas
 # entradas aqui (ver pagamentos.tasks).
 # https://docs.celeryq.dev/en/stable/userguide/periodic-tasks.html
-CELERY_BEAT_SCHEDULE = {}
+CELERY_BEAT_SCHEDULE = {
+    # Pagamentos PENDENTE cujo webhook não chegou: consulta o provedor e
+    # corrige o status (ver pagamentos/services.py). Intervalo em segundos.
+    "pagamentos-reconciliar-pendentes": {
+        "task": "gnp_lms.pagamentos.tasks.reconciliar_pagamentos_pendentes",
+        "schedule": 10 * 60,
+    },
+}
 
 
 # django-allauth

@@ -25,6 +25,13 @@ class CobrancaFalhou(Exception):
     """
 
 
+class ConsultaFalhou(Exception):
+    """Levantada quando o provedor não consegue responder a uma consulta de
+    status (erro de rede, autenticação, rate limit, etc.). A reconciliação
+    trata isso por linha: loga e segue para o próximo pagamento.
+    """
+
+
 @dataclass(frozen=True)
 class CobrancaCriada:
     """Resultado de `PagamentoGateway.criar_cobranca`.
@@ -114,6 +121,16 @@ class PagamentoGateway(ABC):
         pagáveis para o mesmo pedido.
 
         Deve levantar `CobrancaFalhou` se não conseguir consultar o provedor.
+        """
+
+    @abstractmethod
+    def consultar_status(self, pagamento: "Pagamento") -> str:
+        """Consulta ativamente no provedor a situação da cobrança deste
+        Pagamento (`pagamento.id_externo`) e devolve o `Pagamento.Status`
+        correspondente. Usado pela reconciliação periódica quando o webhook
+        não chegou (endpoint fora do ar, segredo errado, evento desabilitado).
+
+        Deve levantar `ConsultaFalhou` se não conseguir consultar o provedor.
         """
 
     @abstractmethod

@@ -64,6 +64,9 @@ class GatewayFake(PagamentoGateway):
             raise CobrancaFalhou
         return self.recuperada
 
+    def consultar_status(self, pagamento):
+        raise NotImplementedError
+
     def processar_webhook(self, request):
         if self.invalido:
             raise WebhookInvalido

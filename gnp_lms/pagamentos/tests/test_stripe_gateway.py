@@ -397,6 +397,40 @@ class TestRecuperarCobranca:
             gateway.recuperar_cobranca(_fake_pagamento(id_externo="cs_4"))
 
 
+class TestConsultarStatus:
+    @pytest.mark.parametrize(
+        ("status", "payment_status", "esperado"),
+        [
+            ("complete", "paid", Pagamento.Status.APROVADO),
+            ("complete", "unpaid", Pagamento.Status.PENDENTE),
+            ("complete", "no_payment_required", Pagamento.Status.PENDENTE),
+            ("expired", "unpaid", Pagamento.Status.CANCELADO),
+            ("expired", "paid", Pagamento.Status.CANCELADO),
+            ("open", "unpaid", Pagamento.Status.PENDENTE),
+        ],
+    )
+    def test_mapeia_status_da_sessao(self, status, payment_status, esperado):
+        gateway = StripeGateway()
+        gateway._client.v1.checkout.sessions.retrieve = lambda *_a, **_k: SimpleNamespace(  # noqa: SLF001
+            id="cs_1", status=status, payment_status=payment_status
+        )
+
+        assert gateway.consultar_status(_fake_pagamento(id_externo="cs_1")) == esperado
+
+    def test_erro_da_stripe_vira_consulta_falhou(self):
+        import stripe
+
+        from gnp_lms.pagamentos.gateways import ConsultaFalhou
+
+        gateway = StripeGateway()
+
+        def _levanta(*_a, **_k):
+            raise stripe.APIConnectionError("falha de rede")
+
+        with patch.object(gateway._client.v1.checkout.sessions, "retrieve", _levanta), pytest.raises(ConsultaFalhou):
+            gateway.consultar_status(_fake_pagamento(id_externo="cs_2"))
+
+
 class TestTipoDeEventoNaoTratado:
     def test_evento_desconhecido_e_ignorado(self):
         evento = _fake_evento("customer.created", {"id": "cus_1"})
