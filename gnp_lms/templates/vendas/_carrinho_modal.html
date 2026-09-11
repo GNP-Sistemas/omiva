@@ -21,7 +21,14 @@
               <li class="list-group-item d-flex justify-content-between align-items-center">
                 <div>
                   <div class="fw-semibold">{{ item.produto }}</div>
-                  <div class="text-muted small">R$ {{ item.preco }}</div>
+                  {% if item.descontos.all %}
+                    <div class="small">
+                      <s class="text-muted">R$ {{ item.preco }}</s>
+                      <span class="text-success">R$ {{ item.preco_final }}</span>
+                    </div>
+                  {% else %}
+                    <div class="text-muted small">R$ {{ item.preco }}</div>
+                  {% endif %}
                 </div>
                 <form method="post"
                       action="{% url 'vendas:carrinho_item_remover' item.pk %}">

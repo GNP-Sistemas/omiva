@@ -1,0 +1,175 @@
+from __future__ import annotations
+
+import logging
+
+import pytest
+
+from gnp_lms.conteudos.models import ModuloUsuario
+from gnp_lms.conteudos.tests.factories import ModuloFactory
+from gnp_lms.pagamentos.models import Pagamento
+from gnp_lms.pagamentos.models import PagamentoEvento
+from gnp_lms.pagamentos.services import TRANSICOES
+from gnp_lms.pagamentos.services import aplicar_status
+from gnp_lms.pagamentos.services import transicao_permitida
+from gnp_lms.pagamentos.tests.factories import PagamentoFactory
+from gnp_lms.vendas.models import PedidoItem
+
+pytestmark = pytest.mark.django_db
+
+Status = Pagamento.Status
+
+TRANSICOES_PERMITIDAS = [
+    (Status.PENDENTE, Status.APROVADO),
+    (Status.PENDENTE, Status.RECUSADO),
+    (Status.PENDENTE, Status.CANCELADO),
+    (Status.APROVADO, Status.ESTORNADO),
+    (Status.APROVADO, Status.EM_DISPUTA),
+    (Status.EM_DISPUTA, Status.APROVADO),
+    (Status.EM_DISPUTA, Status.ESTORNADO),
+]
+
+TRANSICOES_BLOQUEADAS = [
+    (atual, novo)
+    for atual in Status
+    for novo in Status
+    if atual != novo and (atual, novo) not in TRANSICOES_PERMITIDAS
+]
+
+
+def _pagamento_com_modulo(status):
+    pagamento = PagamentoFactory(status=status)
+    modulo = ModuloFactory()
+    PedidoItem.objects.create(pedido=pagamento.pedido, modulo=modulo, preco=modulo.preco)
+    return pagamento, modulo
+
+
+class TestTabelaDeTransicoes:
+    def test_tabela_cobre_todos_os_status(self):
+        assert set(TRANSICOES) == set(Status)
+
+    @pytest.mark.parametrize(("atual", "novo"), TRANSICOES_PERMITIDAS)
+    def test_transicoes_permitidas(self, atual, novo):
+        assert transicao_permitida(atual, novo)
+
+    @pytest.mark.parametrize(("atual", "novo"), TRANSICOES_BLOQUEADAS)
+    def test_transicoes_bloqueadas(self, atual, novo):
+        assert not transicao_permitida(atual, novo)
+
+    def test_status_terminais_nao_saem_de_la(self):
+        for terminal in (Status.RECUSADO, Status.CANCELADO, Status.ESTORNADO):
+            assert TRANSICOES[terminal] == frozenset()
+
+
+class TestAplicarStatus:
+    @pytest.mark.parametrize(("atual", "novo"), TRANSICOES_PERMITIDAS)
+    def test_transicao_permitida_altera_status_e_grava_evento(self, atual, novo):
+        pagamento = PagamentoFactory(status=atual)
+
+        aplicado = aplicar_status(pagamento, novo, origem="webhook", tipo_evento="x")
+
+        pagamento.refresh_from_db()
+        assert aplicado
+        assert pagamento.status == novo
+        evento = pagamento.eventos.get()
+        assert evento.tipo_evento == "x"
+        assert evento.origem == "webhook"
+
+    @pytest.mark.parametrize(("atual", "novo"), TRANSICOES_BLOQUEADAS)
+    def test_transicao_bloqueada_mantem_status_mas_grava_evento(self, atual, novo, caplog):
+        pagamento = PagamentoFactory(status=atual)
+
+        with caplog.at_level(logging.WARNING, logger="gnp_lms.pagamentos.services"):
+            aplicado = aplicar_status(pagamento, novo, origem="webhook", tipo_evento="x")
+
+        pagamento.refresh_from_db()
+        assert not aplicado
+        assert pagamento.status == atual
+        assert pagamento.eventos.count() == 1
+        assert "Transição de status ignorada" in caplog.text
+
+    def test_mesmo_status_e_no_op_mas_grava_evento(self):
+        pagamento = PagamentoFactory(status=Status.APROVADO)
+
+        aplicado = aplicar_status(pagamento, Status.APROVADO, origem="webhook", tipo_evento="x")
+
+        assert not aplicado
+        assert pagamento.eventos.count() == 1
+        assert not pagamento.pedido.historico.exists()
+
+    def test_aprovar_concede_acesso_e_registra_historico(self):
+        pagamento, modulo = _pagamento_com_modulo(Status.PENDENTE)
+
+        aplicar_status(pagamento, Status.APROVADO, origem="webhook")
+
+        assert ModuloUsuario.objects.filter(usuario=pagamento.pedido.usuario, modulo=modulo).exists()
+        historico = pagamento.pedido.historico.get()
+        assert historico.status_novo == "pago"
+        assert historico.status_anterior == ""
+
+    def test_estornar_revoga_acesso_e_registra_historico(self):
+        pagamento, modulo = _pagamento_com_modulo(Status.PENDENTE)
+        aplicar_status(pagamento, Status.APROVADO, origem="webhook")
+
+        aplicar_status(pagamento, Status.ESTORNADO, origem="webhook")
+
+        assert not ModuloUsuario.objects.filter(
+            usuario=pagamento.pedido.usuario, modulo=modulo
+        ).exists()
+        ultimo = pagamento.pedido.historico.order_by("-pk").first()
+        assert ultimo.status_anterior == "pago"
+        assert ultimo.status_novo == "estornado"
+
+    def test_estornado_nao_volta_a_aprovado_nem_reconcede_acesso(self):
+        """O cenário que motivou a máquina de estados: um refund.updated
+        atrasado (status "pending") ou um "resend" de
+        checkout.session.completed não podem liberar o conteúdo de novo."""
+        pagamento, modulo = _pagamento_com_modulo(Status.PENDENTE)
+        aplicar_status(pagamento, Status.APROVADO, origem="webhook")
+        aplicar_status(pagamento, Status.ESTORNADO, origem="webhook")
+
+        aplicado = aplicar_status(pagamento, Status.APROVADO, origem="webhook")
+
+        pagamento.refresh_from_db()
+        assert not aplicado
+        assert pagamento.status == Status.ESTORNADO
+        assert not ModuloUsuario.objects.filter(
+            usuario=pagamento.pedido.usuario, modulo=modulo
+        ).exists()
+
+    def test_disputa_nao_revoga_acesso_e_disputa_ganha_mantem(self):
+        pagamento, modulo = _pagamento_com_modulo(Status.PENDENTE)
+        aplicar_status(pagamento, Status.APROVADO, origem="webhook")
+
+        aplicar_status(pagamento, Status.EM_DISPUTA, origem="webhook")
+        assert ModuloUsuario.objects.filter(usuario=pagamento.pedido.usuario, modulo=modulo).exists()
+
+        aplicar_status(pagamento, Status.APROVADO, origem="webhook")
+        assert ModuloUsuario.objects.filter(usuario=pagamento.pedido.usuario, modulo=modulo).exists()
+        assert list(pagamento.pedido.historico.values_list("status_novo", flat=True)) == [
+            "pago",
+            "em_disputa",
+            "pago",
+        ]
+
+    def test_recusado_e_cancelado_nao_geram_historico_do_pedido(self):
+        for novo in (Status.RECUSADO, Status.CANCELADO):
+            pagamento = PagamentoFactory(status=Status.PENDENTE)
+            aplicar_status(pagamento, novo, origem="webhook")
+            assert not pagamento.pedido.historico.exists()
+
+    def test_id_evento_externo_e_unico_quando_preenchido(self):
+        pagamento = PagamentoFactory()
+        aplicar_status(pagamento, Status.PENDENTE, origem="webhook", id_evento_externo="evt_1")
+
+        from django.db import IntegrityError
+        from django.db import transaction
+
+        with pytest.raises(IntegrityError), transaction.atomic():
+            aplicar_status(pagamento, Status.PENDENTE, origem="webhook", id_evento_externo="evt_1")
+
+    def test_id_evento_externo_vazio_nao_e_unico(self):
+        pagamento = PagamentoFactory()
+        aplicar_status(pagamento, Status.PENDENTE, origem="reconciliacao")
+        aplicar_status(pagamento, Status.PENDENTE, origem="reconciliacao")
+
+        assert PagamentoEvento.objects.filter(pagamento=pagamento).count() == 2

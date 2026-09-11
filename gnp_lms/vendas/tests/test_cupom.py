@@ -307,3 +307,188 @@ class TestUsoDoCupomPontaAPonta:
         assert not CarrinhoDesconto.objects.filter(
             carrinho__usuario=usuario_2, cupom=cupom
         ).exists()
+
+
+# ---------------------------------------------------------------------------
+# 4) Regras de segurança do cupom: unicidade por carrinho, desconto limitado
+#    ao subtotal, revalidação com lock no checkout e preço mínimo.
+# ---------------------------------------------------------------------------
+class TestCupomUnicoPorCarrinho:
+    def test_mesmo_cupom_duas_vezes_nao_empilha_desconto(self, client):
+        carrinho = _adicionar_modulo_ao_carrinho(client, preco=Decimal("100.00"))
+        cupom = CupomFactory(tipo="percentual", valor=Decimal("40.00"))
+
+        _aplicar_cupom(client, cupom.codigo)
+        response = _aplicar_cupom(client, cupom.codigo)
+
+        assert f"O cupom {cupom.codigo} já está aplicado." in _mensagens(response)
+        carrinho.refresh_from_db()
+        assert carrinho.descontos.count() == 1
+        assert carrinho.preco == Decimal("60.00")
+
+    def test_aplicar_outro_cupom_substitui_o_anterior(self, client):
+        carrinho = _adicionar_modulo_ao_carrinho(client, preco=Decimal("100.00"))
+        primeiro = CupomFactory(tipo="percentual", valor=Decimal("40.00"))
+        segundo = CupomFactory(tipo="fixo", valor=Decimal("5.00"))
+
+        _aplicar_cupom(client, primeiro.codigo)
+        _aplicar_cupom(client, segundo.codigo)
+
+        carrinho.refresh_from_db()
+        assert list(carrinho.descontos.values_list("cupom", flat=True)) == [segundo.pk]
+        assert carrinho.preco == Decimal("95.00")
+
+    def test_constraint_no_banco_impede_cupom_duplicado_no_carrinho(self, client):
+        from django.db import IntegrityError
+
+        carrinho = _adicionar_modulo_ao_carrinho(client)
+        cupom = CupomFactory()
+        CarrinhoDesconto.objects.create(carrinho=carrinho, cupom=cupom, valor=Decimal("1.00"))
+
+        with pytest.raises(IntegrityError):
+            CarrinhoDesconto.objects.create(carrinho=carrinho, cupom=cupom, valor=Decimal("1.00"))
+
+    def test_constraint_no_banco_impede_cupom_duplicado_no_pedido(self):
+        from django.db import IntegrityError
+
+        pedido = Pedido.objects.create(usuario=UsuarioFactory())
+        cupom = CupomFactory()
+        PedidoDesconto.objects.create(pedido=pedido, cupom=cupom, valor=Decimal("1.00"))
+
+        with pytest.raises(IntegrityError):
+            PedidoDesconto.objects.create(pedido=pedido, cupom=cupom, valor=Decimal("1.00"))
+
+
+class TestDescontoLimitadoAoSubtotal:
+    def test_cupom_fixo_maior_que_subtotal_zera_o_preco_sem_negativar(self, client):
+        carrinho = _adicionar_modulo_ao_carrinho(client, preco=Decimal("10.00"))
+        cupom = CupomFactory(tipo="fixo", valor=Decimal("15.00"))
+
+        _aplicar_cupom(client, cupom.codigo)
+
+        carrinho.refresh_from_db()
+        assert carrinho.descontos.get().valor == Decimal("10.00")
+        assert carrinho.preco == Decimal("0.00")
+
+    def test_percentual_e_calculado_sobre_o_valor_restante_e_arredondado(self, client):
+        carrinho = _adicionar_modulo_ao_carrinho(client, preco=Decimal("9.99"))
+        cupom = CupomFactory(tipo="percentual", valor=Decimal("33.00"))
+
+        _aplicar_cupom(client, cupom.codigo)
+
+        carrinho.refresh_from_db()
+        assert carrinho.descontos.get().valor == Decimal("3.30")
+        assert carrinho.preco == Decimal("6.69")
+
+    def test_checkout_e_bloqueado_abaixo_do_valor_minimo(self, client):
+        client.force_login(UsuarioFactory())
+        carrinho = _adicionar_modulo_ao_carrinho(client, preco=Decimal("10.00"))
+        cupom = CupomFactory(tipo="fixo", valor=Decimal("15.00"))
+        _aplicar_cupom(client, cupom.codigo)
+
+        response = client.post(reverse("vendas:pedido_checkout"))
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert response.url == reverse("vendas:carrinho_detalhar")
+        assert "O valor mínimo para finalizar a compra é R$ 0,50." in _mensagens(response)
+        assert not Pedido.objects.exists()
+        assert client.session["carrinho_id"] == carrinho.pk
+
+    def test_checkout_passa_no_valor_minimo_exato(self, client):
+        client.force_login(UsuarioFactory())
+        _adicionar_modulo_ao_carrinho(client, preco=Decimal("0.50"))
+
+        response = client.post(reverse("vendas:pedido_checkout"))
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert Pedido.objects.get().preco == Decimal("0.50")
+
+
+class TestRevalidacaoDoCupomNoCheckout:
+    def _carrinho_com_cupom(self, cupom):
+        client = Client()
+        client.force_login(UsuarioFactory())
+        _adicionar_modulo_ao_carrinho(client, preco=Decimal("100.00"))
+        resposta = _aplicar_cupom(client, cupom.codigo)
+        assert f"Cupom {cupom.codigo} aplicado." in _mensagens(resposta)
+        return client
+
+    def test_cupom_esgotado_entre_aplicar_e_checkout_e_rejeitado(self):
+        cupom = CupomFactory(uso_maximo=1)
+        client = self._carrinho_com_cupom(cupom)
+        # Outro pedido consome a única vaga enquanto o carrinho esperava.
+        outro_pedido = Pedido.objects.create(usuario=UsuarioFactory())
+        PedidoDesconto.objects.create(pedido=outro_pedido, cupom=cupom, valor=Decimal("1.00"))
+
+        response = client.post(reverse("vendas:pedido_checkout"))
+
+        assert response.url == reverse("vendas:carrinho_detalhar")
+        assert f"O cupom {cupom.codigo} não está mais disponível." in _mensagens(response)
+        assert Pedido.objects.count() == 1  # só o "outro pedido"
+        carrinho = Carrinho.objects.get(pk=client.session["carrinho_id"])
+        assert not carrinho.descontos.exists()
+        assert carrinho.preco == Decimal("100.00")
+
+    def test_cupom_desativado_entre_aplicar_e_checkout_e_rejeitado(self):
+        cupom = CupomFactory()
+        client = self._carrinho_com_cupom(cupom)
+        cupom.ativo = False
+        cupom.save()
+
+        response = client.post(reverse("vendas:pedido_checkout"))
+
+        assert f"O cupom {cupom.codigo} não está mais disponível." in _mensagens(response)
+        assert not Pedido.objects.exists()
+
+    def test_cupom_valido_no_checkout_gera_pedido_com_desconto(self):
+        cupom = CupomFactory(tipo="percentual", valor=Decimal("10.00"))
+        client = self._carrinho_com_cupom(cupom)
+
+        response = client.post(reverse("vendas:pedido_checkout"))
+
+        pedido = Pedido.objects.get()
+        assert response.url == reverse("vendas:pedido_detalhar", kwargs={"pk": pedido.pk})
+        assert pedido.descontos.get().cupom == cupom
+        assert pedido.preco == Decimal("90.00")
+
+
+@pytest.mark.django_db(transaction=True)
+class TestConcorrenciaDoUsoMaximo:
+    """Dois checkouts simultâneos disputando o último uso de um cupom: o
+    select_for_update no Cupom serializa os dois e só um passa."""
+
+    def test_dois_checkouts_simultaneos_com_um_uso_restante_so_um_passa(self):
+        import threading
+
+        from django.db import connection
+
+        cupom = CupomFactory(uso_maximo=1, tipo="percentual", valor=Decimal("10.00"))
+        clientes = []
+        for _i in range(2):
+            client = Client()
+            client.force_login(UsuarioFactory())
+            _adicionar_modulo_ao_carrinho(client, preco=Decimal("100.00"))
+            _aplicar_cupom(client, cupom.codigo)
+            clientes.append(client)
+
+        barreira = threading.Barrier(2)
+        respostas = []
+
+        def checkout(client):
+            try:
+                barreira.wait()
+                respostas.append(client.post(reverse("vendas:pedido_checkout")))
+            finally:
+                connection.close()
+
+        threads = [threading.Thread(target=checkout, args=(client,)) for client in clientes]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        assert len(respostas) == 2
+        assert PedidoDesconto.objects.filter(cupom=cupom).count() == 1
+        assert Pedido.objects.count() == 1
+        mensagens = [m for r in respostas for m in _mensagens(r)]
+        assert f"O cupom {cupom.codigo} não está mais disponível." in mensagens

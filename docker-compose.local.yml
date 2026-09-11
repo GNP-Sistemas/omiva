@@ -1,5 +1,5 @@
 services:
-  django:
+  django: &django
     build:
       context: .
       dockerfile: ./compose/local/django/Dockerfile
@@ -7,6 +7,7 @@ services:
     container_name: gnp_lms_local_django
     depends_on:
       - mailpit
+      - redis
     volumes:
       - /app/.venv
       - .:/app:z
@@ -16,6 +17,29 @@ services:
     ports:
       - '8000:8000'
     command: /start
+
+  redis:
+    image: docker.io/redis:8.10
+    container_name: gnp_lms_local_redis
+
+  celeryworker:
+    <<: *django
+    image: gnp_lms_local_celeryworker
+    container_name: gnp_lms_local_celeryworker
+    depends_on:
+      - redis
+    ports: []
+    command: /start-celeryworker
+
+  celerybeat:
+    <<: *django
+    image: gnp_lms_local_celerybeat
+    container_name: gnp_lms_local_celerybeat
+    depends_on:
+      - redis
+    ports: []
+    command: /start-celerybeat
+
   mailpit:
     image: docker.io/axllent/mailpit:latest
     container_name: gnp_lms_local_mailpit

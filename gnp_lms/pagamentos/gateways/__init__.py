@@ -3,6 +3,7 @@ from django.utils.module_loading import import_string
 
 from gnp_lms.pagamentos.gateways.base import CobrancaCriada
 from gnp_lms.pagamentos.gateways.base import CobrancaFalhou
+from gnp_lms.pagamentos.gateways.base import ConsultaFalhou
 from gnp_lms.pagamentos.gateways.base import EventoWebhook
 from gnp_lms.pagamentos.gateways.base import PagamentoGateway
 from gnp_lms.pagamentos.gateways.base import WebhookInvalido
@@ -10,6 +11,7 @@ from gnp_lms.pagamentos.gateways.base import WebhookInvalido
 __all__ = [
     "CobrancaCriada",
     "CobrancaFalhou",
+    "ConsultaFalhou",
     "EventoWebhook",
     "PagamentoGateway",
     "WebhookInvalido",

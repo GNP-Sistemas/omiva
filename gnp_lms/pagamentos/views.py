@@ -1,3 +1,5 @@
+import logging
+
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -9,6 +11,7 @@ from django.shortcuts import redirect
 from django.shortcuts import render
 from django.urls import reverse
 from django.utils.decorators import method_decorator
+from django.utils.formats import number_format
 from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 
@@ -17,8 +20,11 @@ from gnp_lms.pagamentos.gateways import WebhookInvalido
 from gnp_lms.pagamentos.gateways import obter_gateway
 from gnp_lms.pagamentos.models import Pagamento
 from gnp_lms.pagamentos.models import PagamentoEvento
+from gnp_lms.pagamentos.services import aplicar_status
+from gnp_lms.vendas.models import VALOR_MINIMO_PEDIDO
 from gnp_lms.vendas.models import Pedido
-from gnp_lms.vendas.models import PedidoHistorico
+
+logger = logging.getLogger(__name__)
 
 
 class PagamentoIniciarView(LoginRequiredMixin, View):
@@ -31,36 +37,97 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
     `pagamentos/pagamento_checkout_<provedor>.html` — o template varia por
     provedor porque cada um tem seu próprio SDK/JS de front-end; a view e o
     restante do app não sabem qual.
+
+    Nunca há mais de uma cobrança pagável por pedido: o Pedido é travado
+    (select_for_update) durante a requisição — ATOMIC_REQUESTS=True já
+    fornece a transação — então POSTs simultâneos (duplo clique, refresh,
+    duas abas) são serializados; um pedido já pago é recusado; e um
+    Pagamento PENDENTE com cobrança ainda aberta no provedor é retomado em
+    vez de gerar uma segunda cobrança.
     """
 
     def post(self, request, *args, **kwargs):
-        pedido = get_object_or_404(Pedido, pk=kwargs["pedido_pk"], usuario=request.user)
+        pedido = get_object_or_404(
+            Pedido.objects.select_for_update(),
+            pk=kwargs["pedido_pk"],
+            usuario=request.user,
+        )
+        if pedido.pagamentos.filter(status=Pagamento.Status.APROVADO).exists():
+            messages.info(request, "Este pedido já está pago.")
+            return redirect("vendas:pedido_detalhar", pk=pedido.pk)
+
+        if pedido.preco < VALOR_MINIMO_PEDIDO:
+            messages.error(
+                request,
+                "O valor mínimo para pagamento é "
+                f"R$ {number_format(VALOR_MINIMO_PEDIDO, decimal_pos=2)}.",
+            )
+            return redirect("vendas:pedido_detalhar", pk=pedido.pk)
+
         gateway = obter_gateway()
+
+        pendente = (
+            pedido.pagamentos.filter(provedor=gateway.provedor, status=Pagamento.Status.PENDENTE)
+            .exclude(id_externo="")
+            .order_by("-pk")
+            .first()
+        )
+        if pendente is not None:
+            try:
+                cobranca = gateway.recuperar_cobranca(pendente)
+            except CobrancaFalhou:
+                logger.warning("Falha ao recuperar a cobrança do pagamento #%s.", pendente.pk)
+                return self._falha(request, pedido)
+            if cobranca is not None:
+                return self._responder(request, gateway, pedido, pendente, cobranca)
+            # A cobrança antiga não pode mais ser paga (expirou/foi encerrada
+            # pelo gateway): fecha o Pagamento e segue para criar um novo.
+            aplicar_status(
+                pendente,
+                Pagamento.Status.CANCELADO,
+                origem=PagamentoEvento.Origem.CHECKOUT,
+                tipo_evento="cobranca_encerrada",
+            )
 
         pagamento = Pagamento.objects.create(
             pedido=pedido,
             provedor=gateway.provedor,
             valor=pedido.preco,
         )
-        return_url = request.build_absolute_uri(
-            reverse("pagamentos:pagamento_retorno", kwargs={"pagamento_pk": pagamento.pk}),
-        )
         try:
-            cobranca = gateway.criar_cobranca(pagamento, return_url)
+            cobranca = gateway.criar_cobranca(pagamento, self._return_url(request, pagamento))
         except CobrancaFalhou:
             # A cobrança nunca chegou a existir no provedor: este Pagamento
             # não tem mais como avançar, então é marcado como cancelado em
             # vez de ficar "pendente" para sempre.
-            pagamento.status = Pagamento.Status.CANCELADO
-            pagamento.save(update_fields=["status", "data_atualizacao"])
-            messages.error(
-                request,
-                "Não foi possível iniciar o pagamento agora. Tente novamente em instantes.",
+            logger.warning("Falha ao criar cobrança para o pagamento #%s.", pagamento.pk)
+            aplicar_status(
+                pagamento,
+                Pagamento.Status.CANCELADO,
+                origem=PagamentoEvento.Origem.CHECKOUT,
+                tipo_evento="cobranca_falhou",
             )
-            return redirect("vendas:pedido_detalhar", pk=pedido.pk)
+            return self._falha(request, pedido)
         pagamento.id_externo = cobranca.id_externo
         pagamento.save(update_fields=["id_externo"])
 
+        return self._responder(request, gateway, pedido, pagamento, cobranca)
+
+    @staticmethod
+    def _return_url(request, pagamento):
+        return request.build_absolute_uri(
+            reverse("pagamentos:pagamento_retorno", kwargs={"pagamento_pk": pagamento.pk}),
+        )
+
+    @staticmethod
+    def _falha(request, pedido):
+        messages.error(
+            request,
+            "Não foi possível iniciar o pagamento agora. Tente novamente em instantes.",
+        )
+        return redirect("vendas:pedido_detalhar", pk=pedido.pk)
+
+    def _responder(self, request, gateway, pedido, pagamento, cobranca):
         if cobranca.url_pagamento:
             return redirect(cobranca.url_pagamento)
 
@@ -72,7 +139,7 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
                 "pagamento": pagamento,
                 "client_secret": cobranca.client_secret,
                 "stripe_public_key": settings.STRIPE_PUBLIC_KEY,
-                "return_url": return_url,
+                "return_url": self._return_url(request, pagamento),
             },
         )
 
@@ -119,9 +186,11 @@ class PagamentoWebhookView(View):
 
         # select_for_update + atomic: a Stripe reentrega webhooks (timeout,
         # 5xx, etc.), então duas entregas do mesmo evento podem chegar quase
-        # simultaneamente. Sem travar a linha, ambas passariam pelo check de
-        # "evento.status != pagamento.status" antes de qualquer uma gravar,
-        # duplicando o PedidoHistorico e a chamada a conceder/revogar_acesso.
+        # simultaneamente. Travar a linha do Pagamento serializa as duas: a
+        # segunda só roda depois que a primeira gravou seu PagamentoEvento,
+        # e então é reconhecida como duplicada pelo id_evento_externo. A
+        # tabela de transições em aplicar_status cuida do resto (eventos
+        # fora de ordem, "resend" pelo Dashboard, etc.).
         with transaction.atomic():
             if evento.pagamento_id is not None:
                 pagamento = get_object_or_404(
@@ -135,20 +204,26 @@ class PagamentoWebhookView(View):
                     provedor=gateway.provedor,
                     id_externo=evento.id_externo,
                 )
-            PagamentoEvento.objects.create(
-                pagamento=pagamento,
+
+            if (
+                evento.id_evento_externo
+                and pagamento.eventos.filter(id_evento_externo=evento.id_evento_externo).exists()
+            ):
+                logger.info(
+                    "Webhook %s (%s) já processado para o pagamento #%s; ignorando reentrega.",
+                    evento.id_evento_externo,
+                    evento.tipo_evento,
+                    pagamento.pk,
+                )
+                return HttpResponse(status=200)
+
+            aplicar_status(
+                pagamento,
+                evento.status,
+                origem=PagamentoEvento.Origem.WEBHOOK,
                 tipo_evento=evento.tipo_evento,
                 payload=evento.payload,
+                id_evento_externo=evento.id_evento_externo,
             )
-
-            if evento.status != pagamento.status:
-                pagamento.status = evento.status
-                pagamento.save(update_fields=["status", "data_atualizacao"])
-                if evento.status == Pagamento.Status.APROVADO:
-                    PedidoHistorico.objects.create(pedido=pagamento.pedido, status_novo="pago")
-                    pagamento.pedido.conceder_acesso()
-                elif evento.status == Pagamento.Status.ESTORNADO:
-                    PedidoHistorico.objects.create(pedido=pagamento.pedido, status_novo="estornado")
-                    pagamento.pedido.revogar_acesso()
 
         return HttpResponse(status=200)

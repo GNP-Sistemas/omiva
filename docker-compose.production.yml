@@ -7,7 +7,7 @@ volumes:
 
 
 services:
-  django:
+  django: &django
     build:
       context: .
       dockerfile: ./compose/production/django/Dockerfile
@@ -34,21 +34,20 @@ services:
     env_file:
       - ./.envs/.production/.postgres
 
-  traefik:
-    build:
-      context: .
-      dockerfile: ./compose/production/traefik/Dockerfile
-    image: gnp_lms_production_traefik
-    depends_on:
-      - django
-    volumes:
-      - production_traefik:/etc/traefik/acme
-    ports:
-      - '0.0.0.0:80:80'
-      - '0.0.0.0:443:443'
-
   redis:
     image: docker.io/redis:8.10
+
+  celeryworker:
+    <<: *django
+    image: gnp_lms_production_celeryworker
+    command: /start-celeryworker
+
+  # Não escalar: uma única instância de beat por stack, senão cada task
+  # periódica é agendada em dobro.
+  celerybeat:
+    <<: *django
+    image: gnp_lms_production_celerybeat
+    command: /start-celerybeat
 
 
   nginx:
