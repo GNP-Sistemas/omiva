@@ -172,3 +172,15 @@ LOGGING = {
 
 # Your stuff...
 # ------------------------------------------------------------------------------
+
+# Pagamentos
+# ------------------------------------------------------------------------------
+# Relidas aqui SEM default: em base.py elas têm default="" para o app subir em
+# desenvolvimento/testes sem Stripe, mas em produção uma chave ausente precisa
+# derrubar o boot (ImproperlyConfigured). Com STRIPE_WEBHOOK_SECRET vazio o
+# webhook falha fechado — toda assinatura é rejeitada —, o que é correto, mas
+# silencioso: todos os pagamentos ficariam PENDENTE até alguém perceber.
+# Ver também gnp_lms/pagamentos/checks.py.
+STRIPE_API_KEY = env("STRIPE_API_KEY")
+STRIPE_PUBLIC_KEY = env("STRIPE_PUBLIC_KEY")
+STRIPE_WEBHOOK_SECRET = env("STRIPE_WEBHOOK_SECRET")

@@ -52,6 +52,34 @@ Please check [cookiecutter-django Docker documentation](https://cookiecutter-dja
 
 With Mailpit running, to view messages that are sent by your application, open your browser and go to `http://127.0.0.1:8025`
 
+### Pagamentos (Stripe)
+
+O app `pagamentos` usa a Stripe (Checkout Sessions, `ui_mode="elements"`). Variáveis de ambiente:
+
+| Variável                    | Obrigatória em produção | Descrição                                                                                   |
+| --------------------------- | ----------------------- | ------------------------------------------------------------------------------------------- |
+| `PAGAMENTOS_GATEWAY_PADRAO` | não (padrão `stripe`)   | Provedor usado para novas cobranças (chave de `gnp_lms.pagamentos.gateways.GATEWAYS`).      |
+| `STRIPE_API_KEY`            | **sim**                 | Chave secreta (`sk_live_...`; `sk_test_...` só em desenvolvimento/sandbox).                 |
+| `STRIPE_PUBLIC_KEY`         | **sim**                 | Chave publicável (`pk_live_...`), usada pelo front-end do checkout.                          |
+| `STRIPE_WEBHOOK_SECRET`     | **sim**                 | Segredo de assinatura do endpoint de webhook (`whsec_...`), gerado no Dashboard da Stripe.  |
+
+Em desenvolvimento/testes elas podem ficar vazias (o app sobe, mas nenhuma cobrança funciona). Em produção
+(`config/settings/production.py`) as três são lidas **sem default**: se faltarem, o boot falha com
+`ImproperlyConfigured`. Além disso o system check `pagamentos.E001` (`manage.py check`) falha se alguma estiver
+vazia com `DEBUG=False`, e `pagamentos.W002` avisa se a chave de API for de teste fora de `DEBUG`.
+
+Exemplo para `.envs/.production/.django`:
+
+    PAGAMENTOS_GATEWAY_PADRAO=stripe
+    STRIPE_API_KEY=sk_live_...
+    STRIPE_PUBLIC_KEY=pk_live_...
+    STRIPE_WEBHOOK_SECRET=whsec_...
+
+O endpoint de webhook (`/pagamentos/webhook/stripe/`) precisa estar habilitado no Dashboard da Stripe (produção e
+sandbox) para os eventos: `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+`checkout.session.async_payment_failed`, `checkout.session.expired`, `refund.created`, `refund.updated`,
+`refund.failed`, `charge.dispute.created` e `charge.dispute.closed`.
+
 ## Deployment
 
 The following details how to deploy this application.
