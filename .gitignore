@@ -7,6 +7,7 @@ __pycache__/
 # C extensions
 *.so
 
+docker-compose.override.yml
 .django
 .envs
 .postgres
@@ -281,3 +282,7 @@ gnp_lms/media/
 .envs/*
 !.envs/.local/
 .envs/.local/.postgres
+
+# Celery beat (scheduler padrão, em arquivo)
+celerybeat-schedule*
+celerybeat.pid

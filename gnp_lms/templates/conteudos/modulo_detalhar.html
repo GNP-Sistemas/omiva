@@ -80,12 +80,14 @@
     </div>
   {% else %}
     <p class="text-muted">{% translate "Nenhuma aula cadastrada para este curso ainda." %}</p>
-    <a class="btn btn-primary"
-       href="{% url 'conteudos:aula_criar' %}"
-       title="{% translate 'Adicionar Aula' %}"
-       aria-label="{% translate 'Adicionar Aula' %}">
-      <i class="bi bi-plus-circle me-1"></i>{% translate "Adicionar Aula" %}
-    </a>
+    {% if request.user.is_authenticated and request.user.is_staff %}
+      <a class="btn btn-primary"
+         href="{% url 'conteudos:aula_criar' %}"
+         title="{% translate 'Adicionar Aula' %}"
+         aria-label="{% translate 'Adicionar Aula' %}">
+        <i class="bi bi-plus-circle me-1"></i>{% translate "Adicionar Aula" %}
+      </a>
+    {% endif %}
   {% endif %}
   <h2 id="materiais" class="h4 mb-3 mt-4">{% translate "Materiais do módulo" %}</h2>
   {% if modulo.arquivos.all %}

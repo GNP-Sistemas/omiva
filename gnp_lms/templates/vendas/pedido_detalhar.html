@@ -54,7 +54,8 @@
   {% if not tem_pagamento_aprovado %}
     <div class="d-flex justify-content-end mb-4">
       <form method="post"
-            action="{% url 'pagamentos:pagamento_iniciar' pedido.pk %}">
+            action="{% url 'pagamentos:pagamento_iniciar' pedido.pk %}"
+            onsubmit="this.querySelector('button[type=submit]').disabled = true">
         {% csrf_token %}
         <button type="submit" class="btn btn-brand">
           <i class="bi bi-credit-card me-1"></i>{% translate "Pagar agora" %}
