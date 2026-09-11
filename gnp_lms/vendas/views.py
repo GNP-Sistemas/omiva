@@ -1,15 +1,12 @@
-from decimal import Decimal
-
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.mixins import PermissionRequiredMixin
 from django.db import transaction
-from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.shortcuts import redirect
 from django.shortcuts import render
 from django.urls import reverse_lazy
-from django.utils import timezone
+from django.utils.formats import number_format
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
 from django.views.generic import CreateView
@@ -39,6 +36,7 @@ from gnp_lms.vendas.models import PedidoHistorico
 from gnp_lms.vendas.models import PedidoItem
 from gnp_lms.vendas.models import PedidoItemAcrescimo
 from gnp_lms.vendas.models import PedidoItemDesconto
+from gnp_lms.vendas.models import VALOR_MINIMO_PEDIDO
 from gnp_lms.vendas.models import Promocao
 
 PRODUTO_MODELS = {"modulo": Modulo, "arquivo": Arquivo, "pacote": Pacote}
@@ -108,6 +106,12 @@ class CarrinhoItemRemoverView(CarrinhoMixin, View):
 
 
 class CarrinhoCupomAplicarView(CarrinhoMixin, View):
+    """Aplica um cupom ao carrinho. Regra: um cupom por carrinho — aplicar
+    outro substitui o anterior; aplicar o mesmo de novo não faz nada. O
+    limite de uso (uso_maximo) é checado aqui só para dar feedback cedo;
+    quem o consome de fato, com lock, é PedidoCheckoutView.
+    """
+
     def post(self, request, *args, **kwargs):
         carrinho = self.get_carrinho()
         form = CarrinhoCupomForm(request.POST)
@@ -115,34 +119,35 @@ class CarrinhoCupomAplicarView(CarrinhoMixin, View):
             messages.error(request, "Informe um código de cupom.")
             return _redirect_carrinho(request)
 
-        agora = timezone.now()
-        cupom = (
-            Cupom.objects.filter(codigo=form.cleaned_data["codigo"], ativo=True)
-            .filter(Q(data_inicio__isnull=True) | Q(data_inicio__lte=agora))
-            .filter(Q(data_fim__isnull=True) | Q(data_fim__gte=agora))
-            .first()
-        )
-        if cupom is None:
+        cupom = Cupom.objects.filter(codigo=form.cleaned_data["codigo"]).first()
+        if cupom is None or not cupom.vigente:
             messages.error(request, "Cupom inválido ou expirado.")
             return _redirect_carrinho(request)
 
-        if cupom.uso_maximo is not None:
-            usos = PedidoDesconto.objects.filter(cupom=cupom).count()
-            if usos >= cupom.uso_maximo:
-                messages.error(request, "Cupom esgotado.")
-                return _redirect_carrinho(request)
+        if cupom.esgotado:
+            messages.error(request, "Cupom esgotado.")
+            return _redirect_carrinho(request)
 
-        subtotal = sum((item.preco for item in carrinho.itens.all()), Decimal("0.00"))
-        if cupom.tipo == "percentual":
-            valor = (subtotal * cupom.valor / 100).quantize(Decimal("0.01"))
-        else:
-            valor = cupom.valor
+        if carrinho.descontos.filter(cupom=cupom).exists():
+            messages.info(request, f"O cupom {cupom.codigo} já está aplicado.")
+            return _redirect_carrinho(request)
 
-        desconto = CarrinhoDesconto(carrinho=carrinho, cupom=cupom, valor=valor)
-        desconto.full_clean()
-        desconto.save()
+        with transaction.atomic():
+            # Substitui qualquer outro cupom e recalcula para que o desconto
+            # seja calculado sobre o valor restante do carrinho (itens já
+            # com descontos/acréscimos próprios), nunca empilhado.
+            carrinho.descontos.filter(cupom__isnull=False).delete()
+            carrinho.recalcular_preco()
 
-        carrinho.recalcular_preco()
+            desconto = CarrinhoDesconto(
+                carrinho=carrinho,
+                cupom=cupom,
+                valor=cupom.calcular_desconto(carrinho.preco),
+            )
+            desconto.full_clean()
+            desconto.save()
+            carrinho.recalcular_preco()
+
         messages.success(request, f"Cupom {cupom.codigo} aplicado.")
         return _redirect_carrinho(request)
 
@@ -160,6 +165,17 @@ class PedidoCheckoutView(LoginRequiredMixin, CarrinhoMixin, View):
             return redirect("vendas:carrinho_detalhar")
 
         with transaction.atomic():
+            if not self._revalidar_cupons(request, carrinho):
+                return redirect("vendas:carrinho_detalhar")
+
+            if carrinho.preco < VALOR_MINIMO_PEDIDO:
+                messages.error(
+                    request,
+                    "O valor mínimo para finalizar a compra é "
+                    f"R$ {number_format(VALOR_MINIMO_PEDIDO, decimal_pos=2)}.",
+                )
+                return redirect("vendas:carrinho_detalhar")
+
             pedido = Pedido.objects.create(usuario=request.user, carrinho=carrinho)
 
             for item in carrinho.itens.all():
@@ -194,6 +210,26 @@ class PedidoCheckoutView(LoginRequiredMixin, CarrinhoMixin, View):
 
         del request.session["carrinho_id"]
         return redirect("vendas:pedido_detalhar", pk=pedido.pk)
+
+    @staticmethod
+    def _revalidar_cupons(request, carrinho):
+        """Reconfere cada cupom do carrinho com a linha do Cupom travada
+        (select_for_update): entre aplicar no carrinho e fechar o pedido o
+        cupom pode ter sido desativado, expirado ou esgotado por outro
+        checkout. O lock serializa dois checkouts disputando o último uso —
+        o segundo só conta os usos depois que o primeiro gravou o seu
+        PedidoDesconto. Devolve False (e remove o cupom do carrinho) se
+        algum não estiver mais disponível.
+        """
+        descontos = carrinho.descontos.filter(cupom__isnull=False)
+        for desconto in descontos:
+            cupom = Cupom.objects.select_for_update().get(pk=desconto.cupom_id)
+            if not cupom.vigente or cupom.esgotado:
+                messages.error(request, f"O cupom {cupom.codigo} não está mais disponível.")
+                desconto.delete()
+                carrinho.recalcular_preco()
+                return False
+        return True
 
 
 class PedidoUsuarioListarView(LoginRequiredMixin, ListView):

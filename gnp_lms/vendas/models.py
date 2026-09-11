@@ -1,3 +1,4 @@
+from decimal import ROUND_HALF_UP
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
@@ -18,6 +19,21 @@ TIPO_DESCONTO_CHOICES = [
     ("percentual", "Percentual"),
     ("fixo", "Fixo"),
 ]
+
+# Menor valor que um Pedido pode ter para ser pago. A Stripe rejeita cobranças
+# abaixo de R$ 0,50 em BRL; um pedido abaixo disso ficaria preso (Pagamento
+# cancelado a cada tentativa) ou, pior, poderia ser aprovado sem cobrança
+# alguma (payment_status "no_payment_required" em valor zero). Checado no
+# checkout (PedidoCheckoutView) e de novo antes de chamar o gateway
+# (PagamentoIniciarView), como defesa em profundidade.
+VALOR_MINIMO_PEDIDO = Decimal("0.50")
+
+_CENTAVOS = Decimal("0.01")
+
+
+def quantizar_valor(valor):
+    """Arredonda para duas casas (ROUND_HALF_UP), como um valor monetário."""
+    return Decimal(valor).quantize(_CENTAVOS, rounding=ROUND_HALF_UP)
 
 
 class ProdutoRefBase(models.Model):
@@ -119,9 +135,18 @@ class PedidoCarrinhoBase(models.Model):
 
     class Meta:
         abstract = True
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(preco__gte=0),
+                name="%(app_label)s_%(class)s_preco_nao_negativo",
+            ),
+        ]
 
     def recalcular_preco(self):
-        """Recalcula e persiste `preco` a partir dos itens/descontos/acréscimos atuais."""
+        """Recalcula e persiste `preco` a partir dos itens/descontos/acréscimos
+        atuais. O resultado nunca fica negativo: descontos que passem do
+        subtotal são limitados a zerar o valor (e um valor zero é barrado no
+        checkout por VALOR_MINIMO_PEDIDO)."""
         itens = list(self.itens.all())
         subtotal = sum((item.preco for item in itens), Decimal("0.00"))
         desconto_itens = sum(
@@ -133,7 +158,8 @@ class PedidoCarrinhoBase(models.Model):
             Decimal("0.00"),
         )
         desconto_pedido = sum((desconto.valor for desconto in self.descontos.all()), Decimal("0.00"))
-        self.preco = subtotal - desconto_itens + acrescimo_itens - desconto_pedido
+        preco = subtotal - desconto_itens + acrescimo_itens - desconto_pedido
+        self.preco = max(preco, Decimal("0.00"))
         self.save(update_fields=["preco", "data_atualizacao"])
 
 
@@ -180,6 +206,45 @@ class Cupom(models.Model):
     def __str__(self):
         return self.codigo
 
+    @property
+    def vigente(self):
+        """Ativo e dentro do período de validade (datas em aberto = sem limite)."""
+        return _vigente(self)
+
+    @property
+    def usos(self):
+        """Quantas vezes o cupom já foi consumido (um uso = um PedidoDesconto)."""
+        return PedidoDesconto.objects.filter(cupom=self).count()
+
+    @property
+    def esgotado(self):
+        return self.uso_maximo is not None and self.usos >= self.uso_maximo
+
+    def calcular_desconto(self, base):
+        """Valor de desconto deste cupom sobre `base` (o valor restante do
+        carrinho/pedido), já quantizado em centavos e limitado a `base`:
+        um cupom fixo maior que o subtotal zera o valor, nunca o deixa
+        negativo."""
+        base = Decimal(base)
+        if self.tipo == "percentual":
+            desconto = quantizar_valor(base * self.valor / Decimal("100"))
+        else:
+            desconto = self.valor
+        return max(min(desconto, base), Decimal("0.00"))
+
+
+def _vigente(obj):
+    """Regra de vigência compartilhada por Cupom e Promocao: ativo e dentro
+    do período (datas nulas não limitam)."""
+    if not obj.ativo:
+        return False
+    agora = timezone.now()
+    if obj.data_inicio and obj.data_inicio > agora:
+        return False
+    if obj.data_fim and obj.data_fim < agora:
+        return False
+    return True
+
 
 class Promocao(models.Model):
     """Desconto automático aplicado a produtos específicos, sem código.
@@ -209,14 +274,7 @@ class Promocao(models.Model):
 
     @property
     def vigente(self):
-        if not self.ativo:
-            return False
-        agora = timezone.now()
-        if self.data_inicio and self.data_inicio > agora:
-            return False
-        if self.data_fim and self.data_fim < agora:
-            return False
-        return True
+        return _vigente(self)
 
     def calcular_preco(self, preco):
         """Aplica o desconto da promoção sobre `preco` (sem checar vigência)."""
@@ -460,7 +518,16 @@ class PedidoDesconto(DescontoAplicadoBase):
     )
 
     class Meta(DescontoAplicadoBase.Meta):
-        pass
+        constraints = [
+            *DescontoAplicadoBase.Meta.constraints,
+            # Um mesmo cupom não pode ser contado duas vezes no mesmo pedido
+            # (ver CarrinhoDesconto).
+            models.UniqueConstraint(
+                fields=["pedido", "cupom"],
+                condition=Q(cupom__isnull=False),
+                name="vendas_pedidodesconto_cupom_unico_por_pedido",
+            ),
+        ]
 
     def __str__(self):
         return f"{self.pedido} - {self.cupom or self.promocao}"
@@ -532,7 +599,17 @@ class CarrinhoDesconto(DescontoAplicadoBase):
     )
 
     class Meta(DescontoAplicadoBase.Meta):
-        pass
+        constraints = [
+            *DescontoAplicadoBase.Meta.constraints,
+            # Aplicar o mesmo cupom N vezes no mesmo carrinho empilharia o
+            # desconto (3x PROMO40 = 120%). A view também barra isso, mas a
+            # constraint garante no banco.
+            models.UniqueConstraint(
+                fields=["carrinho", "cupom"],
+                condition=Q(cupom__isnull=False),
+                name="vendas_carrinhodesconto_cupom_unico_por_carrinho",
+            ),
+        ]
 
     def __str__(self):
         return f"{self.carrinho} - {self.cupom or self.promocao}"
