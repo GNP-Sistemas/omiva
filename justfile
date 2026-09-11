@@ -40,3 +40,11 @@ manage +args:
 # pytest: Run tests with pytest.
 pytest *args:
     @docker compose run --rm django pytest {{args}}
+
+# celery: Run a celery subcommand against the app (e.g. `just celery inspect ping`).
+celery +args:
+    @docker compose run --rm django celery -A config.celery_app {{args}}
+
+# celery-logs: Follow the worker and beat logs.
+celery-logs:
+    @docker compose logs -f celeryworker celerybeat

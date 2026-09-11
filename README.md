@@ -80,6 +80,31 @@ sandbox) para os eventos: `checkout.session.completed`, `checkout.session.async_
 `checkout.session.async_payment_failed`, `checkout.session.expired`, `refund.created`, `refund.updated`,
 `refund.failed`, `charge.dispute.created` e `charge.dispute.closed`.
 
+### Celery (worker + beat)
+
+Tarefas assíncronas e periódicas rodam no Celery, com o Redis da stack como broker (`CELERY_BROKER_URL`, padrão
+`REDIS_URL`). A configuração está em `config/celery_app.py` e no bloco `# Celery` de `config/settings/base.py`;
+cada app define suas tasks em `tasks.py` e registra as periódicas em `CELERY_BEAT_SCHEDULE`
+(scheduler padrão do beat, em arquivo — `django-celery-beat` ainda não suporta Django 6.1).
+
+Os serviços `celeryworker` e `celerybeat` sobem junto com a stack (`just up`) tanto em
+`docker-compose.local.yml` quanto em `docker-compose.production.yml`. **Não escale o `celerybeat`**: uma única
+instância por stack, senão cada task periódica é agendada em dobro.
+
+Comandos úteis:
+
+    just celery-logs                      # logs do worker e do beat
+    just celery inspect ping              # o worker está vivo?
+    just celery inspect scheduled         # tasks agendadas
+    just manage shell -c "from config.celery_app import debug_task; debug_task.delay()"   # smoke test: aparece no log do worker
+
+Sem Docker, com o `.venv` ativo e as variáveis de ambiente carregadas:
+
+    celery -A config.celery_app worker -l INFO
+    celery -A config.celery_app beat -l INFO -s /tmp/celerybeat-schedule
+
+Nos testes (`config/settings/test.py`) as tasks rodam de forma síncrona (`CELERY_TASK_ALWAYS_EAGER`), sem broker.
+
 ## Deployment
 
 The following details how to deploy this application.

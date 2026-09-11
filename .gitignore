@@ -282,3 +282,7 @@ gnp_lms/media/
 .envs/*
 !.envs/.local/
 .envs/.local/.postgres
+
+# Celery beat (scheduler padrão, em arquivo)
+celerybeat-schedule*
+celerybeat.pid
