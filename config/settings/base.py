@@ -308,7 +308,7 @@ CELERY_BEAT_SCHEDULE = {
     # corrige o status (ver pagamentos/services.py). Intervalo em segundos.
     "pagamentos-reconciliar-pendentes": {
         "task": "gnp_lms.pagamentos.tasks.reconciliar_pagamentos_pendentes",
-        "schedule": 10 * 60,
+        "schedule": env.int("PAGAMENTOS_RECONCILIAR_PENDENTES_INTERVALO", default=10) * 60,
     },
 }
 
