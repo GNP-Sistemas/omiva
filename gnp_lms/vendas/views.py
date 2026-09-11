@@ -78,11 +78,12 @@ class CarrinhoItemAdicionarView(CarrinhoMixin, View):
         campo, produto_id = produto_campo
         produto = get_object_or_404(PRODUTO_MODELS[campo], pk=produto_id)
 
-        item = CarrinhoItem(carrinho=carrinho, preco=produto.preco, **{campo: produto})
-        item.full_clean()
-        item.save()
-
-        carrinho.recalcular_preco()
+        with transaction.atomic():
+            item = CarrinhoItem(carrinho=carrinho, preco=produto.preco, **{campo: produto})
+            item.full_clean()
+            item.save()
+            item.aplicar_promocao_vigente()
+            carrinho.recalcular_preco()
         messages.success(request, f"{produto} adicionado ao carrinho.")
         return redirect("vendas:carrinho_detalhar")
 
@@ -165,6 +166,8 @@ class PedidoCheckoutView(LoginRequiredMixin, CarrinhoMixin, View):
             return redirect("vendas:carrinho_detalhar")
 
         with transaction.atomic():
+            if not self._revalidar_promocoes(request, carrinho):
+                return redirect("vendas:carrinho_detalhar")
             if not self._revalidar_cupons(request, carrinho):
                 return redirect("vendas:carrinho_detalhar")
 
@@ -187,7 +190,11 @@ class PedidoCheckoutView(LoginRequiredMixin, CarrinhoMixin, View):
                     preco=item.preco,
                 )
                 PedidoItemDesconto.objects.bulk_create(
-                    PedidoItemDesconto(pedido_item=pedido_item, valor=desconto.valor)
+                    PedidoItemDesconto(
+                        pedido_item=pedido_item,
+                        promocao=desconto.promocao,
+                        valor=desconto.valor,
+                    )
                     for desconto in item.descontos.all()
                 )
                 PedidoItemAcrescimo.objects.bulk_create(
@@ -210,6 +217,22 @@ class PedidoCheckoutView(LoginRequiredMixin, CarrinhoMixin, View):
 
         del request.session["carrinho_id"]
         return redirect("vendas:pedido_detalhar", pk=pedido.pk)
+
+    @staticmethod
+    def _revalidar_promocoes(request, carrinho):
+        """A promoção pode ter expirado enquanto o item esperava no carrinho.
+        Remove esses descontos e devolve o usuário ao carrinho para ver o
+        novo total antes de pagar (em vez de cobrar mais sem avisar)."""
+        removidas = carrinho.remover_promocoes_expiradas()
+        if not removidas:
+            return True
+        carrinho.recalcular_preco()
+        for promocao in removidas:
+            messages.warning(
+                request,
+                f"A promoção {promocao.nome} não está mais vigente; o valor do carrinho foi atualizado.",
+            )
+        return False
 
     @staticmethod
     def _revalidar_cupons(request, carrinho):
