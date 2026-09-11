@@ -1,19 +1,25 @@
 from __future__ import annotations
 
+from decimal import Decimal
 from http import HTTPStatus
 from unittest.mock import patch
 
 import pytest
+from django.contrib.messages import get_messages
 from django.urls import reverse
 
 from gnp_lms.conteudos.models import ModuloUsuario
 from gnp_lms.conteudos.tests.factories import ModuloFactory
+from gnp_lms.pagamentos.gateways import CobrancaCriada
+from gnp_lms.pagamentos.gateways import CobrancaFalhou
 from gnp_lms.pagamentos.gateways import EventoWebhook
 from gnp_lms.pagamentos.gateways import PagamentoGateway
 from gnp_lms.pagamentos.gateways import WebhookInvalido
 from gnp_lms.pagamentos.models import Pagamento
 from gnp_lms.pagamentos.tests.factories import PagamentoFactory
+from gnp_lms.usuarios.tests.factories import UsuarioFactory
 from gnp_lms.vendas.models import PedidoItem
+from gnp_lms.vendas.tests.factories import PedidoFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -22,21 +28,202 @@ URL_WEBHOOK = reverse("pagamentos:pagamento_webhook", kwargs={"provedor": "strip
 
 
 class GatewayFake(PagamentoGateway):
-    """Gateway de teste: devolve o EventoWebhook configurado, sem SDK nenhum."""
+    """Gateway de teste, sem SDK nenhum: devolve o EventoWebhook e as
+    CobrancaCriada configuradas e registra as chamadas recebidas."""
 
     provedor = Pagamento.Provedor.STRIPE
 
-    def __init__(self, evento=None, *, invalido=False):
+    def __init__(
+        self,
+        evento=None,
+        *,
+        invalido=False,
+        cobranca=None,
+        recuperada=None,
+        criar_falha=False,
+        recuperar_falha=False,
+    ):
         self.evento = evento
         self.invalido = invalido
+        self.cobranca = cobranca or CobrancaCriada(id_externo="cs_nova", client_secret="secret_nova")
+        self.recuperada = recuperada
+        self.criar_falha = criar_falha
+        self.recuperar_falha = recuperar_falha
+        self.criadas = []
+        self.recuperadas = []
 
     def criar_cobranca(self, pagamento, return_url):
-        raise NotImplementedError
+        self.criadas.append(pagamento)
+        if self.criar_falha:
+            raise CobrancaFalhou
+        return self.cobranca
+
+    def recuperar_cobranca(self, pagamento):
+        self.recuperadas.append(pagamento)
+        if self.recuperar_falha:
+            raise CobrancaFalhou
+        return self.recuperada
 
     def processar_webhook(self, request):
         if self.invalido:
             raise WebhookInvalido
         return self.evento
+
+
+def _mensagens(response):
+    return [str(m) for m in get_messages(response.wsgi_request)]
+
+
+def _url_iniciar(pedido):
+    return reverse("pagamentos:pagamento_iniciar", kwargs={"pedido_pk": pedido.pk})
+
+
+def _post_iniciar(client, gateway, pedido):
+    with patch("gnp_lms.pagamentos.views.obter_gateway", return_value=gateway):
+        return client.post(_url_iniciar(pedido))
+
+
+class TestPagamentoIniciarView:
+    def test_anonimo_e_redirecionado_para_login(self, client):
+        pedido = PedidoFactory(preco=Decimal("100.00"))
+
+        response = client.post(_url_iniciar(pedido))
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert response.url.startswith(reverse("account_login"))
+
+    def test_pedido_de_outro_usuario_retorna_404(self, client):
+        pedido = PedidoFactory(preco=Decimal("100.00"))
+        client.force_login(UsuarioFactory())
+
+        response = _post_iniciar(client, GatewayFake(), pedido)
+
+        assert response.status_code == HTTPStatus.NOT_FOUND
+        assert not Pagamento.objects.exists()
+
+    def test_primeiro_post_cria_pagamento_e_renderiza_checkout(self, client):
+        pedido = PedidoFactory(preco=Decimal("100.00"))
+        client.force_login(pedido.usuario)
+        gateway = GatewayFake()
+
+        response = _post_iniciar(client, gateway, pedido)
+
+        assert response.status_code == HTTPStatus.OK
+        assert "pagamentos/pagamento_checkout_stripe.html" in [t.name for t in response.templates]
+        assert response.context["client_secret"] == "secret_nova"
+        pagamento = Pagamento.objects.get()
+        assert pagamento.status == Status.PENDENTE
+        assert pagamento.id_externo == "cs_nova"
+        assert pagamento.valor == Decimal("100.00")
+        assert gateway.criadas == [pagamento]
+
+    def test_pedido_ja_pago_nao_cria_pagamento(self, client):
+        pedido = PedidoFactory(preco=Decimal("100.00"))
+        PagamentoFactory(pedido=pedido, status=Status.APROVADO)
+        client.force_login(pedido.usuario)
+        gateway = GatewayFake()
+
+        response = _post_iniciar(client, gateway, pedido)
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert response.url == reverse("vendas:pedido_detalhar", kwargs={"pk": pedido.pk})
+        assert "Este pedido já está pago." in _mensagens(response)
+        assert pedido.pagamentos.count() == 1
+        assert gateway.criadas == []
+
+    def test_pedido_abaixo_do_valor_minimo_nao_chama_o_gateway(self, client):
+        pedido = PedidoFactory(preco=Decimal("0.49"))
+        client.force_login(pedido.usuario)
+        gateway = GatewayFake()
+
+        response = _post_iniciar(client, gateway, pedido)
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert "O valor mínimo para pagamento é R$ 0,50." in _mensagens(response)
+        assert not Pagamento.objects.exists()
+        assert gateway.criadas == []
+
+    def test_segundo_post_reutiliza_a_sessao_aberta(self, client):
+        """Duplo clique/refresh/duas abas: uma única Checkout Session."""
+        pedido = PedidoFactory(preco=Decimal("100.00"))
+        client.force_login(pedido.usuario)
+        gateway = GatewayFake(recuperada=CobrancaCriada(id_externo="cs_nova", client_secret="secret_nova"))
+
+        primeira = _post_iniciar(client, gateway, pedido)
+        segunda = _post_iniciar(client, gateway, pedido)
+
+        assert primeira.status_code == segunda.status_code == HTTPStatus.OK
+        assert segunda.context["client_secret"] == "secret_nova"
+        assert Pagamento.objects.count() == 1
+        assert len(gateway.criadas) == 1
+        assert gateway.recuperadas == [Pagamento.objects.get()]
+
+    def test_sessao_antiga_encerrada_cancela_o_pagamento_e_cria_outro(self, client):
+        pedido = PedidoFactory(preco=Decimal("100.00"))
+        antigo = PagamentoFactory(pedido=pedido, id_externo="cs_antiga")
+        client.force_login(pedido.usuario)
+        gateway = GatewayFake(recuperada=None)
+
+        response = _post_iniciar(client, gateway, pedido)
+
+        assert response.status_code == HTTPStatus.OK
+        antigo.refresh_from_db()
+        assert antigo.status == Status.CANCELADO
+        evento = antigo.eventos.get()
+        assert evento.origem == "checkout"
+        assert evento.tipo_evento == "cobranca_encerrada"
+        novo = pedido.pagamentos.exclude(pk=antigo.pk).get()
+        assert novo.status == Status.PENDENTE
+        assert novo.id_externo == "cs_nova"
+
+    def test_falha_ao_recuperar_a_sessao_nao_cria_outra(self, client):
+        pedido = PedidoFactory(preco=Decimal("100.00"))
+        antigo = PagamentoFactory(pedido=pedido, id_externo="cs_antiga")
+        client.force_login(pedido.usuario)
+        gateway = GatewayFake(recuperar_falha=True)
+
+        response = _post_iniciar(client, gateway, pedido)
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert "Não foi possível iniciar o pagamento agora. Tente novamente em instantes." in _mensagens(response)
+        antigo.refresh_from_db()
+        assert antigo.status == Status.PENDENTE
+        assert pedido.pagamentos.count() == 1
+        assert gateway.criadas == []
+
+    def test_pendente_sem_id_externo_nao_e_reutilizado(self, client):
+        pedido = PedidoFactory(preco=Decimal("100.00"))
+        PagamentoFactory(pedido=pedido, id_externo="")
+        client.force_login(pedido.usuario)
+        gateway = GatewayFake()
+
+        response = _post_iniciar(client, gateway, pedido)
+
+        assert response.status_code == HTTPStatus.OK
+        assert gateway.recuperadas == []
+        assert pedido.pagamentos.count() == 2
+
+    def test_falha_ao_criar_cobranca_cancela_o_pagamento(self, client):
+        pedido = PedidoFactory(preco=Decimal("100.00"))
+        client.force_login(pedido.usuario)
+
+        response = _post_iniciar(client, GatewayFake(criar_falha=True), pedido)
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert "Não foi possível iniciar o pagamento agora. Tente novamente em instantes." in _mensagens(response)
+        pagamento = Pagamento.objects.get()
+        assert pagamento.status == Status.CANCELADO
+        assert pagamento.eventos.get().tipo_evento == "cobranca_falhou"
+
+    def test_provedor_com_url_de_pagamento_redireciona(self, client):
+        pedido = PedidoFactory(preco=Decimal("100.00"))
+        client.force_login(pedido.usuario)
+        gateway = GatewayFake(cobranca=CobrancaCriada(id_externo="x", url_pagamento="https://pagar.example.com/x"))
+
+        response = _post_iniciar(client, gateway, pedido)
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert response.url == "https://pagar.example.com/x"
 
 
 def _evento(pagamento, status, *, tipo_evento="checkout.session.completed", id_evento="evt_1"):

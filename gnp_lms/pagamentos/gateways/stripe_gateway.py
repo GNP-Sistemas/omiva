@@ -123,6 +123,25 @@ class StripeGateway(PagamentoGateway):
             raise CobrancaFalhou(msg) from exc
         return CobrancaCriada(id_externo=session.id, client_secret=session.client_secret)
 
+    def recuperar_cobranca(self, pagamento: Pagamento) -> CobrancaCriada | None:
+        try:
+            session = self._client.v1.checkout.sessions.retrieve(pagamento.id_externo)
+            if session.status != "open":
+                # "complete" (pago ou aguardando boleto/pix) ou "expired":
+                # nada a retomar — o webhook/reconciliação cuidam do status.
+                return None
+            client_secret = getattr(session, "client_secret", None)
+            if client_secret:
+                return CobrancaCriada(id_externo=session.id, client_secret=client_secret)
+            # Sessão aberta, mas sem client_secret para reembutir o Payment
+            # Element. Em vez de deixá-la pagável em paralelo a uma nova,
+            # expiramos aqui: no máximo uma sessão aberta por pedido.
+            self._client.v1.checkout.sessions.expire(session.id)
+        except stripe.StripeError as exc:
+            msg = f"Falha ao consultar a Checkout Session do pagamento #{pagamento.pk} na Stripe."
+            raise CobrancaFalhou(msg) from exc
+        return None
+
     def processar_webhook(self, request) -> EventoWebhook:
         assinatura = request.headers.get("Stripe-Signature", "")
         try:

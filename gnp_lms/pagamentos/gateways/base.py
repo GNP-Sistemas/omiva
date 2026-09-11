@@ -102,6 +102,21 @@ class PagamentoGateway(ABC):
         """
 
     @abstractmethod
+    def recuperar_cobranca(self, pagamento: "Pagamento") -> CobrancaCriada | None:
+        """Tenta reaproveitar a cobrança já criada no provedor para este
+        Pagamento (`pagamento.id_externo`).
+
+        Devolve uma `CobrancaCriada` se a cobrança ainda estiver aberta e
+        puder ser retomada pelo usuário (mesmo client_secret/url); `None` se
+        ela já foi concluída, expirou ou não pode ser reaproveitada — nesse
+        caso o provedor deve garantir que ela não fique aberta em paralelo a
+        uma nova (ex.: expirando-a), para que nunca haja duas cobranças
+        pagáveis para o mesmo pedido.
+
+        Deve levantar `CobrancaFalhou` se não conseguir consultar o provedor.
+        """
+
+    @abstractmethod
     def processar_webhook(self, request: "HttpRequest") -> EventoWebhook:
         """Valida a assinatura e normaliza o payload de um webhook recebido.
 

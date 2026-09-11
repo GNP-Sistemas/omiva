@@ -4,6 +4,8 @@ import logging
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 from gnp_lms.pagamentos.gateways.stripe_gateway import StripeGateway
 from gnp_lms.pagamentos.models import Pagamento
 
@@ -306,11 +308,12 @@ class TestEstornoEDisputa:
         assert resultado.ignorar
 
 
-def _fake_pagamento(*, pk=1, pedido_id=10, valor=100, email="cliente@example.com"):
+def _fake_pagamento(*, pk=1, pedido_id=10, valor=100, email="cliente@example.com", id_externo=""):
     return SimpleNamespace(
         pk=pk,
         pedido_id=pedido_id,
         valor=valor,
+        id_externo=id_externo,
         pedido=SimpleNamespace(usuario=SimpleNamespace(email=email)),
     )
 
@@ -338,6 +341,60 @@ class TestCriarCobranca:
             else:
                 msg = "Esperava CobrancaFalhou"
                 raise AssertionError(msg)
+
+
+class TestRecuperarCobranca:
+    def _gateway(self, session=None, *, erro=None):
+        gateway = StripeGateway()
+        expiradas = []
+
+        def _retrieve(*_args, **_kwargs):
+            if erro is not None:
+                raise erro
+            return session
+
+        gateway._client.v1.checkout.sessions.retrieve = _retrieve  # noqa: SLF001
+        gateway._client.v1.checkout.sessions.expire = lambda sid, *a, **k: expiradas.append(sid)  # noqa: SLF001
+        return gateway, expiradas
+
+    def test_sessao_aberta_com_client_secret_e_reaproveitada(self):
+        gateway, expiradas = self._gateway(
+            SimpleNamespace(id="cs_1", status="open", client_secret="cs_1_secret")
+        )
+
+        cobranca = gateway.recuperar_cobranca(_fake_pagamento(id_externo="cs_1"))
+
+        assert cobranca is not None
+        assert cobranca.id_externo == "cs_1"
+        assert cobranca.client_secret == "cs_1_secret"
+        assert expiradas == []
+
+    @pytest.mark.parametrize("status", ["expired", "complete"])
+    def test_sessao_encerrada_nao_e_reaproveitada(self, status):
+        gateway, expiradas = self._gateway(
+            SimpleNamespace(id="cs_2", status=status, client_secret="cs_2_secret")
+        )
+
+        assert gateway.recuperar_cobranca(_fake_pagamento(id_externo="cs_2")) is None
+        assert expiradas == []
+
+    def test_sessao_aberta_sem_client_secret_e_expirada(self):
+        """Fallback: se o retrieve não devolver client_secret, expira a
+        sessão antiga antes de a view criar uma nova — nunca duas abertas."""
+        gateway, expiradas = self._gateway(SimpleNamespace(id="cs_3", status="open", client_secret=None))
+
+        assert gateway.recuperar_cobranca(_fake_pagamento(id_externo="cs_3")) is None
+        assert expiradas == ["cs_3"]
+
+    def test_erro_da_stripe_vira_cobranca_falhou(self):
+        import stripe
+
+        from gnp_lms.pagamentos.gateways import CobrancaFalhou
+
+        gateway, _expiradas = self._gateway(erro=stripe.APIConnectionError("falha de rede"))
+
+        with pytest.raises(CobrancaFalhou):
+            gateway.recuperar_cobranca(_fake_pagamento(id_externo="cs_4"))
 
 
 class TestTipoDeEventoNaoTratado:
