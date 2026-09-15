@@ -29,13 +29,16 @@ Status = Pagamento.Status
 
 class GatewayConsultaFake(PagamentoGateway):
     """Devolve, por id_externo, o status configurado (ou levanta a exceção
-    configurada) e registra quem foi consultado."""
+    configurada) e registra quem foi consultado. `ids_transacao` faz o mesmo
+    para consultar_id_transacao."""
 
     provedor = Pagamento.Provedor.STRIPE
 
-    def __init__(self, respostas=None):
+    def __init__(self, respostas=None, ids_transacao=None):
         self.respostas = respostas or {}
+        self.ids_transacao = ids_transacao or {}
         self.consultados = []
+        self.ids_consultados = []
 
     def criar_cobranca(self, pagamento, return_url):
         raise NotImplementedError
@@ -52,6 +55,16 @@ class GatewayConsultaFake(PagamentoGateway):
         if isinstance(resposta, Exception):
             raise resposta
         return resposta
+
+    def consultar_id_transacao(self, pagamento):
+        self.ids_consultados.append(pagamento.id_externo)
+        resposta = self.ids_transacao.get(pagamento.id_externo, "")
+        if isinstance(resposta, Exception):
+            raise resposta
+        return resposta
+
+    def estornar(self, pagamento):
+        raise NotImplementedError
 
 
 def _com_gateway(gateway):
@@ -82,6 +95,41 @@ class TestReconciliarPagamento:
         assert evento.origem == "reconciliacao"
         assert evento.payload == {"status_consultado": "aprovado"}
         assert "Reconciliação corrigiu o pagamento" in caplog.text
+
+    def test_aprovado_no_provedor_preenche_o_id_da_transacao(self):
+        pagamento = PagamentoFactory(id_externo="cs_pago")
+        gateway = GatewayConsultaFake({"cs_pago": Status.APROVADO}, ids_transacao={"cs_pago": "pi_rec"})
+
+        with _com_gateway(gateway):
+            services.reconciliar_pagamento(pagamento.pk)
+
+        pagamento.refresh_from_db()
+        assert pagamento.status == Status.APROVADO
+        assert pagamento.id_transacao_externo == "pi_rec"
+
+    def test_falha_ao_consultar_o_id_da_transacao_nao_impede_a_aprovacao(self, caplog):
+        pagamento = PagamentoFactory(id_externo="cs_pago")
+        gateway = GatewayConsultaFake(
+            {"cs_pago": Status.APROVADO},
+            ids_transacao={"cs_pago": ConsultaFalhou("rede")},
+        )
+
+        with _com_gateway(gateway), caplog.at_level(logging.WARNING, logger="gnp_lms.pagamentos.services"):
+            services.reconciliar_pagamento(pagamento.pk)
+
+        pagamento.refresh_from_db()
+        assert pagamento.status == Status.APROVADO
+        assert pagamento.id_transacao_externo == ""
+        assert "id da transação" in caplog.text
+
+    def test_cancelado_no_provedor_nao_consulta_o_id_da_transacao(self):
+        pagamento = PagamentoFactory(id_externo="cs_exp")
+        gateway = GatewayConsultaFake({"cs_exp": Status.CANCELADO})
+
+        with _com_gateway(gateway):
+            services.reconciliar_pagamento(pagamento.pk)
+
+        assert gateway.ids_consultados == []
 
     def test_expirado_no_provedor_cancela(self):
         pagamento = PagamentoFactory(id_externo="cs_exp")
@@ -264,3 +312,50 @@ class TestTaskEComando:
         assert "confira se o webhook" in saida.getvalue()
         pagamento.refresh_from_db()
         assert pagamento.status == Status.CANCELADO
+
+
+class TestPreencherIdsTransacao:
+    def test_preenche_so_os_aprovados_sem_id_e_segue_apos_falha(self):
+        sem_id = PagamentoFactory(status=Status.APROVADO, id_externo="cs_a")
+        com_falha = PagamentoFactory(status=Status.APROVADO, id_externo="cs_b")
+        ja_preenchido = PagamentoFactory(status=Status.APROVADO, id_externo="cs_c", id_transacao_externo="pi_c")
+        pendente = PagamentoFactory(status=Status.PENDENTE, id_externo="cs_d")
+        manual = PagamentoFactory(status=Status.APROVADO, provedor=Pagamento.Provedor.MANUAL, id_externo="")
+        gateway = GatewayConsultaFake(
+            ids_transacao={"cs_a": "pi_a", "cs_b": ConsultaFalhou("rede"), "cs_d": "pi_d"},
+        )
+
+        with _com_gateway(gateway):
+            resultado = services.preencher_ids_transacao()
+
+        assert resultado == {"verificados": 2, "preenchidos": 1, "falhas": 1}
+        assert gateway.ids_consultados == ["cs_a", "cs_b"]
+        sem_id.refresh_from_db()
+        assert sem_id.id_transacao_externo == "pi_a"
+        com_falha.refresh_from_db()
+        assert com_falha.id_transacao_externo == ""
+        ja_preenchido.refresh_from_db()
+        assert ja_preenchido.id_transacao_externo == "pi_c"
+        pendente.refresh_from_db()
+        assert pendente.id_transacao_externo == ""
+        manual.refresh_from_db()
+        assert manual.id_transacao_externo == ""
+
+    def test_provedor_sem_transacao_ainda_nao_conta_como_preenchido(self):
+        PagamentoFactory(status=Status.APROVADO, id_externo="cs_vazio")
+        gateway = GatewayConsultaFake(ids_transacao={"cs_vazio": ""})
+
+        with _com_gateway(gateway):
+            resultado = services.preencher_ids_transacao()
+
+        assert resultado == {"verificados": 1, "preenchidos": 0, "falhas": 0}
+
+    def test_comando_preencher_id_transacao_externo(self):
+        PagamentoFactory(status=Status.APROVADO, id_externo="cs_cmd")
+        gateway = GatewayConsultaFake(ids_transacao={"cs_cmd": "pi_cmd"})
+        saida = StringIO()
+
+        with _com_gateway(gateway):
+            call_command("preencher_id_transacao_externo", stdout=saida)
+
+        assert "Verificados: 1; preenchidos: 1; falhas de consulta: 0." in saida.getvalue()

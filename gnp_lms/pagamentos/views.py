@@ -21,6 +21,7 @@ from gnp_lms.pagamentos.gateways import obter_gateway
 from gnp_lms.pagamentos.models import Pagamento
 from gnp_lms.pagamentos.models import PagamentoEvento
 from gnp_lms.pagamentos.services import aplicar_status
+from gnp_lms.pagamentos.services import registrar_id_transacao
 from gnp_lms.vendas.models import VALOR_MINIMO_PEDIDO
 from gnp_lms.vendas.models import Pedido
 
@@ -216,6 +217,12 @@ class PagamentoWebhookView(View):
                     pagamento.pk,
                 )
                 return HttpResponse(status=200)
+
+            # Antes de aplicar o status, para que o id da transação fique
+            # gravado mesmo quando a transição é recusada (ex.: "resend" de
+            # checkout.session.completed de um pagamento aprovado antes de
+            # o campo existir).
+            registrar_id_transacao(pagamento, evento.id_transacao_externo)
 
             aplicar_status(
                 pagamento,

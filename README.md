@@ -80,6 +80,22 @@ sandbox) para os eventos: `checkout.session.completed`, `checkout.session.async_
 `checkout.session.async_payment_failed`, `checkout.session.expired`, `refund.created`, `refund.updated`,
 `refund.failed`, `charge.dispute.created` e `charge.dispute.closed`.
 
+#### Estorno total pelo admin
+
+Um estorno total pode ser disparado pelo admin (`Pagamentos › Pagamentos`, action "Estornar totalmente os
+pagamentos selecionados"), com página de confirmação. Só aparece para usuários com a permissão
+`pagamentos | pagamento | Pode estornar pagamento` (`pagamentos.estornar_pagamento`) — conceda-a a poucos
+operadores; superusuários já a têm. A action apenas solicita o estorno à Stripe (idempotente por pagamento) e
+grava um `PagamentoEvento` `app.estorno_solicitado`; o status do pagamento (e a revogação do acesso) continua
+vindo dos webhooks `refund.*`.
+
+Só pagamentos **aprovados** com `id_transacao_externo` (o PaymentIntent `pi_...`) preenchido podem ser
+estornados. O campo é preenchido pelo webhook `checkout.session.completed` e pela reconciliação; para os
+pagamentos aprovados antes de o campo existir, rode uma vez após migrar (idempotente, repita até
+"Verificados: 0"):
+
+    just manage preencher_id_transacao_externo
+
 ### Celery (worker + beat)
 
 Tarefas assíncronas e periódicas rodam no Celery, com o Redis da stack como broker (`CELERY_BROKER_URL`, padrão

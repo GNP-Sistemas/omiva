@@ -25,6 +25,13 @@ class CobrancaFalhou(Exception):
     """
 
 
+class EstornoFalhou(Exception):
+    """Levantada quando o provedor não consegue criar o estorno (erro de
+    rede, autenticação, cobrança já estornada, etc.). O admin só conhece
+    esta exceção, nunca as exceções específicas do SDK de cada provedor.
+    """
+
+
 class ConsultaFalhou(Exception):
     """Levantada quando o provedor não consegue responder a uma consulta de
     status (erro de rede, autenticação, rate limit, etc.). A reconciliação
@@ -74,6 +81,11 @@ class EventoWebhook:
             (ex.: `evt_...` na Stripe). Usado para reconhecer reentregas do
             mesmo evento e não processá-las duas vezes. Vazio se o provedor
             não fornece um id por evento.
+        id_transacao_externo (str): Identificador da transação cobrada no
+            provedor (ex.: PaymentIntent `pi_...` na Stripe), quando o evento
+            o traz. Gravado em `Pagamento.id_transacao_externo` para que o
+            estorno pelo app seja possível depois. Vazio se o evento não o
+            informa.
     """
 
     id_externo: str
@@ -83,6 +95,7 @@ class EventoWebhook:
     pagamento_id: int | None = None
     ignorar: bool = False
     id_evento_externo: str = ""
+    id_transacao_externo: str = ""
 
 
 class PagamentoGateway(ABC):
@@ -131,6 +144,32 @@ class PagamentoGateway(ABC):
         não chegou (endpoint fora do ar, segredo errado, evento desabilitado).
 
         Deve levantar `ConsultaFalhou` se não conseguir consultar o provedor.
+        """
+
+    @abstractmethod
+    def consultar_id_transacao(self, pagamento: "Pagamento") -> str:
+        """Consulta no provedor o identificador da transação cobrada para
+        este Pagamento (`pagamento.id_externo`) — na Stripe, o PaymentIntent
+        da Checkout Session — e o devolve; string vazia se a cobrança ainda
+        não gerou transação. Usado para preencher
+        `Pagamento.id_transacao_externo` quando o webhook não o trouxe
+        (reconciliação e pagamentos anteriores a esse campo).
+
+        Deve levantar `ConsultaFalhou` se não conseguir consultar o provedor.
+        """
+
+    @abstractmethod
+    def estornar(self, pagamento: "Pagamento") -> str:
+        """Solicita ao provedor o estorno total da transação deste Pagamento
+        (`pagamento.id_transacao_externo`) e devolve o identificador do
+        estorno no provedor.
+
+        Só solicita: o status do Pagamento continua sendo decidido pelos
+        webhooks de estorno do provedor (fonte da verdade). A chamada deve
+        ser idempotente por Pagamento, para que repetir a ação não gere um
+        segundo estorno.
+
+        Deve levantar `EstornoFalhou` se o provedor recusar/falhar.
         """
 
     @abstractmethod

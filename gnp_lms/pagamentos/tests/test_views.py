@@ -67,6 +67,12 @@ class GatewayFake(PagamentoGateway):
     def consultar_status(self, pagamento):
         raise NotImplementedError
 
+    def consultar_id_transacao(self, pagamento):
+        raise NotImplementedError
+
+    def estornar(self, pagamento):
+        raise NotImplementedError
+
     def processar_webhook(self, request):
         if self.invalido:
             raise WebhookInvalido
@@ -277,6 +283,58 @@ class TestPagamentoWebhookView:
         assert pagamento.status == Status.APROVADO
         assert ModuloUsuario.objects.filter(usuario=pagamento.pedido.usuario, modulo=modulo).exists()
         assert pagamento.eventos.get().id_evento_externo == "evt_1"
+
+    def test_aprovado_grava_o_id_da_transacao(self, client):
+        pagamento = PagamentoFactory()
+        evento = EventoWebhook(
+            id_externo=pagamento.id_externo,
+            status=Status.APROVADO,
+            tipo_evento="checkout.session.completed",
+            payload={},
+            id_evento_externo="evt_pi",
+            id_transacao_externo="pi_123",
+        )
+
+        _post_webhook(client, GatewayFake(evento))
+
+        pagamento.refresh_from_db()
+        assert pagamento.id_transacao_externo == "pi_123"
+
+    def test_resend_do_completed_preenche_o_id_da_transacao_sem_regredir(self, client):
+        """Um pagamento aprovado antes de o campo existir ganha o
+        PaymentIntent por um "resend" do evento, mesmo estando ESTORNADO
+        (a transição é recusada, mas o id é gravado)."""
+        pagamento = PagamentoFactory(status=Status.ESTORNADO)
+        evento = EventoWebhook(
+            id_externo=pagamento.id_externo,
+            status=Status.APROVADO,
+            tipo_evento="checkout.session.completed",
+            payload={},
+            id_evento_externo="evt_resend",
+            id_transacao_externo="pi_resend",
+        )
+
+        _post_webhook(client, GatewayFake(evento))
+
+        pagamento.refresh_from_db()
+        assert pagamento.status == Status.ESTORNADO
+        assert pagamento.id_transacao_externo == "pi_resend"
+
+    def test_id_da_transacao_nao_e_sobrescrito(self, client):
+        pagamento = PagamentoFactory(status=Status.APROVADO, id_transacao_externo="pi_original")
+        evento = EventoWebhook(
+            id_externo=pagamento.id_externo,
+            status=Status.APROVADO,
+            tipo_evento="checkout.session.completed",
+            payload={},
+            id_evento_externo="evt_outro",
+            id_transacao_externo="pi_outro",
+        )
+
+        _post_webhook(client, GatewayFake(evento))
+
+        pagamento.refresh_from_db()
+        assert pagamento.id_transacao_externo == "pi_original"
 
     def test_evento_localizado_por_pagamento_id(self, client):
         pagamento = PagamentoFactory(status=Status.APROVADO)

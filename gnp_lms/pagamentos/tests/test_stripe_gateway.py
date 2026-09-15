@@ -461,3 +461,92 @@ def test_signature_verification_error_e_convertida_em_webhook_invalido():
         else:
             msg = "Esperava WebhookInvalido"
             raise AssertionError(msg)
+
+
+class TestIdTransacao:
+    def test_checkout_completed_traz_o_payment_intent(self):
+        evento = _fake_evento(
+            "checkout.session.completed",
+            {"id": "cs_pi", "payment_status": "paid", "payment_intent": "pi_123"},
+        )
+        gateway = _gateway_com_evento(evento)
+
+        resultado = gateway.processar_webhook(_fake_request())
+
+        assert resultado.id_transacao_externo == "pi_123"
+
+    def test_checkout_expired_sem_payment_intent_vem_vazio(self):
+        evento = _fake_evento(
+            "checkout.session.expired",
+            {"id": "cs_exp", "payment_status": "unpaid", "payment_intent": None},
+        )
+        gateway = _gateway_com_evento(evento)
+
+        resultado = gateway.processar_webhook(_fake_request())
+
+        assert resultado.id_transacao_externo == ""
+
+    def test_consultar_id_transacao_le_a_sessao(self):
+        gateway = StripeGateway()
+        gateway._client.v1.checkout.sessions.retrieve = lambda *_a, **_k: SimpleNamespace(  # noqa: SLF001
+            payment_intent="pi_456"
+        )
+
+        assert gateway.consultar_id_transacao(SimpleNamespace(pk=1, id_externo="cs_1")) == "pi_456"
+
+    def test_consultar_id_transacao_falha_vira_consulta_falhou(self):
+        import stripe
+
+        from gnp_lms.pagamentos.gateways import ConsultaFalhou
+
+        def _falha(*_a, **_k):
+            raise stripe.APIConnectionError("rede")
+
+        gateway = StripeGateway()
+        gateway._client.v1.checkout.sessions.retrieve = _falha  # noqa: SLF001
+
+        with pytest.raises(ConsultaFalhou):
+            gateway.consultar_id_transacao(SimpleNamespace(pk=1, id_externo="cs_1"))
+
+
+class TestEstornar:
+    @staticmethod
+    def _pagamento():
+        return SimpleNamespace(pk=7, pedido_id=3, id_transacao_externo="pi_7")
+
+    def test_cria_refund_total_idempotente_e_devolve_o_id(self):
+        chamadas = []
+
+        def _create(params, options=None):
+            chamadas.append((params, options))
+            return SimpleNamespace(id="re_7")
+
+        gateway = StripeGateway()
+        gateway._client.v1.refunds.create = _create  # noqa: SLF001
+
+        assert gateway.estornar(self._pagamento()) == "re_7"
+        assert gateway.estornar(self._pagamento()) == "re_7"
+
+        assert len(chamadas) == 2
+        params, options = chamadas[0]
+        assert params == {
+            "payment_intent": "pi_7",
+            "metadata": {"pagamento_id": "7", "pedido_id": "3"},
+        }
+        assert "amount" not in params  # total, não parcial
+        assert options == {"idempotency_key": "pagamento-7-refund-total"}
+        assert chamadas[1] == chamadas[0]  # mesma chave: a Stripe devolve o mesmo Refund
+
+    def test_erro_da_stripe_vira_estorno_falhou(self):
+        import stripe
+
+        from gnp_lms.pagamentos.gateways import EstornoFalhou
+
+        def _falha(*_a, **_k):
+            raise stripe.InvalidRequestError("charge_already_refunded", "payment_intent")
+
+        gateway = StripeGateway()
+        gateway._client.v1.refunds.create = _falha  # noqa: SLF001
+
+        with pytest.raises(EstornoFalhou):
+            gateway.estornar(self._pagamento())

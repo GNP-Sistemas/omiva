@@ -6,6 +6,7 @@ from django.conf import settings
 from gnp_lms.pagamentos.gateways.base import CobrancaCriada
 from gnp_lms.pagamentos.gateways.base import CobrancaFalhou
 from gnp_lms.pagamentos.gateways.base import ConsultaFalhou
+from gnp_lms.pagamentos.gateways.base import EstornoFalhou
 from gnp_lms.pagamentos.gateways.base import EventoWebhook
 from gnp_lms.pagamentos.gateways.base import PagamentoGateway
 from gnp_lms.pagamentos.gateways.base import WebhookInvalido
@@ -151,6 +152,36 @@ class StripeGateway(PagamentoGateway):
             raise ConsultaFalhou(msg) from exc
         return self._status_da_sessao_consultada(session.status, session.payment_status)
 
+    def consultar_id_transacao(self, pagamento: Pagamento) -> str:
+        try:
+            session = self._client.v1.checkout.sessions.retrieve(pagamento.id_externo)
+        except stripe.StripeError as exc:
+            msg = f"Falha ao consultar a Checkout Session do pagamento #{pagamento.pk} na Stripe."
+            raise ConsultaFalhou(msg) from exc
+        # `payment_intent` é o id (string) por padrão; seria um objeto só se
+        # pedíssemos `expand`, o que não fazemos.
+        return getattr(session, "payment_intent", None) or ""
+
+    def estornar(self, pagamento: Pagamento) -> str:
+        # A idempotency key fixa por Pagamento faz a Stripe devolver o mesmo
+        # Refund se a ação for repetida (duplo clique, dois operadores) em
+        # vez de tentar um segundo estorno. Sem `amount`: estorno total.
+        try:
+            refund = self._client.v1.refunds.create(
+                {
+                    "payment_intent": pagamento.id_transacao_externo,
+                    "metadata": {
+                        "pagamento_id": str(pagamento.pk),
+                        "pedido_id": str(pagamento.pedido_id),
+                    },
+                },
+                options={"idempotency_key": f"pagamento-{pagamento.pk}-refund-total"},
+            )
+        except stripe.StripeError as exc:
+            msg = f"Falha ao solicitar o estorno do pagamento #{pagamento.pk} na Stripe."
+            raise EstornoFalhou(msg) from exc
+        return refund.id
+
     @staticmethod
     def _status_da_sessao_consultada(status: str, payment_status: str) -> str:
         """Mapeia (status, payment_status) de uma Checkout Session consultada
@@ -199,6 +230,9 @@ class StripeGateway(PagamentoGateway):
                 tipo_evento=tipo_evento,
                 payload=evento.to_dict(),
                 id_evento_externo=id_evento,
+                # O PaymentIntent só existe depois que o cliente confirma o
+                # pagamento (completed/async_*); em "expired" vem nulo.
+                id_transacao_externo=objeto.get("payment_intent") or "",
             )
 
         if tipo_evento in _EVENTOS_ESTORNO_DISPUTA:
