@@ -1,4 +1,13 @@
 services:
+  migrate:
+    build:
+      context: .
+      dockerfile: ./compose/local/django/Dockerfile
+    command: python manage.py migrate
+    env_file:
+      - ./.envs/.local/.django
+      - ./.envs/.local/.postgres
+
   django: &django
     build:
       context: .
@@ -8,6 +17,8 @@ services:
     depends_on:
       - mailpit
       - redis
+      - migrate:
+        condition: service_completed_successfullyddd
     volumes:
       - /app/.venv
       - .:/app:z

@@ -7,6 +7,15 @@ volumes:
 
 
 services:
+  migrate:
+    build:
+      context: .
+      dockerfile: ./compose/production/django/Dockerfile
+    command: python manage.py migrate
+    env_file:
+      - ./.envs/.production/.django
+      - ./.envs/.production/.postgres
+      
   django: &django
     build:
       context: .
