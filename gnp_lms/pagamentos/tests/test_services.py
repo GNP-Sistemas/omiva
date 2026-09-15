@@ -9,7 +9,10 @@ from gnp_lms.conteudos.tests.factories import ModuloFactory
 from gnp_lms.pagamentos.models import Pagamento
 from gnp_lms.pagamentos.models import PagamentoEvento
 from gnp_lms.pagamentos.services import TRANSICOES
+from gnp_lms.pagamentos.services import EstornoNaoPermitido
 from gnp_lms.pagamentos.services import aplicar_status
+from gnp_lms.pagamentos.services import registrar_id_transacao
+from gnp_lms.pagamentos.services import solicitar_estorno_total
 from gnp_lms.pagamentos.services import transicao_permitida
 from gnp_lms.pagamentos.tests.factories import PagamentoFactory
 from gnp_lms.vendas.models import PedidoItem
@@ -173,3 +176,69 @@ class TestAplicarStatus:
         aplicar_status(pagamento, Status.PENDENTE, origem="reconciliacao")
 
         assert PagamentoEvento.objects.filter(pagamento=pagamento).count() == 2
+
+
+class TestRegistrarIdTransacao:
+    def test_grava_quando_vazio(self):
+        pagamento = PagamentoFactory()
+
+        assert registrar_id_transacao(pagamento, "pi_1")
+
+        pagamento.refresh_from_db()
+        assert pagamento.id_transacao_externo == "pi_1"
+
+    def test_nao_sobrescreve_nem_grava_vazio(self):
+        pagamento = PagamentoFactory(id_transacao_externo="pi_1")
+
+        assert not registrar_id_transacao(pagamento, "pi_2")
+        assert not registrar_id_transacao(PagamentoFactory(), "")
+
+        pagamento.refresh_from_db()
+        assert pagamento.id_transacao_externo == "pi_1"
+
+
+class TestSolicitarEstornoTotal:
+    @staticmethod
+    def _com_gateway(refund_id="re_1"):
+        from unittest.mock import MagicMock
+        from unittest.mock import patch
+
+        gateway = MagicMock()
+        gateway.estornar.return_value = refund_id
+        return gateway, patch("gnp_lms.pagamentos.services.obter_gateway", return_value=gateway)
+
+    def test_aprovado_chama_o_gateway_e_registra_evento_sem_mudar_status(self):
+        pagamento = PagamentoFactory(status=Status.APROVADO, id_transacao_externo="pi_1")
+        gateway, patcher = self._com_gateway()
+
+        with patcher:
+            refund_id = solicitar_estorno_total(pagamento.pk, usuario_id=99)
+
+        assert refund_id == "re_1"
+        gateway.estornar.assert_called_once()
+        assert gateway.estornar.call_args.args[0].pk == pagamento.pk
+        pagamento.refresh_from_db()
+        assert pagamento.status == Status.APROVADO
+        evento = pagamento.eventos.get()
+        assert evento.origem == PagamentoEvento.Origem.ADMIN
+        assert evento.tipo_evento == "app.estorno_solicitado"
+        assert evento.payload == {"refund_id": "re_1", "usuario_id": 99}
+
+    @pytest.mark.parametrize(
+        ("status", "id_transacao"),
+        [
+            (Status.PENDENTE, "pi_1"),
+            (Status.ESTORNADO, "pi_1"),
+            (Status.EM_DISPUTA, "pi_1"),
+            (Status.APROVADO, ""),
+        ],
+    )
+    def test_recusa_sem_chamar_o_gateway(self, status, id_transacao):
+        pagamento = PagamentoFactory(status=status, id_transacao_externo=id_transacao)
+        gateway, patcher = self._com_gateway()
+
+        with patcher, pytest.raises(EstornoNaoPermitido):
+            solicitar_estorno_total(pagamento.pk, usuario_id=99)
+
+        gateway.estornar.assert_not_called()
+        assert not pagamento.eventos.exists()

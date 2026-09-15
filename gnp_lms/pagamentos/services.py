@@ -16,6 +16,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from gnp_lms.pagamentos.gateways import GATEWAYS
+from gnp_lms.pagamentos.gateways import ConsultaFalhou
 from gnp_lms.pagamentos.gateways import obter_gateway
 from gnp_lms.pagamentos.models import Pagamento
 from gnp_lms.pagamentos.models import PagamentoEvento
@@ -51,6 +52,21 @@ _STATUS_PEDIDO = {
 
 def transicao_permitida(status_atual: str, novo_status: str) -> bool:
     return novo_status in TRANSICOES.get(status_atual, frozenset())
+
+
+def registrar_id_transacao(pagamento: Pagamento, id_transacao_externo: str) -> bool:
+    """Grava `Pagamento.id_transacao_externo` (o PaymentIntent, na Stripe)
+    se ainda não conhecido. Uma vez gravado não muda: a transação cobrada
+    de um Pagamento é uma só.
+
+    Returns:
+        True se gravou; False se veio vazio ou já estava preenchido.
+    """
+    if not id_transacao_externo or pagamento.id_transacao_externo:
+        return False
+    pagamento.id_transacao_externo = id_transacao_externo
+    pagamento.save(update_fields=["id_transacao_externo"])
+    return True
 
 
 def aplicar_status(
@@ -172,6 +188,20 @@ def reconciliar_pagamento(pagamento_id: int) -> bool:
             # encheria a tabela para um boleto legitimamente em aberto).
             return False
 
+        if status_consultado == Status.APROVADO:
+            # O webhook de checkout.session.completed traria o PaymentIntent;
+            # como ele não chegou, buscamos aqui para o estorno pelo app
+            # continuar possível. Falhar nesta consulta não impede a
+            # aprovação (o command preencher_id_transacao_externo cobre).
+            try:
+                registrar_id_transacao(pagamento, gateway.consultar_id_transacao(pagamento))
+            except ConsultaFalhou:
+                logger.warning(
+                    "Reconciliação: não foi possível obter o id da transação do pagamento #%s.",
+                    pagamento.pk,
+                    exc_info=True,
+                )
+
         aplicado = aplicar_status(
             pagamento,
             status_consultado,
@@ -198,10 +228,6 @@ def reconciliar_pagamentos_pendentes(*, limite: int = 100, minutos: int = 15) ->
     `minutos` (dá tempo de o webhook normal chegar antes de consultarmos).
     Falha ao consultar uma linha não aborta o lote.
     """
-    # Import tardio para não acoplar o módulo ao pacote de gateways além
-    # do necessário e evitar ciclos em testes que fazem patch.
-    from gnp_lms.pagamentos.gateways import ConsultaFalhou
-
     corte = timezone.now() - timedelta(minutes=minutos)
     ids = list(
         Pagamento.objects.filter(
@@ -258,3 +284,105 @@ def cancelar_pagamentos_sem_cobranca(*, horas: int = 24, limite: int = 100) -> i
             ):
                 cancelados += 1
     return cancelados
+
+
+def preencher_ids_transacao(*, limite: int = 100) -> dict[str, int]:
+    """Consulta o provedor para preencher `id_transacao_externo` dos
+    Pagamentos APROVADO anteriores à existência desse campo (ou cujo webhook
+    de aprovação não o trouxe). Sem ele o estorno pelo app não é possível.
+    Falha ao consultar uma linha não aborta o lote.
+    """
+    ids = list(
+        Pagamento.objects.filter(
+            status=Status.APROVADO,
+            provedor__in=list(GATEWAYS),
+            id_transacao_externo="",
+        )
+        .exclude(id_externo="")
+        .order_by("pk")
+        .values_list("pk", flat=True)[:limite]
+    )
+    resultado = {"verificados": len(ids), "preenchidos": 0, "falhas": 0}
+    for pk in ids:
+        with transaction.atomic():
+            pagamento = (
+                Pagamento.objects.select_for_update(skip_locked=True)
+                .filter(pk=pk, id_transacao_externo="")
+                .first()
+            )
+            if pagamento is None:
+                continue
+            gateway = obter_gateway(pagamento.provedor)
+            try:
+                id_transacao = gateway.consultar_id_transacao(pagamento)
+            except ConsultaFalhou:
+                resultado["falhas"] += 1
+                logger.warning(
+                    "Falha ao consultar o id da transação do pagamento #%s no provedor; seguindo.",
+                    pk,
+                    exc_info=True,
+                )
+                continue
+            if registrar_id_transacao(pagamento, id_transacao):
+                resultado["preenchidos"] += 1
+    return resultado
+
+
+# Estorno pelo app
+# ------------------------------------------------------------------------------
+
+
+class EstornoNaoPermitido(Exception):
+    """O Pagamento não está em condição de ser estornado pelo app (não está
+    APROVADO, ou a transação no provedor não é conhecida)."""
+
+
+def solicitar_estorno_total(pagamento_id: int, *, usuario_id: int) -> str:
+    """Dispara no provedor o estorno total de um Pagamento APROVADO e
+    registra a solicitação em PagamentoEvento ("app.estorno_solicitado").
+
+    Não muda o status do Pagamento: o webhook de estorno do provedor
+    (refund.created/refund.updated na Stripe) continua sendo a fonte da
+    verdade — é ele que marca ESTORNADO e revoga o acesso, pela máquina de
+    estados de `aplicar_status`.
+
+    A linha é travada durante a chamada ao provedor para serializar dois
+    operadores disparando ao mesmo tempo e um webhook de estorno chegando
+    no meio; a idempotência do estorno em si fica a cargo do gateway.
+
+    Returns:
+        O identificador do estorno no provedor.
+
+    Raises:
+        EstornoNaoPermitido: o Pagamento não é APROVADO ou não tem
+            `id_transacao_externo` (checado sob lock, então vale mesmo que a
+            tela do operador estivesse desatualizada).
+        EstornoFalhou: o provedor recusou/falhou.
+    """
+    with transaction.atomic():
+        pagamento = Pagamento.objects.select_for_update().get(pk=pagamento_id)
+        if not pagamento.pode_ser_estornado:
+            msg = (
+                f"Pagamento #{pagamento.pk} não pode ser estornado: "
+                f"status {pagamento.get_status_display()!r}"
+                + ("" if pagamento.id_transacao_externo else ", transação no provedor desconhecida")
+                + "."
+            )
+            raise EstornoNaoPermitido(msg)
+
+        gateway = obter_gateway(pagamento.provedor)
+        refund_id = gateway.estornar(pagamento)
+
+        PagamentoEvento.objects.create(
+            pagamento=pagamento,
+            origem=PagamentoEvento.Origem.ADMIN,
+            tipo_evento="app.estorno_solicitado",
+            payload={"refund_id": refund_id, "usuario_id": usuario_id},
+        )
+        logger.info(
+            "Pagamento #%s: estorno total solicitado ao provedor (refund=%s, usuario=%s).",
+            pagamento.pk,
+            refund_id,
+            usuario_id,
+        )
+        return refund_id
