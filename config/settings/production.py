@@ -6,6 +6,7 @@ from .base import *  # noqa: F403
 from .base import BASE_DIR
 from .base import DATABASES
 from .base import INSTALLED_APPS
+from .base import MIDDLEWARE
 from .base import REDIS_URL
 from .base import env
 
@@ -34,6 +35,15 @@ CACHES = {
         },
     },
 }
+
+# MIDDLEWARE
+# ------------------------------------------------------------------------------
+# O serviço django não publica porta nenhuma no host nesta stack (ver
+# docker-compose.production.yml): o Traefik é o único caminho até ele, então
+# X-Forwarded-For pode ser confiado sem checagem extra de IP de origem — ver
+# gnp_lms/core/middleware.py. Precisa rodar antes de qualquer coisa que leia
+# REMOTE_ADDR (ex.: as views com @ratelimit(key="ip", ...)).
+MIDDLEWARE = ["gnp_lms.core.middleware.TrustTraefikXForwardedForMiddleware", *MIDDLEWARE]
 
 # SECURITY
 # ------------------------------------------------------------------------------
