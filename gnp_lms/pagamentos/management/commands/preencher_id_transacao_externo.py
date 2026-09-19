@@ -12,7 +12,9 @@ class Command(BaseCommand):
     )
 
     def add_arguments(self, parser):
-        parser.add_argument("--limite", type=int, default=100, help="Máximo de pagamentos por execução.")
+        parser.add_argument(
+            "--limite", type=int, default=100, help="Máximo de pagamentos por execução."
+        )
 
     def handle(self, *args, **options):
         resultado = services.preencher_ids_transacao(limite=options["limite"])
@@ -21,4 +23,6 @@ class Command(BaseCommand):
             f"falhas de consulta: {resultado['falhas']}."
         )
         if resultado["verificados"] and resultado["verificados"] == options["limite"]:
-            self.stdout.write(self.style.NOTICE("Limite atingido: rode de novo para continuar."))
+            self.stdout.write(
+                self.style.NOTICE("Limite atingido: rode de novo para continuar.")
+            )

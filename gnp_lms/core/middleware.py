@@ -19,7 +19,7 @@ class TrustTraefikXForwardedForMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        forwarded_for = request.META.get("HTTP_X_FORWARDED_FOR")
+        forwarded_for = request.headers.get("x-forwarded-for")
         if forwarded_for:
             request.META["REMOTE_ADDR"] = forwarded_for.split(",")[0].strip()
         return self.get_response(request)

@@ -43,7 +43,10 @@ CACHES = {
 # X-Forwarded-For pode ser confiado sem checagem extra de IP de origem — ver
 # gnp_lms/core/middleware.py. Precisa rodar antes de qualquer coisa que leia
 # REMOTE_ADDR (ex.: as views com @ratelimit(key="ip", ...)).
-MIDDLEWARE = ["gnp_lms.core.middleware.TrustTraefikXForwardedForMiddleware", *MIDDLEWARE]
+MIDDLEWARE = [
+    "gnp_lms.core.middleware.TrustTraefikXForwardedForMiddleware",
+    *MIDDLEWARE,
+]
 
 # SECURITY
 # ------------------------------------------------------------------------------

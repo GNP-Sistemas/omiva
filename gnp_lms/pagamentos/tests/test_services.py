@@ -42,7 +42,9 @@ TRANSICOES_BLOQUEADAS = [
 def _pagamento_com_modulo(status):
     pagamento = PagamentoFactory(status=status)
     modulo = ModuloFactory()
-    PedidoItem.objects.create(pedido=pagamento.pedido, modulo=modulo, preco=modulo.preco)
+    PedidoItem.objects.create(
+        pedido=pagamento.pedido, modulo=modulo, preco=modulo.preco
+    )
     return pagamento, modulo
 
 
@@ -78,11 +80,15 @@ class TestAplicarStatus:
         assert evento.origem == "webhook"
 
     @pytest.mark.parametrize(("atual", "novo"), TRANSICOES_BLOQUEADAS)
-    def test_transicao_bloqueada_mantem_status_mas_grava_evento(self, atual, novo, caplog):
+    def test_transicao_bloqueada_mantem_status_mas_grava_evento(
+        self, atual, novo, caplog
+    ):
         pagamento = PagamentoFactory(status=atual)
 
         with caplog.at_level(logging.WARNING, logger="gnp_lms.pagamentos.services"):
-            aplicado = aplicar_status(pagamento, novo, origem="webhook", tipo_evento="x")
+            aplicado = aplicar_status(
+                pagamento, novo, origem="webhook", tipo_evento="x"
+            )
 
         pagamento.refresh_from_db()
         assert not aplicado
@@ -93,7 +99,9 @@ class TestAplicarStatus:
     def test_mesmo_status_e_no_op_mas_grava_evento(self):
         pagamento = PagamentoFactory(status=Status.APROVADO)
 
-        aplicado = aplicar_status(pagamento, Status.APROVADO, origem="webhook", tipo_evento="x")
+        aplicado = aplicar_status(
+            pagamento, Status.APROVADO, origem="webhook", tipo_evento="x"
+        )
 
         assert not aplicado
         assert pagamento.eventos.count() == 1
@@ -104,7 +112,9 @@ class TestAplicarStatus:
 
         aplicar_status(pagamento, Status.APROVADO, origem="webhook")
 
-        assert ModuloUsuario.objects.filter(usuario=pagamento.pedido.usuario, modulo=modulo).exists()
+        assert ModuloUsuario.objects.filter(
+            usuario=pagamento.pedido.usuario, modulo=modulo
+        ).exists()
         historico = pagamento.pedido.historico.get()
         assert historico.status_novo == "pago"
         assert historico.status_anterior == ""
@@ -144,11 +154,17 @@ class TestAplicarStatus:
         aplicar_status(pagamento, Status.APROVADO, origem="webhook")
 
         aplicar_status(pagamento, Status.EM_DISPUTA, origem="webhook")
-        assert ModuloUsuario.objects.filter(usuario=pagamento.pedido.usuario, modulo=modulo).exists()
+        assert ModuloUsuario.objects.filter(
+            usuario=pagamento.pedido.usuario, modulo=modulo
+        ).exists()
 
         aplicar_status(pagamento, Status.APROVADO, origem="webhook")
-        assert ModuloUsuario.objects.filter(usuario=pagamento.pedido.usuario, modulo=modulo).exists()
-        assert list(pagamento.pedido.historico.values_list("status_novo", flat=True)) == [
+        assert ModuloUsuario.objects.filter(
+            usuario=pagamento.pedido.usuario, modulo=modulo
+        ).exists()
+        assert list(
+            pagamento.pedido.historico.values_list("status_novo", flat=True)
+        ) == [
             "pago",
             "em_disputa",
             "pago",
@@ -162,13 +178,17 @@ class TestAplicarStatus:
 
     def test_id_evento_externo_e_unico_quando_preenchido(self):
         pagamento = PagamentoFactory()
-        aplicar_status(pagamento, Status.PENDENTE, origem="webhook", id_evento_externo="evt_1")
+        aplicar_status(
+            pagamento, Status.PENDENTE, origem="webhook", id_evento_externo="evt_1"
+        )
 
         from django.db import IntegrityError
         from django.db import transaction
 
         with pytest.raises(IntegrityError), transaction.atomic():
-            aplicar_status(pagamento, Status.PENDENTE, origem="webhook", id_evento_externo="evt_1")
+            aplicar_status(
+                pagamento, Status.PENDENTE, origem="webhook", id_evento_externo="evt_1"
+            )
 
     def test_id_evento_externo_vazio_nao_e_unico(self):
         pagamento = PagamentoFactory()
@@ -205,10 +225,14 @@ class TestSolicitarEstornoTotal:
 
         gateway = MagicMock()
         gateway.estornar.return_value = refund_id
-        return gateway, patch("gnp_lms.pagamentos.services.obter_gateway", return_value=gateway)
+        return gateway, patch(
+            "gnp_lms.pagamentos.services.obter_gateway", return_value=gateway
+        )
 
     def test_aprovado_chama_o_gateway_e_registra_evento_sem_mudar_status(self):
-        pagamento = PagamentoFactory(status=Status.APROVADO, id_transacao_externo="pi_1")
+        pagamento = PagamentoFactory(
+            status=Status.APROVADO, id_transacao_externo="pi_1"
+        )
         gateway, patcher = self._com_gateway()
 
         with patcher:

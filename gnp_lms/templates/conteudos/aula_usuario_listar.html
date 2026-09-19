@@ -15,9 +15,7 @@
         <div class="col-sm-6 col-lg-4">
           <div class="card aula-card">
             {% if aula.foto %}
-              <img src="{{ aula.foto.url }}"
-                   class="card-img-top"
-                   alt="{{ aula.nome }}" />
+              <img src="{{ aula.foto.url }}" class="card-img-top" alt="{{ aula.nome }}" />
             {% else %}
               <div class="card-img-top d-flex align-items-center justify-content-center">
                 <i class="bi bi-mortarboard-fill text-brand"></i>

@@ -16,7 +16,7 @@ services:
     env_file:
       - ./.envs/.production/.django
       - ./.envs/.production/.postgres
-      
+
   django: &django
     build:
       context: .

@@ -31,8 +31,7 @@
           <i class="bi bi-check-circle-fill me-1"></i>{% translate "Você já possui este módulo" %}
         </p>
       {% else %}
-        <form method="post"
-              action="{% url 'vendas:carrinho_item_adicionar' %}">
+        <form method="post" action="{% url 'vendas:carrinho_item_adicionar' %}">
           {% csrf_token %}
           <input type="hidden" name="modulo_id" value="{{ modulo.pk }}" />
           <button type="submit" class="btn btn-brand">
