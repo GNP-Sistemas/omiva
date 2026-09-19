@@ -11,6 +11,8 @@ pagamento ESTORNADO para APROVADO e liberar o conteúdo de novo.
 
 import logging
 from datetime import timedelta
+from decimal import ROUND_HALF_UP
+from decimal import Decimal
 
 from django.db import transaction
 from django.utils import timezone
@@ -25,6 +27,21 @@ from gnp_lms.vendas.models import PedidoHistorico
 logger = logging.getLogger(__name__)
 
 Status = Pagamento.Status
+
+_CENTAVOS = Decimal("0.01")
+
+
+def para_centavos(valor) -> int:
+    """Converte um valor monetário em reais para a quantidade inteira de
+    centavos que os gateways de pagamento esperam (ex.: `unit_amount` da
+    Stripe).
+
+    Quantiza para 2 casas com ROUND_HALF_UP antes de multiplicar por 100:
+    um `int()` direto sobre `valor * 100` trunca em vez de arredondar
+    (`int(Decimal("12.345") * 100) == 1234`, quando o correto são 1235
+    centavos), e nada garante que um Decimal calculado em memória (ex.:
+    percentual de desconto) já chegue aqui com exatamente 2 casas."""
+    return int(Decimal(valor).quantize(_CENTAVOS, rounding=ROUND_HALF_UP) * 100)
 
 # Transições permitidas: status atual -> conjunto de status de destino.
 # RECUSADO, CANCELADO e ESTORNADO são terminais: nada os tira de lá. Uma nova

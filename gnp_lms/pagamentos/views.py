@@ -92,11 +92,17 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
                 tipo_evento="cobranca_encerrada",
             )
 
-        pagamento = Pagamento.objects.create(
+        pagamento = Pagamento(
             pedido=pedido,
             provedor=gateway.provedor,
             valor=pedido.preco,
         )
+        # full_clean() antes de salvar: um DecimalField grava truncando
+        # silenciosamente um valor com mais de 2 casas decimais, então sem
+        # isso um bug de arredondamento em pedido.preco só apareceria como
+        # divergência de centavos na Stripe, nunca como erro aqui.
+        pagamento.full_clean()
+        pagamento.save()
         try:
             cobranca = gateway.criar_cobranca(pagamento, self._return_url(request, pagamento))
         except CobrancaFalhou:
