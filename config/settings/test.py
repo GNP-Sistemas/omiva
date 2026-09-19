@@ -43,5 +43,12 @@ CELERY_TASK_ALWAYS_EAGER = True
 # https://docs.celeryq.dev/en/stable/userguide/configuration.html#task-eager-propagates
 CELERY_TASK_EAGER_PROPAGATES = True
 
+# django-ratelimit
+# ------------------------------------------------------------------------------
+# Desligado por padrão para não travar os testes de fluxo (login/checkout
+# repetidos no mesmo teste, por exemplo); os próprios testes de rate limit
+# ligam de volta com override_settings(RATELIMIT_ENABLE=True).
+RATELIMIT_ENABLE = False
+
 # Your stuff...
 # ------------------------------------------------------------------------------

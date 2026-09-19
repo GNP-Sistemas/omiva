@@ -83,6 +83,7 @@ THIRD_PARTY_APPS = [
 ]
 
 LOCAL_APPS = [
+    "gnp_lms.core",
     "gnp_lms.usuarios",
     "gnp_lms.conteudos",
     "gnp_lms.vendas",
@@ -145,6 +146,7 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "allauth.account.middleware.AccountMiddleware",
+    "gnp_lms.core.middleware.RatelimitedMiddleware",
 ]
 
 # STATIC

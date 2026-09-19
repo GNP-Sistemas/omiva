@@ -6,6 +6,8 @@ from unittest.mock import patch
 
 import pytest
 from django.contrib.messages import get_messages
+from django.core.cache import cache
+from django.test import Client
 from django.urls import reverse
 
 from gnp_lms.conteudos.models import ModuloUsuario
@@ -233,6 +235,45 @@ class TestPagamentoIniciarView:
 
         assert response.status_code == HTTPStatus.FOUND
         assert response.url == "https://pagar.example.com/x"
+
+
+class TestPagamentoIniciarViewRateLimit:
+    @pytest.fixture(autouse=True)
+    def _ratelimit_ligado(self, settings):
+        # Desligado por padrão em config/settings/test.py; ligado aqui só
+        # para estes testes. O balde vive no cache, não no banco, então
+        # cache.clear() garante que um teste anterior não vaze pra este.
+        settings.RATELIMIT_ENABLE = True
+        cache.clear()
+
+    def test_decimo_primeiro_post_no_minuto_recebe_429(self, client):
+        pedido = PedidoFactory(preco=Decimal("100.00"))
+        client.force_login(pedido.usuario)
+        gateway = GatewayFake(recuperada=CobrancaCriada(id_externo="cs_nova", client_secret="secret_nova"))
+
+        for _ in range(10):
+            response = _post_iniciar(client, gateway, pedido)
+            assert response.status_code == HTTPStatus.OK
+
+        response = _post_iniciar(client, gateway, pedido)
+
+        assert response.status_code == HTTPStatus.TOO_MANY_REQUESTS
+
+    def test_usuarios_diferentes_nao_compartilham_o_balde(self, client):
+        pedido = PedidoFactory(preco=Decimal("100.00"))
+        client.force_login(pedido.usuario)
+        gateway = GatewayFake(recuperada=CobrancaCriada(id_externo="cs_nova", client_secret="secret_nova"))
+        for _ in range(10):
+            _post_iniciar(client, gateway, pedido)
+
+        outro_pedido = PedidoFactory(preco=Decimal("100.00"))
+        outro_client = Client()
+        outro_client.force_login(outro_pedido.usuario)
+        outro_gateway = GatewayFake(cobranca=CobrancaCriada(id_externo="cs_outro", client_secret="secret_outro"))
+
+        response = _post_iniciar(outro_client, outro_gateway, outro_pedido)
+
+        assert response.status_code == HTTPStatus.OK
 
 
 def _evento(pagamento, status, *, tipo_evento="checkout.session.completed", id_evento="evt_1"):

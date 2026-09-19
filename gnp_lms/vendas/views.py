@@ -6,6 +6,7 @@ from django.shortcuts import get_object_or_404
 from django.shortcuts import redirect
 from django.shortcuts import render
 from django.urls import reverse_lazy
+from django.utils.decorators import method_decorator
 from django.utils.formats import number_format
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
@@ -14,6 +15,7 @@ from django.views.generic import DeleteView
 from django.views.generic import DetailView
 from django.views.generic import ListView
 from django.views.generic import UpdateView
+from django_ratelimit.decorators import ratelimit
 
 from gnp_lms.conteudos.models import Arquivo
 from gnp_lms.conteudos.models import Pacote
@@ -106,6 +108,17 @@ class CarrinhoItemRemoverView(CarrinhoMixin, View):
         return _redirect_carrinho(request)
 
 
+@method_decorator(
+    [
+        # Por IP: barra força bruta de códigos vinda de várias contas (ou
+        # anônima) atrás do mesmo IP.
+        ratelimit(key="ip", rate="10/m", method="POST", block=True),
+        # Por usuário (com fallback pra IP se anônimo): barra uma conta só
+        # tentando por vários IPs/proxies.
+        ratelimit(key="user_or_ip", rate="10/m", method="POST", block=True),
+    ],
+    name="post",
+)
 class CarrinhoCupomAplicarView(CarrinhoMixin, View):
     """Aplica um cupom ao carrinho. Regra: um cupom por carrinho — aplicar
     outro substitui o anterior; aplicar o mesmo de novo não faz nada. O
@@ -153,6 +166,7 @@ class CarrinhoCupomAplicarView(CarrinhoMixin, View):
         return _redirect_carrinho(request)
 
 
+@method_decorator(ratelimit(key="user", rate="10/m", method="POST", block=True), name="post")
 class PedidoCheckoutView(LoginRequiredMixin, CarrinhoMixin, View):
     """Converte o carrinho atual em um Pedido. O carrinho não é apagado
     (fica como snapshot/rastreabilidade), a sessão apenas passa a apontar

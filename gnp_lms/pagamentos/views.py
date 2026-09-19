@@ -14,6 +14,7 @@ from django.utils.decorators import method_decorator
 from django.utils.formats import number_format
 from django.views import View
 from django.views.decorators.csrf import csrf_exempt
+from django_ratelimit.decorators import ratelimit
 
 from gnp_lms.pagamentos.gateways import CobrancaFalhou
 from gnp_lms.pagamentos.gateways import WebhookInvalido
@@ -28,6 +29,7 @@ from gnp_lms.vendas.models import Pedido
 logger = logging.getLogger(__name__)
 
 
+@method_decorator(ratelimit(key="user", rate="10/m", method="POST", block=True), name="post")
 class PagamentoIniciarView(LoginRequiredMixin, View):
     """Cria um Pagamento para o Pedido informado e inicia a cobrança no
     gateway configurado (settings.PAGAMENTOS_GATEWAY_PADRAO).

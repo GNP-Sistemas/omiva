@@ -17,8 +17,7 @@ services:
     depends_on:
       - mailpit
       - redis
-      - migrate:
-        condition: service_completed_successfullyddd
+      - migrate
     volumes:
       - /app/.venv
       - .:/app:z

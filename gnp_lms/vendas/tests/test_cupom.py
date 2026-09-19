@@ -6,6 +6,7 @@ from http import HTTPStatus
 
 import pytest
 from django.contrib.messages import get_messages
+from django.core.cache import cache
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
@@ -492,3 +493,79 @@ class TestConcorrenciaDoUsoMaximo:
         assert Pedido.objects.count() == 1
         mensagens = [m for r in respostas for m in _mensagens(r)]
         assert f"O cupom {cupom.codigo} não está mais disponível." in mensagens
+
+
+# ---------------------------------------------------------------------------
+# 6) Rate limiting (issue #109): CarrinhoCupomAplicarView e PedidoCheckoutView
+# ---------------------------------------------------------------------------
+class TestCarrinhoCupomAplicarViewRateLimit:
+    @pytest.fixture(autouse=True)
+    def _ratelimit_ligado(self, settings):
+        settings.RATELIMIT_ENABLE = True
+        cache.clear()
+
+    def test_decimo_primeiro_post_no_minuto_recebe_429(self, client):
+        _adicionar_modulo_ao_carrinho(client)
+
+        for _ in range(10):
+            response = _aplicar_cupom(client, "INEXISTENTE")
+            assert response.status_code == HTTPStatus.FOUND
+
+        response = _aplicar_cupom(client, "INEXISTENTE")
+
+        assert response.status_code == HTTPStatus.TOO_MANY_REQUESTS
+
+    def test_usuarios_em_ips_diferentes_nao_compartilham_o_balde(self, client):
+        """key="ip" e key="user_or_ip" são independentes: o teste varia os
+        dois ao mesmo tempo (usuário e IP) pra provar que nenhum dos dois
+        baldes é compartilhado."""
+        client.force_login(UsuarioFactory())
+        _adicionar_modulo_ao_carrinho(client)
+        for _ in range(10):
+            client.post(
+                reverse("vendas:carrinho_cupom_aplicar"),
+                {"codigo": "INEXISTENTE"},
+                REMOTE_ADDR="10.0.0.1",
+            )
+
+        outro_client = Client()
+        outro_client.force_login(UsuarioFactory())
+        _adicionar_modulo_ao_carrinho(outro_client)
+
+        response = outro_client.post(
+            reverse("vendas:carrinho_cupom_aplicar"),
+            {"codigo": "INEXISTENTE"},
+            REMOTE_ADDR="10.0.0.2",
+        )
+
+        assert response.status_code == HTTPStatus.FOUND
+
+
+class TestPedidoCheckoutViewRateLimit:
+    @pytest.fixture(autouse=True)
+    def _ratelimit_ligado(self, settings):
+        settings.RATELIMIT_ENABLE = True
+        cache.clear()
+
+    def test_decimo_primeiro_post_no_minuto_recebe_429(self, client):
+        client.force_login(UsuarioFactory())
+
+        for _ in range(10):
+            response = client.post(reverse("vendas:pedido_checkout"))
+            assert response.status_code == HTTPStatus.FOUND
+
+        response = client.post(reverse("vendas:pedido_checkout"))
+
+        assert response.status_code == HTTPStatus.TOO_MANY_REQUESTS
+
+    def test_usuarios_diferentes_nao_compartilham_o_balde(self, client):
+        client.force_login(UsuarioFactory())
+        for _ in range(10):
+            client.post(reverse("vendas:pedido_checkout"))
+
+        outro_client = Client()
+        outro_client.force_login(UsuarioFactory())
+
+        response = outro_client.post(reverse("vendas:pedido_checkout"))
+
+        assert response.status_code == HTTPStatus.FOUND
