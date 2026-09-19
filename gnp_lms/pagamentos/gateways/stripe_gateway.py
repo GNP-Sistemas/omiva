@@ -11,6 +11,7 @@ from gnp_lms.pagamentos.gateways.base import EventoWebhook
 from gnp_lms.pagamentos.gateways.base import PagamentoGateway
 from gnp_lms.pagamentos.gateways.base import WebhookInvalido
 from gnp_lms.pagamentos.models import Pagamento
+from gnp_lms.pagamentos.services import para_centavos
 
 logger = logging.getLogger(__name__)
 
@@ -104,7 +105,7 @@ class StripeGateway(PagamentoGateway):
                             "quantity": 1,
                             "price_data": {
                                 "currency": "brl",
-                                "unit_amount": int(pagamento.valor * 100),
+                                "unit_amount": para_centavos(pagamento.valor),
                                 "product_data": {
                                     "name": f"Pedido #{pagamento.pedido_id}",
                                 },

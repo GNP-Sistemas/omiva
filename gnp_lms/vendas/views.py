@@ -333,12 +333,14 @@ class PedidoAdminCriarView(PermissionRequiredMixin, View):
             pedido.recalcular_preco()
 
             if form.cleaned_data["pular_pagamento"]:
-                Pagamento.objects.create(
+                pagamento = Pagamento(
                     pedido=pedido,
                     provedor=Pagamento.Provedor.MANUAL,
                     status=Pagamento.Status.APROVADO,
                     valor=pedido.preco,
                 )
+                pagamento.full_clean()
+                pagamento.save()
                 PedidoHistorico.objects.create(pedido=pedido, status_novo="pago")
                 pedido.conceder_acesso()
             else:

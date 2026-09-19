@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -341,6 +342,41 @@ class TestCriarCobranca:
             else:
                 msg = "Esperava CobrancaFalhou"
                 raise AssertionError(msg)
+
+    def test_unit_amount_e_convertido_com_para_centavos(self):
+        """`unit_amount` precisa vir de `para_centavos` (arredondamento
+        explícito), não de um `int(valor * 100)` que trunca — ver issue
+        #110. Decimal("12.345") é o caso que expõe a diferença: um valor não
+        quantizado (ex.: resultado de um cálculo de desconto em memória)
+        truncaria para 1234 centavos; o correto é 1235."""
+        chamadas = []
+
+        def _create(params, options=None):
+            chamadas.append(params)
+            return SimpleNamespace(id="cs_1", client_secret="secret_1")
+
+        gateway = StripeGateway()
+        gateway._client.v1.checkout.sessions.create = _create  # noqa: SLF001
+
+        gateway.criar_cobranca(_fake_pagamento(valor=Decimal("12.345")), "https://example.com/retorno")
+
+        unit_amount = chamadas[0]["line_items"][0]["price_data"]["unit_amount"]
+        assert unit_amount == 1235
+
+    def test_unit_amount_com_valor_ja_quantizado(self):
+        chamadas = []
+
+        def _create(params, options=None):
+            chamadas.append(params)
+            return SimpleNamespace(id="cs_1", client_secret="secret_1")
+
+        gateway = StripeGateway()
+        gateway._client.v1.checkout.sessions.create = _create  # noqa: SLF001
+
+        gateway.criar_cobranca(_fake_pagamento(valor=Decimal("199.90")), "https://example.com/retorno")
+
+        unit_amount = chamadas[0]["line_items"][0]["price_data"]["unit_amount"]
+        assert unit_amount == 19990
 
 
 class TestRecuperarCobranca:
