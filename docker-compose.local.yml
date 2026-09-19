@@ -1,9 +1,22 @@
+volumes:
+  local_postgres_data: {}
+
 services:
+  postgres:
+    image: docker.io/postgres:18
+    container_name: gnp_lms_local_postgres
+    volumes:
+      - local_postgres_data:/var/lib/postgresql/data
+    env_file:
+      - ./.envs/.local/.postgres
+
   migrate:
     build:
       context: .
       dockerfile: ./compose/local/django/Dockerfile
     command: python manage.py migrate
+    depends_on:
+      - postgres
     env_file:
       - ./.envs/.local/.django
       - ./.envs/.local/.postgres
@@ -17,6 +30,7 @@ services:
     depends_on:
       - mailpit
       - redis
+      - postgres
       - migrate
     volumes:
       - /app/.venv
@@ -38,6 +52,7 @@ services:
     container_name: gnp_lms_local_celeryworker
     depends_on:
       - redis
+      - postgres
     ports: []
     command: /start-celeryworker
 
@@ -47,6 +62,7 @@ services:
     container_name: gnp_lms_local_celerybeat
     depends_on:
       - redis
+      - postgres
     ports: []
     command: /start-celerybeat
 
