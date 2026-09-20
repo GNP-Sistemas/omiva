@@ -32,11 +32,13 @@ def _gateway_com_evento(
     gateway = StripeGateway()
     gateway._client.construct_event = lambda *args, **kwargs: evento  # noqa: SLF001
     if payment_intent_metadata is not None:
-        gateway._client.v1.payment_intents.retrieve = lambda *_args, **_kwargs: SimpleNamespace(
-            metadata=payment_intent_metadata
+        gateway._client.v1.payment_intents.retrieve = lambda *_args, **_kwargs: (
+            SimpleNamespace(metadata=payment_intent_metadata)
         )
     if charge is not None:
-        gateway._client.v1.charges.retrieve = lambda *_args, **_kwargs: _FakeStripeObject(charge)
+        gateway._client.v1.charges.retrieve = lambda *_args, **_kwargs: (
+            _FakeStripeObject(charge)
+        )
     return gateway
 
 
@@ -117,7 +119,11 @@ class TestEstornoEDisputa:
         )
         gateway = _gateway_com_evento(
             evento,
-            charge={"id": "ch_2", "refunded": False, "metadata": {"pagamento_id": "43"}},
+            charge={
+                "id": "ch_2",
+                "refunded": False,
+                "metadata": {"pagamento_id": "43"},
+            },
         )
 
         resultado = gateway.processar_webhook(_fake_request())
@@ -136,7 +142,11 @@ class TestEstornoEDisputa:
         )
         gateway = _gateway_com_evento(
             evento,
-            charge={"id": "ch_3", "refunded": False, "metadata": {"pagamento_id": "44"}},
+            charge={
+                "id": "ch_3",
+                "refunded": False,
+                "metadata": {"pagamento_id": "44"},
+            },
         )
 
         resultado = gateway.processar_webhook(_fake_request())
@@ -150,7 +160,11 @@ class TestEstornoEDisputa:
         )
         gateway = _gateway_com_evento(
             evento,
-            charge={"id": "ch_4", "refunded": False, "metadata": {"pagamento_id": "45"}},
+            charge={
+                "id": "ch_4",
+                "refunded": False,
+                "metadata": {"pagamento_id": "45"},
+            },
         )
 
         resultado = gateway.processar_webhook(_fake_request())
@@ -166,7 +180,11 @@ class TestEstornoEDisputa:
         )
         gateway = _gateway_com_evento(
             evento,
-            charge={"id": "ch_10", "refunded": True, "metadata": {"pagamento_id": "50"}},
+            charge={
+                "id": "ch_10",
+                "refunded": True,
+                "metadata": {"pagamento_id": "50"},
+            },
         )
 
         resultado = gateway.processar_webhook(_fake_request())
@@ -182,7 +200,11 @@ class TestEstornoEDisputa:
         )
         gateway = _gateway_com_evento(
             evento,
-            charge={"id": "ch_11", "refunded": False, "metadata": {"pagamento_id": "51"}},
+            charge={
+                "id": "ch_11",
+                "refunded": False,
+                "metadata": {"pagamento_id": "51"},
+            },
         )
 
         resultado = gateway.processar_webhook(_fake_request())
@@ -199,7 +221,11 @@ class TestEstornoEDisputa:
         )
         gateway = _gateway_com_evento(
             evento,
-            charge={"id": "ch_12", "refunded": True, "metadata": {"pagamento_id": "52"}},
+            charge={
+                "id": "ch_12",
+                "refunded": True,
+                "metadata": {"pagamento_id": "52"},
+            },
         )
 
         resultado = gateway.processar_webhook(_fake_request())
@@ -209,14 +235,25 @@ class TestEstornoEDisputa:
     def test_refund_failed_mantem_aprovado_e_loga_warning(self, caplog):
         evento = _fake_evento(
             "refund.failed",
-            {"id": "re_13", "status": "failed", "charge": "ch_13", "failure_reason": "expired_or_canceled_card"},
+            {
+                "id": "re_13",
+                "status": "failed",
+                "charge": "ch_13",
+                "failure_reason": "expired_or_canceled_card",
+            },
         )
         gateway = _gateway_com_evento(
             evento,
-            charge={"id": "ch_13", "refunded": True, "metadata": {"pagamento_id": "53"}},
+            charge={
+                "id": "ch_13",
+                "refunded": True,
+                "metadata": {"pagamento_id": "53"},
+            },
         )
 
-        with caplog.at_level(logging.WARNING, logger="gnp_lms.pagamentos.gateways.stripe_gateway"):
+        with caplog.at_level(
+            logging.WARNING, logger="gnp_lms.pagamentos.gateways.stripe_gateway"
+        ):
             resultado = gateway.processar_webhook(_fake_request())
 
         assert not resultado.ignorar
@@ -225,11 +262,17 @@ class TestEstornoEDisputa:
         assert "re_13" in caplog.text
 
     def test_evento_carrega_id_evento_externo(self):
-        evento = _fake_evento("refund.created", {"id": "re_14", "status": "succeeded", "charge": "ch_14"})
+        evento = _fake_evento(
+            "refund.created", {"id": "re_14", "status": "succeeded", "charge": "ch_14"}
+        )
         evento["id"] = "evt_14"
         gateway = _gateway_com_evento(
             evento,
-            charge={"id": "ch_14", "refunded": True, "metadata": {"pagamento_id": "54"}},
+            charge={
+                "id": "ch_14",
+                "refunded": True,
+                "metadata": {"pagamento_id": "54"},
+            },
         )
 
         resultado = gateway.processar_webhook(_fake_request())
@@ -255,7 +298,9 @@ class TestEstornoEDisputa:
             "charge.dispute.created",
             {"id": "dp_1", "payment_intent": "pi_1"},
         )
-        gateway = _gateway_com_evento(evento, payment_intent_metadata={"pagamento_id": "7"})
+        gateway = _gateway_com_evento(
+            evento, payment_intent_metadata={"pagamento_id": "7"}
+        )
 
         resultado = gateway.processar_webhook(_fake_request())
 
@@ -268,7 +313,9 @@ class TestEstornoEDisputa:
             "charge.dispute.closed",
             {"id": "dp_2", "status": "lost", "payment_intent": "pi_2"},
         )
-        gateway = _gateway_com_evento(evento, payment_intent_metadata={"pagamento_id": "9"})
+        gateway = _gateway_com_evento(
+            evento, payment_intent_metadata={"pagamento_id": "9"}
+        )
 
         resultado = gateway.processar_webhook(_fake_request())
 
@@ -280,7 +327,9 @@ class TestEstornoEDisputa:
             "charge.dispute.closed",
             {"id": "dp_3", "status": "won", "payment_intent": "pi_3"},
         )
-        gateway = _gateway_com_evento(evento, payment_intent_metadata={"pagamento_id": "9"})
+        gateway = _gateway_com_evento(
+            evento, payment_intent_metadata={"pagamento_id": "9"}
+        )
 
         resultado = gateway.processar_webhook(_fake_request())
 
@@ -291,7 +340,9 @@ class TestEstornoEDisputa:
             "charge.dispute.closed",
             {"id": "dp_4", "status": "warning_closed", "payment_intent": "pi_4"},
         )
-        gateway = _gateway_com_evento(evento, payment_intent_metadata={"pagamento_id": "9"})
+        gateway = _gateway_com_evento(
+            evento, payment_intent_metadata={"pagamento_id": "9"}
+        )
 
         resultado = gateway.processar_webhook(_fake_request())
 
@@ -309,7 +360,9 @@ class TestEstornoEDisputa:
         assert resultado.ignorar
 
 
-def _fake_pagamento(*, pk=1, pedido_id=10, valor=100, email="cliente@example.com", id_externo=""):
+def _fake_pagamento(
+    *, pk=1, pedido_id=10, valor=100, email="cliente@example.com", id_externo=""
+):
     return SimpleNamespace(
         pk=pk,
         pedido_id=pedido_id,
@@ -358,7 +411,9 @@ class TestCriarCobranca:
         gateway = StripeGateway()
         gateway._client.v1.checkout.sessions.create = _create  # noqa: SLF001
 
-        gateway.criar_cobranca(_fake_pagamento(valor=Decimal("12.345")), "https://example.com/retorno")
+        gateway.criar_cobranca(
+            _fake_pagamento(valor=Decimal("12.345")), "https://example.com/retorno"
+        )
 
         unit_amount = chamadas[0]["line_items"][0]["price_data"]["unit_amount"]
         assert unit_amount == 1235
@@ -373,7 +428,9 @@ class TestCriarCobranca:
         gateway = StripeGateway()
         gateway._client.v1.checkout.sessions.create = _create  # noqa: SLF001
 
-        gateway.criar_cobranca(_fake_pagamento(valor=Decimal("199.90")), "https://example.com/retorno")
+        gateway.criar_cobranca(
+            _fake_pagamento(valor=Decimal("199.90")), "https://example.com/retorno"
+        )
 
         unit_amount = chamadas[0]["line_items"][0]["price_data"]["unit_amount"]
         assert unit_amount == 19990
@@ -390,7 +447,9 @@ class TestRecuperarCobranca:
             return session
 
         gateway._client.v1.checkout.sessions.retrieve = _retrieve  # noqa: SLF001
-        gateway._client.v1.checkout.sessions.expire = lambda sid, *a, **k: expiradas.append(sid)  # noqa: SLF001
+        gateway._client.v1.checkout.sessions.expire = lambda sid, *a, **k: (
+            expiradas.append(sid)
+        )  # noqa: SLF001
         return gateway, expiradas
 
     def test_sessao_aberta_com_client_secret_e_reaproveitada(self):
@@ -417,7 +476,9 @@ class TestRecuperarCobranca:
     def test_sessao_aberta_sem_client_secret_e_expirada(self):
         """Fallback: se o retrieve não devolver client_secret, expira a
         sessão antiga antes de a view criar uma nova — nunca duas abertas."""
-        gateway, expiradas = self._gateway(SimpleNamespace(id="cs_3", status="open", client_secret=None))
+        gateway, expiradas = self._gateway(
+            SimpleNamespace(id="cs_3", status="open", client_secret=None)
+        )
 
         assert gateway.recuperar_cobranca(_fake_pagamento(id_externo="cs_3")) is None
         assert expiradas == ["cs_3"]
@@ -427,7 +488,9 @@ class TestRecuperarCobranca:
 
         from gnp_lms.pagamentos.gateways import CobrancaFalhou
 
-        gateway, _expiradas = self._gateway(erro=stripe.APIConnectionError("falha de rede"))
+        gateway, _expiradas = self._gateway(
+            erro=stripe.APIConnectionError("falha de rede")
+        )
 
         with pytest.raises(CobrancaFalhou):
             gateway.recuperar_cobranca(_fake_pagamento(id_externo="cs_4"))
@@ -447,8 +510,10 @@ class TestConsultarStatus:
     )
     def test_mapeia_status_da_sessao(self, status, payment_status, esperado):
         gateway = StripeGateway()
-        gateway._client.v1.checkout.sessions.retrieve = lambda *_a, **_k: SimpleNamespace(  # noqa: SLF001
-            id="cs_1", status=status, payment_status=payment_status
+        gateway._client.v1.checkout.sessions.retrieve = lambda *_a, **_k: (
+            SimpleNamespace(  # noqa: SLF001
+                id="cs_1", status=status, payment_status=payment_status
+            )
         )
 
         assert gateway.consultar_status(_fake_pagamento(id_externo="cs_1")) == esperado
@@ -463,7 +528,10 @@ class TestConsultarStatus:
         def _levanta(*_a, **_k):
             raise stripe.APIConnectionError("falha de rede")
 
-        with patch.object(gateway._client.v1.checkout.sessions, "retrieve", _levanta), pytest.raises(ConsultaFalhou):
+        with (
+            patch.object(gateway._client.v1.checkout.sessions, "retrieve", _levanta),
+            pytest.raises(ConsultaFalhou),
+        ):
             gateway.consultar_status(_fake_pagamento(id_externo="cs_2"))
 
 
@@ -524,11 +592,16 @@ class TestIdTransacao:
 
     def test_consultar_id_transacao_le_a_sessao(self):
         gateway = StripeGateway()
-        gateway._client.v1.checkout.sessions.retrieve = lambda *_a, **_k: SimpleNamespace(  # noqa: SLF001
-            payment_intent="pi_456"
+        gateway._client.v1.checkout.sessions.retrieve = lambda *_a, **_k: (
+            SimpleNamespace(  # noqa: SLF001
+                payment_intent="pi_456"
+            )
         )
 
-        assert gateway.consultar_id_transacao(SimpleNamespace(pk=1, id_externo="cs_1")) == "pi_456"
+        assert (
+            gateway.consultar_id_transacao(SimpleNamespace(pk=1, id_externo="cs_1"))
+            == "pi_456"
+        )
 
     def test_consultar_id_transacao_falha_vira_consulta_falhou(self):
         import stripe
@@ -571,7 +644,9 @@ class TestEstornar:
         }
         assert "amount" not in params  # total, não parcial
         assert options == {"idempotency_key": "pagamento-7-refund-total"}
-        assert chamadas[1] == chamadas[0]  # mesma chave: a Stripe devolve o mesmo Refund
+        assert (
+            chamadas[1] == chamadas[0]
+        )  # mesma chave: a Stripe devolve o mesmo Refund
 
     def test_erro_da_stripe_vira_estorno_falhou(self):
         import stripe
@@ -579,7 +654,9 @@ class TestEstornar:
         from gnp_lms.pagamentos.gateways import EstornoFalhou
 
         def _falha(*_a, **_k):
-            raise stripe.InvalidRequestError("charge_already_refunded", "payment_intent")
+            raise stripe.InvalidRequestError(
+                "charge_already_refunded", "payment_intent"
+            )
 
         gateway = StripeGateway()
         gateway._client.v1.refunds.create = _falha  # noqa: SLF001

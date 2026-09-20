@@ -98,7 +98,14 @@ class PromocaoItemAdmin(admin.ModelAdmin):
 
 @admin.register(Pedido)
 class PedidoAdmin(admin.ModelAdmin):
-    list_display = ["id", "usuario", "carrinho", "preco", "data_criacao", "data_atualizacao"]
+    list_display = [
+        "id",
+        "usuario",
+        "carrinho",
+        "preco",
+        "data_criacao",
+        "data_atualizacao",
+    ]
     search_fields = ["usuario__nome", "usuario__email"]
     ordering = ["-data_criacao"]
     inlines = [PedidoItemInline, PedidoDescontoInline, PedidoHistoricoInline]

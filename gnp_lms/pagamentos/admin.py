@@ -40,7 +40,10 @@ class PagamentoAdmin(admin.ModelAdmin):
         autorizados a mexer em dinheiro vejam a ação."""
         return request.user.has_perm("pagamentos.estornar_pagamento")
 
-    @admin.action(description="Estornar totalmente os pagamentos selecionados", permissions=["estornar"])
+    @admin.action(
+        description="Estornar totalmente os pagamentos selecionados",
+        permissions=["estornar"],
+    )
     def estornar_total(self, request, queryset):
         """Dispara o estorno total no provedor (ver
         services.solicitar_estorno_total). Ação irreversível, por isso passa
@@ -58,7 +61,9 @@ class PagamentoAdmin(admin.ModelAdmin):
         # sobrar nada a confirmar) e nunca chegam ao provedor.
         for pagamento in queryset:
             if not pagamento.pode_ser_estornado:
-                self.message_user(request, self._motivo_recusa(pagamento), messages.ERROR)
+                self.message_user(
+                    request, self._motivo_recusa(pagamento), messages.ERROR
+                )
         if not estornaveis:
             return None
 
@@ -80,12 +85,18 @@ class PagamentoAdmin(admin.ModelAdmin):
             try:
                 # Revalida sob lock: o webhook de estorno pode ter chegado
                 # entre a confirmação e o clique.
-                refund_id = services.solicitar_estorno_total(pagamento.pk, usuario_id=request.user.pk)
+                refund_id = services.solicitar_estorno_total(
+                    pagamento.pk, usuario_id=request.user.pk
+                )
             except services.EstornoNaoPermitido as exc:
                 self.message_user(request, str(exc), messages.ERROR)
                 continue
             except EstornoFalhou:
-                logger.warning("Falha ao solicitar o estorno do pagamento #%s.", pagamento.pk, exc_info=True)
+                logger.warning(
+                    "Falha ao solicitar o estorno do pagamento #%s.",
+                    pagamento.pk,
+                    exc_info=True,
+                )
                 self.message_user(
                     request,
                     f"Pagamento #{pagamento.pk}: o provedor não aceitou o estorno. Tente novamente em "
@@ -93,7 +104,11 @@ class PagamentoAdmin(admin.ModelAdmin):
                     messages.ERROR,
                 )
                 continue
-            self.log_change(request, pagamento, f"Estorno total solicitado ao provedor (refund {refund_id}).")
+            self.log_change(
+                request,
+                pagamento,
+                f"Estorno total solicitado ao provedor (refund {refund_id}).",
+            )
             solicitados += 1
 
         if solicitados:

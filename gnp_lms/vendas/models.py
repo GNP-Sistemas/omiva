@@ -164,7 +164,9 @@ class PedidoCarrinhoBase(models.Model):
             (acrescimo.valor for item in itens for acrescimo in item.acrescimos.all()),
             Decimal("0.00"),
         )
-        desconto_pedido = sum((desconto.valor for desconto in self.descontos.all()), Decimal("0.00"))
+        desconto_pedido = sum(
+            (desconto.valor for desconto in self.descontos.all()), Decimal("0.00")
+        )
         preco = subtotal - desconto_itens + acrescimo_itens - desconto_pedido
         self.preco = max(preco, Decimal("0.00"))
         self.save(update_fields=["preco", "data_atualizacao"])
@@ -204,9 +206,13 @@ class Cupom(models.Model):
     codigo = models.CharField(max_length=50, unique=True, verbose_name="Código")
     tipo = models.CharField(max_length=10, choices=TIPO_DESCONTO_CHOICES)
     valor = models.DecimalField(max_digits=10, decimal_places=2)
-    data_inicio = models.DateTimeField(blank=True, null=True, verbose_name="Data início")
+    data_inicio = models.DateTimeField(
+        blank=True, null=True, verbose_name="Data início"
+    )
     data_fim = models.DateTimeField(blank=True, null=True)
-    uso_maximo = models.PositiveIntegerField(blank=True, null=True, verbose_name="Uso máximo")
+    uso_maximo = models.PositiveIntegerField(
+        blank=True, null=True, verbose_name="Uso máximo"
+    )
     ativo = models.BooleanField(default=True)
     data_criacao = models.DateTimeField(auto_now_add=True)
 
@@ -271,7 +277,9 @@ class Promocao(models.Model):
     descricao = models.TextField(blank=True, verbose_name="Descrição")
     tipo = models.CharField(max_length=10, choices=TIPO_DESCONTO_CHOICES)
     valor = models.DecimalField(max_digits=10, decimal_places=2)
-    data_inicio = models.DateTimeField(blank=True, null=True, verbose_name="Data início")
+    data_inicio = models.DateTimeField(
+        blank=True, null=True, verbose_name="Data início"
+    )
     data_fim = models.DateTimeField(blank=True, null=True)
     ativo = models.BooleanField(default=True)
     data_criacao = models.DateTimeField(auto_now_add=True)
@@ -288,7 +296,10 @@ class Promocao(models.Model):
         Já quantizado em centavos (ROUND_HALF_UP): é o valor exibido na
         vitrine e o que o carrinho precisa cobrar, então o arredondamento
         acontece uma única vez, aqui."""
-        return max(quantizar_valor(Decimal(preco) - self.calcular_desconto(preco)), Decimal("0.00"))
+        return max(
+            quantizar_valor(Decimal(preco) - self.calcular_desconto(preco)),
+            Decimal("0.00"),
+        )
 
     def calcular_desconto(self, preco):
         """Valor de desconto desta promoção sobre `preco`, quantizado em
@@ -309,7 +320,9 @@ class Promocao(models.Model):
         campo = _campo_do_produto(produto)
         melhor = None
         menor_preco = Decimal(produto.preco)
-        itens = PromocaoItem.objects.filter(**{campo: produto}).select_related("promocao")
+        itens = PromocaoItem.objects.filter(**{campo: produto}).select_related(
+            "promocao"
+        )
         for item in itens:
             promocao = item.promocao
             if not promocao.vigente:
@@ -433,17 +446,27 @@ class Pedido(PedidoCarrinhoBase):
 
         for item in self.itens.all():
             if item.modulo_id:
-                ModuloUsuario.objects.get_or_create(usuario=self.usuario, modulo=item.modulo)
+                ModuloUsuario.objects.get_or_create(
+                    usuario=self.usuario, modulo=item.modulo
+                )
                 self._conceder_acesso_aulas(item.modulo)
             elif item.arquivo_id:
-                ArquivoUsuario.objects.get_or_create(usuario=self.usuario, arquivo=item.arquivo)
+                ArquivoUsuario.objects.get_or_create(
+                    usuario=self.usuario, arquivo=item.arquivo
+                )
             elif item.pacote_id:
-                PacoteUsuario.objects.get_or_create(usuario=self.usuario, pacote=item.pacote)
+                PacoteUsuario.objects.get_or_create(
+                    usuario=self.usuario, pacote=item.pacote
+                )
                 for modulo in item.pacote.modulos.all():
-                    ModuloUsuario.objects.get_or_create(usuario=self.usuario, modulo=modulo)
+                    ModuloUsuario.objects.get_or_create(
+                        usuario=self.usuario, modulo=modulo
+                    )
                     self._conceder_acesso_aulas(modulo)
                 for arquivo in item.pacote.arquivos.all():
-                    ArquivoUsuario.objects.get_or_create(usuario=self.usuario, arquivo=arquivo)
+                    ArquivoUsuario.objects.get_or_create(
+                        usuario=self.usuario, arquivo=arquivo
+                    )
 
     def _conceder_acesso_aulas(self, modulo):
         """Libera todas as aulas do módulo para o usuário do pedido."""
@@ -499,9 +522,11 @@ class Pedido(PedidoCarrinhoBase):
         # import no topo do módulo criaria um ciclo.
         from gnp_lms.pagamentos.models import Pagamento
 
-        filtro_produto = Q(modulo=modulo) | Q(pacote__modulos=modulo) if modulo else Q(
-            arquivo=arquivo
-        ) | Q(pacote__arquivos=arquivo)
+        filtro_produto = (
+            Q(modulo=modulo) | Q(pacote__modulos=modulo)
+            if modulo
+            else Q(arquivo=arquivo) | Q(pacote__arquivos=arquivo)
+        )
         return (
             PedidoItem.objects.filter(
                 filtro_produto,

@@ -3,7 +3,7 @@ name = "gnp-lms"
 version = "0.1.0"
 description = "Projeto Django para gerenciamento de conteúdo de cursos"
 readme = "README.md"
-license = {text = "Not open source"}
+license = { text = "Not open source" }
 authors = [
   { name = "Gustavo Nelson Paganelli", email = "gustavo@gnpsistemas.com.br" },
 ]

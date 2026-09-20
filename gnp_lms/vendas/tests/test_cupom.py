@@ -247,7 +247,9 @@ class TestCarrinhoCupomAplicarView:
         cupom = CupomFactory(uso_maximo=2)
         for _i in range(2):
             pedido = Pedido.objects.create(usuario=UsuarioFactory())
-            PedidoDesconto.objects.create(pedido=pedido, cupom=cupom, valor=Decimal("1.00"))
+            PedidoDesconto.objects.create(
+                pedido=pedido, cupom=cupom, valor=Decimal("1.00")
+            )
 
         response = _aplicar_cupom(client, cupom.codigo)
 
@@ -269,7 +271,9 @@ class TestCarrinhoCupomAplicarView:
         cupom = CupomFactory(uso_maximo=None)
         for _i in range(50):
             pedido = Pedido.objects.create(usuario=UsuarioFactory())
-            PedidoDesconto.objects.create(pedido=pedido, cupom=cupom, valor=Decimal("1.00"))
+            PedidoDesconto.objects.create(
+                pedido=pedido, cupom=cupom, valor=Decimal("1.00")
+            )
 
         response = _aplicar_cupom(client, cupom.codigo)
 
@@ -344,10 +348,14 @@ class TestCupomUnicoPorCarrinho:
 
         carrinho = _adicionar_modulo_ao_carrinho(client)
         cupom = CupomFactory()
-        CarrinhoDesconto.objects.create(carrinho=carrinho, cupom=cupom, valor=Decimal("1.00"))
+        CarrinhoDesconto.objects.create(
+            carrinho=carrinho, cupom=cupom, valor=Decimal("1.00")
+        )
 
         with pytest.raises(IntegrityError):
-            CarrinhoDesconto.objects.create(carrinho=carrinho, cupom=cupom, valor=Decimal("1.00"))
+            CarrinhoDesconto.objects.create(
+                carrinho=carrinho, cupom=cupom, valor=Decimal("1.00")
+            )
 
     def test_constraint_no_banco_impede_cupom_duplicado_no_pedido(self):
         from django.db import IntegrityError
@@ -357,7 +365,9 @@ class TestCupomUnicoPorCarrinho:
         PedidoDesconto.objects.create(pedido=pedido, cupom=cupom, valor=Decimal("1.00"))
 
         with pytest.raises(IntegrityError):
-            PedidoDesconto.objects.create(pedido=pedido, cupom=cupom, valor=Decimal("1.00"))
+            PedidoDesconto.objects.create(
+                pedido=pedido, cupom=cupom, valor=Decimal("1.00")
+            )
 
 
 class TestDescontoLimitadoAoSubtotal:
@@ -391,7 +401,9 @@ class TestDescontoLimitadoAoSubtotal:
 
         assert response.status_code == HTTPStatus.FOUND
         assert response.url == reverse("vendas:carrinho_detalhar")
-        assert "O valor mínimo para finalizar a compra é R$ 0,50." in _mensagens(response)
+        assert "O valor mínimo para finalizar a compra é R$ 0,50." in _mensagens(
+            response
+        )
         assert not Pedido.objects.exists()
         assert client.session["carrinho_id"] == carrinho.pk
 
@@ -419,12 +431,16 @@ class TestRevalidacaoDoCupomNoCheckout:
         client = self._carrinho_com_cupom(cupom)
         # Outro pedido consome a única vaga enquanto o carrinho esperava.
         outro_pedido = Pedido.objects.create(usuario=UsuarioFactory())
-        PedidoDesconto.objects.create(pedido=outro_pedido, cupom=cupom, valor=Decimal("1.00"))
+        PedidoDesconto.objects.create(
+            pedido=outro_pedido, cupom=cupom, valor=Decimal("1.00")
+        )
 
         response = client.post(reverse("vendas:pedido_checkout"))
 
         assert response.url == reverse("vendas:carrinho_detalhar")
-        assert f"O cupom {cupom.codigo} não está mais disponível." in _mensagens(response)
+        assert f"O cupom {cupom.codigo} não está mais disponível." in _mensagens(
+            response
+        )
         assert Pedido.objects.count() == 1  # só o "outro pedido"
         carrinho = Carrinho.objects.get(pk=client.session["carrinho_id"])
         assert not carrinho.descontos.exists()
@@ -438,7 +454,9 @@ class TestRevalidacaoDoCupomNoCheckout:
 
         response = client.post(reverse("vendas:pedido_checkout"))
 
-        assert f"O cupom {cupom.codigo} não está mais disponível." in _mensagens(response)
+        assert f"O cupom {cupom.codigo} não está mais disponível." in _mensagens(
+            response
+        )
         assert not Pedido.objects.exists()
 
     def test_cupom_valido_no_checkout_gera_pedido_com_desconto(self):
@@ -448,7 +466,9 @@ class TestRevalidacaoDoCupomNoCheckout:
         response = client.post(reverse("vendas:pedido_checkout"))
 
         pedido = Pedido.objects.get()
-        assert response.url == reverse("vendas:pedido_detalhar", kwargs={"pk": pedido.pk})
+        assert response.url == reverse(
+            "vendas:pedido_detalhar", kwargs={"pk": pedido.pk}
+        )
         assert pedido.descontos.get().cupom == cupom
         assert pedido.preco == Decimal("90.00")
 
@@ -482,7 +502,9 @@ class TestConcorrenciaDoUsoMaximo:
             finally:
                 connection.close()
 
-        threads = [threading.Thread(target=checkout, args=(client,)) for client in clientes]
+        threads = [
+            threading.Thread(target=checkout, args=(client,)) for client in clientes
+        ]
         for thread in threads:
             thread.start()
         for thread in threads:

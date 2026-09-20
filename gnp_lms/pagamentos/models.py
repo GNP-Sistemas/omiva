@@ -39,9 +39,13 @@ class Pagamento(models.Model):
         EM_DISPUTA = "em_disputa", "Em disputa"
         ESTORNADO = "estornado", "Estornado"
 
-    pedido = models.ForeignKey(Pedido, on_delete=models.PROTECT, related_name="pagamentos")
+    pedido = models.ForeignKey(
+        Pedido, on_delete=models.PROTECT, related_name="pagamentos"
+    )
     provedor = models.CharField(max_length=20, choices=Provedor.choices)
-    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDENTE)
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.PENDENTE
+    )
     valor = models.DecimalField(max_digits=10, decimal_places=2)
     id_externo = models.CharField(max_length=255, blank=True)
     id_transacao_externo = models.CharField(max_length=255, blank=True)
@@ -98,8 +102,12 @@ class PagamentoEvento(models.Model):
         CHECKOUT = "checkout", "Fluxo de checkout"
         ADMIN = "admin", "Ação administrativa"
 
-    pagamento = models.ForeignKey(Pagamento, on_delete=models.CASCADE, related_name="eventos")
-    origem = models.CharField(max_length=20, choices=Origem.choices, default=Origem.WEBHOOK)
+    pagamento = models.ForeignKey(
+        Pagamento, on_delete=models.CASCADE, related_name="eventos"
+    )
+    origem = models.CharField(
+        max_length=20, choices=Origem.choices, default=Origem.WEBHOOK
+    )
     tipo_evento = models.CharField(max_length=100)
     payload = models.JSONField()
     id_evento_externo = models.CharField(max_length=255, blank=True, default="")

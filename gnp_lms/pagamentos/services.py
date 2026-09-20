@@ -43,6 +43,7 @@ def para_centavos(valor) -> int:
     percentual de desconto) já chegue aqui com exatamente 2 casas."""
     return int(Decimal(valor).quantize(_CENTAVOS, rounding=ROUND_HALF_UP) * 100)
 
+
 # Transições permitidas: status atual -> conjunto de status de destino.
 # RECUSADO, CANCELADO e ESTORNADO são terminais: nada os tira de lá. Uma nova
 # tentativa de pagamento é sempre um Pagamento novo, nunca a reabertura de um
@@ -191,7 +192,9 @@ def reconciliar_pagamento(pagamento_id: int) -> bool:
     with transaction.atomic():
         pagamento = (
             Pagamento.objects.select_for_update(skip_locked=True)
-            .filter(pk=pagamento_id, status=Status.PENDENTE, provedor__in=list(GATEWAYS))
+            .filter(
+                pk=pagamento_id, status=Status.PENDENTE, provedor__in=list(GATEWAYS)
+            )
             .exclude(id_externo="")
             .first()
         )
@@ -211,7 +214,9 @@ def reconciliar_pagamento(pagamento_id: int) -> bool:
             # continuar possível. Falhar nesta consulta não impede a
             # aprovação (o command preencher_id_transacao_externo cobre).
             try:
-                registrar_id_transacao(pagamento, gateway.consultar_id_transacao(pagamento))
+                registrar_id_transacao(
+                    pagamento, gateway.consultar_id_transacao(pagamento)
+                )
             except ConsultaFalhou:
                 logger.warning(
                     "Reconciliação: não foi possível obter o id da transação do pagamento #%s.",
@@ -239,7 +244,9 @@ def reconciliar_pagamento(pagamento_id: int) -> bool:
         return aplicado
 
 
-def reconciliar_pagamentos_pendentes(*, limite: int = 100, minutos: int = 15) -> dict[str, int]:
+def reconciliar_pagamentos_pendentes(
+    *, limite: int = 100, minutos: int = 15
+) -> dict[str, int]:
     """Reconcilia, do mais antigo para o mais novo, até `limite` Pagamentos
     PENDENTE com cobrança no provedor e sem atualização há mais de
     `minutos` (dá tempo de o webhook normal chegar antes de consultarmos).
@@ -279,7 +286,9 @@ def cancelar_pagamentos_sem_cobranca(*, horas: int = 24, limite: int = 100) -> i
     """
     corte = timezone.now() - timedelta(hours=horas)
     ids = list(
-        Pagamento.objects.filter(status=Status.PENDENTE, id_externo="", data_criacao__lt=corte)
+        Pagamento.objects.filter(
+            status=Status.PENDENTE, id_externo="", data_criacao__lt=corte
+        )
         .order_by("data_criacao")
         .values_list("pk", flat=True)[:limite]
     )
@@ -382,7 +391,11 @@ def solicitar_estorno_total(pagamento_id: int, *, usuario_id: int) -> str:
             msg = (
                 f"Pagamento #{pagamento.pk} não pode ser estornado: "
                 f"status {pagamento.get_status_display()!r}"
-                + ("" if pagamento.id_transacao_externo else ", transação no provedor desconhecida")
+                + (
+                    ""
+                    if pagamento.id_transacao_externo
+                    else ", transação no provedor desconhecida"
+                )
                 + "."
             )
             raise EstornoNaoPermitido(msg)

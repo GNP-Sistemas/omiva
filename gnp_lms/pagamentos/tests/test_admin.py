@@ -57,7 +57,9 @@ class GatewayEstornoFake(PagamentoGateway):
 def _staff(*codenames):
     usuario = UsuarioFactory(is_staff=True)
     usuario.user_permissions.set(
-        Permission.objects.filter(content_type__app_label="pagamentos", codename__in=codenames)
+        Permission.objects.filter(
+            content_type__app_label="pagamentos", codename__in=codenames
+        )
     )
     return usuario
 
@@ -132,7 +134,11 @@ class TestPermissao:
         with patch("gnp_lms.pagamentos.services.obter_gateway", return_value=gateway):
             admin_client.post(
                 URL_CHANGELIST,
-                data={"action": "estornar_total", "_selected_action": [pagamento.pk], "confirmar": "sim"},
+                data={
+                    "action": "estornar_total",
+                    "_selected_action": [pagamento.pk],
+                    "confirmar": "sim",
+                },
             )
 
         assert gateway.estornados == [pagamento.pk]
@@ -140,7 +146,9 @@ class TestPermissao:
 
 class TestEstornarTotal:
     def test_pendente_e_recusado_sem_chamar_o_provedor(self, client, operador):
-        pagamento = PagamentoFactory(status=Status.PENDENTE, id_transacao_externo="pi_1")
+        pagamento = PagamentoFactory(
+            status=Status.PENDENTE, id_transacao_externo="pi_1"
+        )
         gateway = GatewayEstornoFake()
 
         response = _post_action(client, gateway, pagamento, confirmar=True)
@@ -148,7 +156,10 @@ class TestEstornarTotal:
         assert response.status_code == HTTPStatus.FOUND
         assert gateway.estornados == []
         assert not pagamento.eventos.exists()
-        assert any("não pode ser estornado" in m and "pendente" in m for m in _mensagens(response))
+        assert any(
+            "não pode ser estornado" in m and "pendente" in m
+            for m in _mensagens(response)
+        )
 
     def test_aprovado_sem_id_transacao_e_recusado(self, client, operador):
         pagamento = _aprovado(id_transacao_externo="")
@@ -166,7 +177,9 @@ class TestEstornarTotal:
         response = _post_action(client, gateway, pagamento)
 
         assert response.status_code == HTTPStatus.OK
-        assert "admin/pagamentos/pagamento/estornar_total_confirmacao.html" in [t.name for t in response.templates]
+        assert "admin/pagamentos/pagamento/estornar_total_confirmacao.html" in [
+            t.name for t in response.templates
+        ]
         assert gateway.estornados == []
         conteudo = response.content.decode()
         assert f"#{pagamento.pedido_id}" in conteudo
@@ -174,7 +187,9 @@ class TestEstornarTotal:
         assert "100,00" in conteudo or "100.00" in conteudo
         assert 'name="confirmar" value="sim"' in conteudo
 
-    def test_aprovado_confirmado_chama_estornar_uma_vez_e_registra(self, client, operador):
+    def test_aprovado_confirmado_chama_estornar_uma_vez_e_registra(
+        self, client, operador
+    ):
         pagamento = _aprovado()
         gateway = GatewayEstornoFake()
 
@@ -190,13 +205,19 @@ class TestEstornarTotal:
         evento = pagamento.eventos.get()
         assert evento.origem == PagamentoEvento.Origem.ADMIN
         assert evento.tipo_evento == "app.estorno_solicitado"
-        assert evento.payload == {"refund_id": f"re_{pagamento.pk}", "usuario_id": operador.pk}
+        assert evento.payload == {
+            "refund_id": f"re_{pagamento.pk}",
+            "usuario_id": operador.pk,
+        }
 
         log = LogEntry.objects.get(object_id=str(pagamento.pk))
         assert log.user == operador
         assert f"re_{pagamento.pk}" in log.change_message
 
-        assert any("Estorno solicitado" in m and "Stripe confirmar" in m for m in _mensagens(response))
+        assert any(
+            "Estorno solicitado" in m and "Stripe confirmar" in m
+            for m in _mensagens(response)
+        )
 
     def test_rodar_duas_vezes_gera_o_mesmo_refund_id(self, client, operador):
         """Enquanto o webhook não confirma, o pagamento segue APROVADO e a

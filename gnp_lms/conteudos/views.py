@@ -3,7 +3,6 @@ import uuid
 from django.contrib.auth.mixins import PermissionRequiredMixin
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.utils.text import slugify
-from gnp_lms.conteudos.mixins import ArquivoUsuarioLiberadoMixin
 from gnp_lms.conteudos.mixins import ModuloUsuarioLiberadoMixin
 from gnp_lms.conteudos.mixins import AulaUsuarioLiberadoMixin
 
@@ -21,7 +20,6 @@ from gnp_lms.conteudos.models import Aula
 from gnp_lms.conteudos.models import Video
 from gnp_lms.conteudos.models import Arquivo
 from gnp_lms.conteudos.models import AulaArquivo
-from gnp_lms.conteudos.models import AulaUsuario
 from gnp_lms.conteudos.models import Modulo
 from gnp_lms.conteudos.models import ModuloArquivo
 from gnp_lms.conteudos.models import ModuloUsuario
@@ -66,7 +64,8 @@ class ModuloDetalharView(DetailView):
             )
             context["possui_modulo"] = self.request.user.is_superuser or (
                 ModuloUsuario.objects.filter(
-                    usuario=self.request.user, modulo=self.object,
+                    usuario=self.request.user,
+                    modulo=self.object,
                 ).exists()
             )
         return context
@@ -98,7 +97,8 @@ class ModuloAtualizarView(PermissionRequiredMixin, UpdateView):
         arquivos_remover_ids = self.request.POST.getlist("arquivos_remover")
         if arquivos_remover_ids:
             arquivos_remover = Arquivo.objects.filter(
-                pk__in=arquivos_remover_ids, modulo_arquivos__modulo=self.object,
+                pk__in=arquivos_remover_ids,
+                modulo_arquivos__modulo=self.object,
             )
             for arquivo in arquivos_remover:
                 arquivo.arquivo_url.delete(save=False)
@@ -130,26 +130,32 @@ class ModuloExcluirView(PermissionRequiredMixin, DeleteView):
     success_url = reverse_lazy("conteudos:modulo_listar")
     permission_required = ["conteudos.delete_modulo"]
 
+
 class ModuloUsuarioListarView(LoginRequiredMixin, ListView):
     model = Modulo
     template_name = "conteudos/modulo_usuario_listar.html"
     context_object_name = "modulos"
-    
+
     def get_queryset(self):
         return Modulo.objects.filter(usuarios=self.request.user)
 
-class ModuloUsuarioDetalharView(LoginRequiredMixin, ModuloUsuarioLiberadoMixin, DetailView):
+
+class ModuloUsuarioDetalharView(
+    LoginRequiredMixin, ModuloUsuarioLiberadoMixin, DetailView
+):
     model = ModuloUsuario
     template_name = "conteudos/modulo_usuario_detalhar.html"
     context_object_name = "modulo"
+
 
 class AulaUsuarioListarView(LoginRequiredMixin, AulaUsuarioLiberadoMixin, ListView):
     model = Aula
     template_name = "conteudos/aula_usuario_listar.html"
     context_object_name = "aulas"
 
+
 class AulaUsuarioEstudarView(LoginRequiredMixin, AulaUsuarioLiberadoMixin, DetailView):
-    model = Aula # Não tem necessidade de acessar AulaUsuario, pois a verificação de liberação já é feita pelo mixin AulaUsuarioLiberadoMixin
+    model = Aula  # Não tem necessidade de acessar AulaUsuario, pois a verificação de liberação já é feita pelo mixin AulaUsuarioLiberadoMixin
     template_name = "conteudos/aula_usuario_estudar.html"
     context_object_name = "aula"
 
@@ -160,10 +166,12 @@ class AulaListarAdminView(LoginRequiredMixin, PermissionRequiredMixin, ListView)
     context_object_name = "aulas"
     permission_required = ["conteudos.view_aula"]
 
+
 class AulaDetalharView(LoginRequiredMixin, AulaUsuarioLiberadoMixin, DetailView):
     model = Aula
     template_name = "conteudos/aula_detalhar.html"
     context_object_name = "aula"
+
 
 class AulaCriarView(LoginRequiredMixin, PermissionRequiredMixin, CreateView):
     model = Aula
@@ -192,7 +200,8 @@ class AulaUpdateView(LoginRequiredMixin, PermissionRequiredMixin, UpdateView):
         arquivos_remover_ids = self.request.POST.getlist("arquivos_remover")
         if arquivos_remover_ids:
             arquivos_remover = Arquivo.objects.filter(
-                pk__in=arquivos_remover_ids, aula_arquivos__aula=self.object,
+                pk__in=arquivos_remover_ids,
+                aula_arquivos__aula=self.object,
             )
             for arquivo in arquivos_remover:
                 arquivo.arquivo_url.delete(save=False)
@@ -218,7 +227,8 @@ class AulaUpdateView(LoginRequiredMixin, PermissionRequiredMixin, UpdateView):
         videos_remover_ids = self.request.POST.getlist("videos_remover")
         if videos_remover_ids:
             videos_remover = Video.objects.filter(
-                pk__in=videos_remover_ids, aula=self.object,
+                pk__in=videos_remover_ids,
+                aula=self.object,
             )
             for video_remover in videos_remover:
                 video_remover.video_url.delete(save=False)

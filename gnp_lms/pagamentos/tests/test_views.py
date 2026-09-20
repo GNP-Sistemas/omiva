@@ -47,7 +47,9 @@ class GatewayFake(PagamentoGateway):
     ):
         self.evento = evento
         self.invalido = invalido
-        self.cobranca = cobranca or CobrancaCriada(id_externo="cs_nova", client_secret="secret_nova")
+        self.cobranca = cobranca or CobrancaCriada(
+            id_externo="cs_nova", client_secret="secret_nova"
+        )
         self.recuperada = recuperada
         self.criar_falha = criar_falha
         self.recuperar_falha = recuperar_falha
@@ -120,7 +122,9 @@ class TestPagamentoIniciarView:
         response = _post_iniciar(client, gateway, pedido)
 
         assert response.status_code == HTTPStatus.OK
-        assert "pagamentos/pagamento_checkout_stripe.html" in [t.name for t in response.templates]
+        assert "pagamentos/pagamento_checkout_stripe.html" in [
+            t.name for t in response.templates
+        ]
         assert response.context["client_secret"] == "secret_nova"
         pagamento = Pagamento.objects.get()
         assert pagamento.status == Status.PENDENTE
@@ -137,7 +141,9 @@ class TestPagamentoIniciarView:
         response = _post_iniciar(client, gateway, pedido)
 
         assert response.status_code == HTTPStatus.FOUND
-        assert response.url == reverse("vendas:pedido_detalhar", kwargs={"pk": pedido.pk})
+        assert response.url == reverse(
+            "vendas:pedido_detalhar", kwargs={"pk": pedido.pk}
+        )
         assert "Este pedido já está pago." in _mensagens(response)
         assert pedido.pagamentos.count() == 1
         assert gateway.criadas == []
@@ -158,7 +164,9 @@ class TestPagamentoIniciarView:
         """Duplo clique/refresh/duas abas: uma única Checkout Session."""
         pedido = PedidoFactory(preco=Decimal("100.00"))
         client.force_login(pedido.usuario)
-        gateway = GatewayFake(recuperada=CobrancaCriada(id_externo="cs_nova", client_secret="secret_nova"))
+        gateway = GatewayFake(
+            recuperada=CobrancaCriada(id_externo="cs_nova", client_secret="secret_nova")
+        )
 
         primeira = _post_iniciar(client, gateway, pedido)
         segunda = _post_iniciar(client, gateway, pedido)
@@ -196,7 +204,10 @@ class TestPagamentoIniciarView:
         response = _post_iniciar(client, gateway, pedido)
 
         assert response.status_code == HTTPStatus.FOUND
-        assert "Não foi possível iniciar o pagamento agora. Tente novamente em instantes." in _mensagens(response)
+        assert (
+            "Não foi possível iniciar o pagamento agora. Tente novamente em instantes."
+            in _mensagens(response)
+        )
         antigo.refresh_from_db()
         assert antigo.status == Status.PENDENTE
         assert pedido.pagamentos.count() == 1
@@ -221,7 +232,10 @@ class TestPagamentoIniciarView:
         response = _post_iniciar(client, GatewayFake(criar_falha=True), pedido)
 
         assert response.status_code == HTTPStatus.FOUND
-        assert "Não foi possível iniciar o pagamento agora. Tente novamente em instantes." in _mensagens(response)
+        assert (
+            "Não foi possível iniciar o pagamento agora. Tente novamente em instantes."
+            in _mensagens(response)
+        )
         pagamento = Pagamento.objects.get()
         assert pagamento.status == Status.CANCELADO
         assert pagamento.eventos.get().tipo_evento == "cobranca_falhou"
@@ -229,7 +243,11 @@ class TestPagamentoIniciarView:
     def test_provedor_com_url_de_pagamento_redireciona(self, client):
         pedido = PedidoFactory(preco=Decimal("100.00"))
         client.force_login(pedido.usuario)
-        gateway = GatewayFake(cobranca=CobrancaCriada(id_externo="x", url_pagamento="https://pagar.example.com/x"))
+        gateway = GatewayFake(
+            cobranca=CobrancaCriada(
+                id_externo="x", url_pagamento="https://pagar.example.com/x"
+            )
+        )
 
         response = _post_iniciar(client, gateway, pedido)
 
@@ -249,7 +267,9 @@ class TestPagamentoIniciarViewRateLimit:
     def test_decimo_primeiro_post_no_minuto_recebe_429(self, client):
         pedido = PedidoFactory(preco=Decimal("100.00"))
         client.force_login(pedido.usuario)
-        gateway = GatewayFake(recuperada=CobrancaCriada(id_externo="cs_nova", client_secret="secret_nova"))
+        gateway = GatewayFake(
+            recuperada=CobrancaCriada(id_externo="cs_nova", client_secret="secret_nova")
+        )
 
         for _ in range(10):
             response = _post_iniciar(client, gateway, pedido)
@@ -262,21 +282,27 @@ class TestPagamentoIniciarViewRateLimit:
     def test_usuarios_diferentes_nao_compartilham_o_balde(self, client):
         pedido = PedidoFactory(preco=Decimal("100.00"))
         client.force_login(pedido.usuario)
-        gateway = GatewayFake(recuperada=CobrancaCriada(id_externo="cs_nova", client_secret="secret_nova"))
+        gateway = GatewayFake(
+            recuperada=CobrancaCriada(id_externo="cs_nova", client_secret="secret_nova")
+        )
         for _ in range(10):
             _post_iniciar(client, gateway, pedido)
 
         outro_pedido = PedidoFactory(preco=Decimal("100.00"))
         outro_client = Client()
         outro_client.force_login(outro_pedido.usuario)
-        outro_gateway = GatewayFake(cobranca=CobrancaCriada(id_externo="cs_outro", client_secret="secret_outro"))
+        outro_gateway = GatewayFake(
+            cobranca=CobrancaCriada(id_externo="cs_outro", client_secret="secret_outro")
+        )
 
         response = _post_iniciar(outro_client, outro_gateway, outro_pedido)
 
         assert response.status_code == HTTPStatus.OK
 
 
-def _evento(pagamento, status, *, tipo_evento="checkout.session.completed", id_evento="evt_1"):
+def _evento(
+    pagamento, status, *, tipo_evento="checkout.session.completed", id_evento="evt_1"
+):
     return EventoWebhook(
         id_externo=pagamento.id_externo,
         status=status,
@@ -298,14 +324,22 @@ class TestPagamentoWebhookView:
         assert response.status_code == HTTPStatus.BAD_REQUEST
 
     def test_provedor_desconhecido_retorna_400(self, client):
-        url = reverse("pagamentos:pagamento_webhook", kwargs={"provedor": "inexistente"})
+        url = reverse(
+            "pagamentos:pagamento_webhook", kwargs={"provedor": "inexistente"}
+        )
 
         response = client.post(url, data="{}", content_type="application/json")
 
         assert response.status_code == HTTPStatus.BAD_REQUEST
 
     def test_evento_ignorado_retorna_200_sem_tocar_no_banco(self, client):
-        evento = EventoWebhook(id_externo="", status=Status.PENDENTE, tipo_evento="x", payload={}, ignorar=True)
+        evento = EventoWebhook(
+            id_externo="",
+            status=Status.PENDENTE,
+            tipo_evento="x",
+            payload={},
+            ignorar=True,
+        )
 
         response = _post_webhook(client, GatewayFake(evento))
 
@@ -315,14 +349,20 @@ class TestPagamentoWebhookView:
     def test_aprovado_concede_acesso(self, client):
         pagamento = PagamentoFactory()
         modulo = ModuloFactory()
-        PedidoItem.objects.create(pedido=pagamento.pedido, modulo=modulo, preco=modulo.preco)
+        PedidoItem.objects.create(
+            pedido=pagamento.pedido, modulo=modulo, preco=modulo.preco
+        )
 
-        response = _post_webhook(client, GatewayFake(_evento(pagamento, Status.APROVADO)))
+        response = _post_webhook(
+            client, GatewayFake(_evento(pagamento, Status.APROVADO))
+        )
 
         assert response.status_code == HTTPStatus.OK
         pagamento.refresh_from_db()
         assert pagamento.status == Status.APROVADO
-        assert ModuloUsuario.objects.filter(usuario=pagamento.pedido.usuario, modulo=modulo).exists()
+        assert ModuloUsuario.objects.filter(
+            usuario=pagamento.pedido.usuario, modulo=modulo
+        ).exists()
         assert pagamento.eventos.get().id_evento_externo == "evt_1"
 
     def test_aprovado_grava_o_id_da_transacao(self, client):
@@ -362,7 +402,9 @@ class TestPagamentoWebhookView:
         assert pagamento.id_transacao_externo == "pi_resend"
 
     def test_id_da_transacao_nao_e_sobrescrito(self, client):
-        pagamento = PagamentoFactory(status=Status.APROVADO, id_transacao_externo="pi_original")
+        pagamento = PagamentoFactory(
+            status=Status.APROVADO, id_transacao_externo="pi_original"
+        )
         evento = EventoWebhook(
             id_externo=pagamento.id_externo,
             status=Status.APROVADO,
@@ -395,7 +437,12 @@ class TestPagamentoWebhookView:
         assert pagamento.status == Status.ESTORNADO
 
     def test_pagamento_desconhecido_retorna_404(self, client):
-        evento = EventoWebhook(id_externo="cs_nao_existe", status=Status.APROVADO, tipo_evento="x", payload={})
+        evento = EventoWebhook(
+            id_externo="cs_nao_existe",
+            status=Status.APROVADO,
+            tipo_evento="x",
+            payload={},
+        )
 
         response = _post_webhook(client, GatewayFake(evento))
 
@@ -419,7 +466,10 @@ class TestPagamentoWebhookView:
         Stripe não deve reenviar o evento."""
         pagamento = PagamentoFactory(status=Status.ESTORNADO)
 
-        response = _post_webhook(client, GatewayFake(_evento(pagamento, Status.APROVADO, id_evento="evt_resend")))
+        response = _post_webhook(
+            client,
+            GatewayFake(_evento(pagamento, Status.APROVADO, id_evento="evt_resend")),
+        )
 
         assert response.status_code == HTTPStatus.OK
         pagamento.refresh_from_db()
@@ -429,12 +479,36 @@ class TestPagamentoWebhookView:
     def test_eventos_de_estorno_fora_de_ordem_nao_reconcedem_acesso(self, client):
         pagamento = PagamentoFactory(status=Status.APROVADO)
         modulo = ModuloFactory()
-        PedidoItem.objects.create(pedido=pagamento.pedido, modulo=modulo, preco=modulo.preco)
+        PedidoItem.objects.create(
+            pedido=pagamento.pedido, modulo=modulo, preco=modulo.preco
+        )
         pagamento.pedido.conceder_acesso()
 
-        _post_webhook(client, GatewayFake(_evento(pagamento, Status.ESTORNADO, tipo_evento="refund.created", id_evento="evt_a")))
-        _post_webhook(client, GatewayFake(_evento(pagamento, Status.APROVADO, tipo_evento="refund.updated", id_evento="evt_b")))
+        _post_webhook(
+            client,
+            GatewayFake(
+                _evento(
+                    pagamento,
+                    Status.ESTORNADO,
+                    tipo_evento="refund.created",
+                    id_evento="evt_a",
+                )
+            ),
+        )
+        _post_webhook(
+            client,
+            GatewayFake(
+                _evento(
+                    pagamento,
+                    Status.APROVADO,
+                    tipo_evento="refund.updated",
+                    id_evento="evt_b",
+                )
+            ),
+        )
 
         pagamento.refresh_from_db()
         assert pagamento.status == Status.ESTORNADO
-        assert not ModuloUsuario.objects.filter(usuario=pagamento.pedido.usuario, modulo=modulo).exists()
+        assert not ModuloUsuario.objects.filter(
+            usuario=pagamento.pedido.usuario, modulo=modulo
+        ).exists()

@@ -29,7 +29,15 @@ def _validar_periodo_e_valor(cleaned_data, add_error):
 class CupomForm(forms.ModelForm):
     class Meta:
         model = Cupom
-        fields = ["codigo", "tipo", "valor", "data_inicio", "data_fim", "uso_maximo", "ativo"]
+        fields = [
+            "codigo",
+            "tipo",
+            "valor",
+            "data_inicio",
+            "data_fim",
+            "uso_maximo",
+            "ativo",
+        ]
         widgets = _DATA_WIDGETS
 
     def clean(self):
@@ -41,7 +49,15 @@ class CupomForm(forms.ModelForm):
 class PromocaoForm(forms.ModelForm):
     class Meta:
         model = Promocao
-        fields = ["nome", "descricao", "tipo", "valor", "data_inicio", "data_fim", "ativo"]
+        fields = [
+            "nome",
+            "descricao",
+            "tipo",
+            "valor",
+            "data_inicio",
+            "data_fim",
+            "ativo",
+        ]
         widgets = _DATA_WIDGETS
 
     def clean(self):

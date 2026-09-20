@@ -31,9 +31,7 @@
               <td>{{ promocao.nome }}</td>
               <td>{{ promocao.get_tipo_display }}</td>
               <td>{{ promocao.valor }}</td>
-              <td>
-                {{ promocao.data_inicio|default:"—" }} – {{ promocao.data_fim|default:"—" }}
-              </td>
+              <td>{{ promocao.data_inicio|default:"—" }} – {{ promocao.data_fim|default:"—" }}</td>
               <td>
                 {% if promocao.ativo %}
                   <span class="badge bg-success">{% translate "Sim" %}</span>

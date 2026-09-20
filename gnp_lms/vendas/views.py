@@ -74,14 +74,18 @@ class CarrinhoItemAdicionarView(CarrinhoMixin, View):
         carrinho = self.get_carrinho()
         produto_campo = self._produto_do_post(request)
         if produto_campo is None:
-            messages.error(request, "Informe um módulo, arquivo ou pacote para adicionar.")
+            messages.error(
+                request, "Informe um módulo, arquivo ou pacote para adicionar."
+            )
             return redirect("vendas:carrinho_detalhar")
 
         campo, produto_id = produto_campo
         produto = get_object_or_404(PRODUTO_MODELS[campo], pk=produto_id)
 
         with transaction.atomic():
-            item = CarrinhoItem(carrinho=carrinho, preco=produto.preco, **{campo: produto})
+            item = CarrinhoItem(
+                carrinho=carrinho, preco=produto.preco, **{campo: produto}
+            )
             item.full_clean()
             item.save()
             item.aplicar_promocao_vigente()
@@ -166,7 +170,9 @@ class CarrinhoCupomAplicarView(CarrinhoMixin, View):
         return _redirect_carrinho(request)
 
 
-@method_decorator(ratelimit(key="user", rate="10/m", method="POST", block=True), name="post")
+@method_decorator(
+    ratelimit(key="user", rate="10/m", method="POST", block=True), name="post"
+)
 class PedidoCheckoutView(LoginRequiredMixin, CarrinhoMixin, View):
     """Converte o carrinho atual em um Pedido. O carrinho não é apagado
     (fica como snapshot/rastreabilidade), a sessão apenas passa a apontar
@@ -262,7 +268,9 @@ class PedidoCheckoutView(LoginRequiredMixin, CarrinhoMixin, View):
         for desconto in descontos:
             cupom = Cupom.objects.select_for_update().get(pk=desconto.cupom_id)
             if not cupom.vigente or cupom.esgotado:
-                messages.error(request, f"O cupom {cupom.codigo} não está mais disponível.")
+                messages.error(
+                    request, f"O cupom {cupom.codigo} não está mais disponível."
+                )
                 desconto.delete()
                 carrinho.recalcular_preco()
                 return False
@@ -275,7 +283,9 @@ class PedidoUsuarioListarView(LoginRequiredMixin, ListView):
     context_object_name = "pedidos"
 
     def get_queryset(self):
-        return Pedido.objects.filter(usuario=self.request.user).order_by("-data_criacao")
+        return Pedido.objects.filter(usuario=self.request.user).order_by(
+            "-data_criacao"
+        )
 
 
 class PedidoDetalharView(LoginRequiredMixin, PedidoDoUsuarioMixin, DetailView):
@@ -314,14 +324,18 @@ class PedidoAdminCriarView(PermissionRequiredMixin, View):
         formset = PedidoItemFormSet(request.POST, queryset=PedidoItem.objects.none())
 
         if not (form.is_valid() and formset.is_valid()):
-            return render(request, self.template_name, {"form": form, "formset": formset})
+            return render(
+                request, self.template_name, {"form": form, "formset": formset}
+            )
 
         itens_formulario = [
             item_form for item_form in formset if item_form.instance.produto is not None
         ]
         if not itens_formulario:
             messages.error(request, "Adicione ao menos um item ao pedido.")
-            return render(request, self.template_name, {"form": form, "formset": formset})
+            return render(
+                request, self.template_name, {"form": form, "formset": formset}
+            )
 
         with transaction.atomic():
             pedido = Pedido.objects.create(usuario=form.cleaned_data["usuario"])

@@ -115,7 +115,9 @@ class StripeGateway(PagamentoGateway):
                     "metadata": metadata,
                     "payment_intent_data": {"metadata": metadata},
                 },
-                options={"idempotency_key": f"pagamento-{pagamento.pk}-checkout-session"},
+                options={
+                    "idempotency_key": f"pagamento-{pagamento.pk}-checkout-session"
+                },
             )
         except stripe.StripeError as exc:
             # Cobre erros de rede, autenticação, rate limit, requisição
@@ -124,7 +126,9 @@ class StripeGateway(PagamentoGateway):
             # presa em "pendente" para sempre se não fosse tratada.
             msg = f"Falha ao criar cobrança na Stripe para o pagamento #{pagamento.pk}."
             raise CobrancaFalhou(msg) from exc
-        return CobrancaCriada(id_externo=session.id, client_secret=session.client_secret)
+        return CobrancaCriada(
+            id_externo=session.id, client_secret=session.client_secret
+        )
 
     def recuperar_cobranca(self, pagamento: Pagamento) -> CobrancaCriada | None:
         try:
@@ -135,7 +139,9 @@ class StripeGateway(PagamentoGateway):
                 return None
             client_secret = getattr(session, "client_secret", None)
             if client_secret:
-                return CobrancaCriada(id_externo=session.id, client_secret=client_secret)
+                return CobrancaCriada(
+                    id_externo=session.id, client_secret=client_secret
+                )
             # Sessão aberta, mas sem client_secret para reembutir o Payment
             # Element. Em vez de deixá-la pagável em paralelo a uma nova,
             # expiramos aqui: no máximo uma sessão aberta por pedido.
@@ -179,7 +185,9 @@ class StripeGateway(PagamentoGateway):
                 options={"idempotency_key": f"pagamento-{pagamento.pk}-refund-total"},
             )
         except stripe.StripeError as exc:
-            msg = f"Falha ao solicitar o estorno do pagamento #{pagamento.pk} na Stripe."
+            msg = (
+                f"Falha ao solicitar o estorno do pagamento #{pagamento.pk} na Stripe."
+            )
             raise EstornoFalhou(msg) from exc
         return refund.id
 
@@ -202,7 +210,9 @@ class StripeGateway(PagamentoGateway):
                 # Sessão de valor zero: nunca deveria existir (o checkout
                 # barra pedidos abaixo do mínimo). Não aprovamos sem
                 # cobrança — fica pendente e chama atenção no log.
-                logger.warning("Checkout Session completa sem cobrança (no_payment_required).")
+                logger.warning(
+                    "Checkout Session completa sem cobrança (no_payment_required)."
+                )
             return Pagamento.Status.PENDENTE
         if status == "expired":
             return Pagamento.Status.CANCELADO
@@ -242,8 +252,14 @@ class StripeGateway(PagamentoGateway):
             # para os eventos de Refund, buscamos o Charge na API uma única
             # vez e o usamos tanto para resolver o pagamento_id quanto para
             # saber se o estorno é parcial ou total (Charge.refunded).
-            charge = self._carregar_charge_do_refund(objeto) if tipo_evento in _EVENTOS_REFUND else None
-            pagamento_id = self._resolver_pagamento_id(tipo_evento, objeto, charge=charge)
+            charge = (
+                self._carregar_charge_do_refund(objeto)
+                if tipo_evento in _EVENTOS_REFUND
+                else None
+            )
+            pagamento_id = self._resolver_pagamento_id(
+                tipo_evento, objeto, charge=charge
+            )
             if pagamento_id is None:
                 # Sem o metadata esperado não há como saber a qual Pagamento
                 # o evento se refere; ignoramos em vez de falhar o webhook
@@ -288,7 +304,9 @@ class StripeGateway(PagamentoGateway):
         return _EVENTOS_CHECKOUT_PARA_STATUS.get(tipo_evento, Pagamento.Status.PENDENTE)
 
     @staticmethod
-    def _status_da_disputa(tipo_evento: str, objeto: dict, *, charge: dict | None = None) -> str:
+    def _status_da_disputa(
+        tipo_evento: str, objeto: dict, *, charge: dict | None = None
+    ) -> str:
         if tipo_evento == "refund.failed":
             # O estorno falhou depois de criado: o valor não saiu, o
             # pagamento continua válido. Fica em WARNING porque alguém
@@ -360,7 +378,9 @@ class StripeGateway(PagamentoGateway):
         if pagamento_id is None and tipo_evento.startswith("charge.dispute."):
             payment_intent_id = objeto.get("payment_intent")
             if payment_intent_id:
-                payment_intent = self._client.v1.payment_intents.retrieve(payment_intent_id)
+                payment_intent = self._client.v1.payment_intents.retrieve(
+                    payment_intent_id
+                )
                 pagamento_id = (payment_intent.metadata or {}).get("pagamento_id")
 
         return int(pagamento_id) if pagamento_id is not None else None

@@ -10,7 +10,9 @@ from gnp_lms.pagamentos import services
 
 @shared_task(acks_late=True, soft_time_limit=4 * 60, time_limit=5 * 60)
 def reconciliar_pagamentos_pendentes(limite=100, minutos=15, horas_sem_cobranca=24):
-    resultado = services.reconciliar_pagamentos_pendentes(limite=limite, minutos=minutos)
+    resultado = services.reconciliar_pagamentos_pendentes(
+        limite=limite, minutos=minutos
+    )
     resultado["cancelados_sem_cobranca"] = services.cancelar_pagamentos_sem_cobranca(
         horas=horas_sem_cobranca,
         limite=limite,

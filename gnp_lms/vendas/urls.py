@@ -37,16 +37,32 @@ urlpatterns = [
         name="carrinho_cupom_aplicar",
     ),
     path("carrinho/checkout/", PedidoCheckoutView.as_view(), name="pedido_checkout"),
-    path("pedidos/meus-pedidos/", PedidoUsuarioListarView.as_view(), name="pedido_usuario_listar"),
-    path("pedidos/admin/criar/", PedidoAdminCriarView.as_view(), name="pedido_admin_criar"),
+    path(
+        "pedidos/meus-pedidos/",
+        PedidoUsuarioListarView.as_view(),
+        name="pedido_usuario_listar",
+    ),
+    path(
+        "pedidos/admin/criar/",
+        PedidoAdminCriarView.as_view(),
+        name="pedido_admin_criar",
+    ),
     path("pedidos/<int:pk>/", PedidoDetalharView.as_view(), name="pedido_detalhar"),
     path("cupons/listar/", CupomListarAdminView.as_view(), name="cupom_listar_admin"),
     path("cupons/criar/", CupomCriarView.as_view(), name="cupom_criar"),
-    path("cupons/<int:pk>/editar/", CupomAtualizarView.as_view(), name="cupom_atualizar"),
+    path(
+        "cupons/<int:pk>/editar/", CupomAtualizarView.as_view(), name="cupom_atualizar"
+    ),
     path("cupons/<int:pk>/excluir/", CupomExcluirView.as_view(), name="cupom_excluir"),
-    path("promocoes/listar/", PromocaoListarAdminView.as_view(), name="promocao_listar_admin"),
+    path(
+        "promocoes/listar/",
+        PromocaoListarAdminView.as_view(),
+        name="promocao_listar_admin",
+    ),
     path("promocoes/criar/", PromocaoCriarView.as_view(), name="promocao_criar"),
-    path("promocoes/<int:pk>/", PromocaoDetalharView.as_view(), name="promocao_detalhar"),
+    path(
+        "promocoes/<int:pk>/", PromocaoDetalharView.as_view(), name="promocao_detalhar"
+    ),
     path(
         "promocoes/<int:pk>/editar/",
         PromocaoAtualizarView.as_view(),

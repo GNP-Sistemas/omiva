@@ -22,7 +22,9 @@ class TestVerificarConfiguracaoStripe:
             assert verificar_configuracao_stripe(None) == []
 
     def test_chave_vazia_fora_de_debug_e_erro(self):
-        with override_settings(DEBUG=False, **{**_CHAVES_OK, "STRIPE_WEBHOOK_SECRET": ""}):
+        with override_settings(
+            DEBUG=False, **{**_CHAVES_OK, "STRIPE_WEBHOOK_SECRET": ""}
+        ):
             mensagens = verificar_configuracao_stripe(None)
 
         assert _ids(mensagens) == ["pagamentos.E001"]
@@ -33,11 +35,15 @@ class TestVerificarConfiguracaoStripe:
             assert _ids(verificar_configuracao_stripe(None)) == ["pagamentos.W001"]
 
     def test_chave_de_teste_fora_de_debug_e_aviso(self):
-        with override_settings(DEBUG=False, **{**_CHAVES_OK, "STRIPE_API_KEY": "sk_test_x"}):
+        with override_settings(
+            DEBUG=False, **{**_CHAVES_OK, "STRIPE_API_KEY": "sk_test_x"}
+        ):
             assert _ids(verificar_configuracao_stripe(None)) == ["pagamentos.W002"]
 
     def test_chave_de_teste_em_debug_nao_reclama(self):
-        with override_settings(DEBUG=True, **{**_CHAVES_OK, "STRIPE_API_KEY": "sk_test_x"}):
+        with override_settings(
+            DEBUG=True, **{**_CHAVES_OK, "STRIPE_API_KEY": "sk_test_x"}
+        ):
             assert verificar_configuracao_stripe(None) == []
 
     def test_outro_gateway_nao_exige_chaves_da_stripe(self):

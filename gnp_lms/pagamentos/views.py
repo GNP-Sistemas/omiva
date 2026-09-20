@@ -29,7 +29,9 @@ from gnp_lms.vendas.models import Pedido
 logger = logging.getLogger(__name__)
 
 
-@method_decorator(ratelimit(key="user", rate="10/m", method="POST", block=True), name="post")
+@method_decorator(
+    ratelimit(key="user", rate="10/m", method="POST", block=True), name="post"
+)
 class PagamentoIniciarView(LoginRequiredMixin, View):
     """Cria um Pagamento para o Pedido informado e inicia a cobrança no
     gateway configurado (settings.PAGAMENTOS_GATEWAY_PADRAO).
@@ -70,7 +72,9 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
         gateway = obter_gateway()
 
         pendente = (
-            pedido.pagamentos.filter(provedor=gateway.provedor, status=Pagamento.Status.PENDENTE)
+            pedido.pagamentos.filter(
+                provedor=gateway.provedor, status=Pagamento.Status.PENDENTE
+            )
             .exclude(id_externo="")
             .order_by("-pk")
             .first()
@@ -79,7 +83,9 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
             try:
                 cobranca = gateway.recuperar_cobranca(pendente)
             except CobrancaFalhou:
-                logger.warning("Falha ao recuperar a cobrança do pagamento #%s.", pendente.pk)
+                logger.warning(
+                    "Falha ao recuperar a cobrança do pagamento #%s.", pendente.pk
+                )
                 return self._falha(request, pedido)
             if cobranca is not None:
                 return self._responder(request, gateway, pedido, pendente, cobranca)
@@ -104,12 +110,16 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
         pagamento.full_clean()
         pagamento.save()
         try:
-            cobranca = gateway.criar_cobranca(pagamento, self._return_url(request, pagamento))
+            cobranca = gateway.criar_cobranca(
+                pagamento, self._return_url(request, pagamento)
+            )
         except CobrancaFalhou:
             # A cobrança nunca chegou a existir no provedor: este Pagamento
             # não tem mais como avançar, então é marcado como cancelado em
             # vez de ficar "pendente" para sempre.
-            logger.warning("Falha ao criar cobrança para o pagamento #%s.", pagamento.pk)
+            logger.warning(
+                "Falha ao criar cobrança para o pagamento #%s.", pagamento.pk
+            )
             aplicar_status(
                 pagamento,
                 Pagamento.Status.CANCELADO,
@@ -125,7 +135,9 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
     @staticmethod
     def _return_url(request, pagamento):
         return request.build_absolute_uri(
-            reverse("pagamentos:pagamento_retorno", kwargs={"pagamento_pk": pagamento.pk}),
+            reverse(
+                "pagamentos:pagamento_retorno", kwargs={"pagamento_pk": pagamento.pk}
+            ),
         )
 
     @staticmethod
@@ -169,7 +181,9 @@ class PagamentoRetornoView(LoginRequiredMixin, View):
             pk=kwargs["pagamento_pk"],
             pedido__usuario=request.user,
         )
-        return render(request, "pagamentos/pagamento_retorno.html", {"pagamento": pagamento})
+        return render(
+            request, "pagamentos/pagamento_retorno.html", {"pagamento": pagamento}
+        )
 
 
 @method_decorator(csrf_exempt, name="dispatch")
@@ -216,7 +230,9 @@ class PagamentoWebhookView(View):
 
             if (
                 evento.id_evento_externo
-                and pagamento.eventos.filter(id_evento_externo=evento.id_evento_externo).exists()
+                and pagamento.eventos.filter(
+                    id_evento_externo=evento.id_evento_externo
+                ).exists()
             ):
                 logger.info(
                     "Webhook %s (%s) já processado para o pagamento #%s; ignorando reentrega.",

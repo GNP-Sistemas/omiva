@@ -16,5 +16,9 @@ urlpatterns = [
         PagamentoRetornoView.as_view(),
         name="pagamento_retorno",
     ),
-    path("webhook/<str:provedor>/", PagamentoWebhookView.as_view(), name="pagamento_webhook"),
+    path(
+        "webhook/<str:provedor>/",
+        PagamentoWebhookView.as_view(),
+        name="pagamento_webhook",
+    ),
 ]

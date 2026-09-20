@@ -66,9 +66,7 @@ class TestArquivoUsuarioLiberadoMixin:
         request = rf.get("/fake-url/")
         request.user = arquivo_usuario.usuario
 
-        response = _ArquivoDetailView.as_view()(
-            request, pk=arquivo_usuario.arquivo.pk
-        )
+        response = _ArquivoDetailView.as_view()(request, pk=arquivo_usuario.arquivo.pk)
 
         assert response.status_code == 200
 
@@ -127,9 +125,7 @@ class TestModuloUsuarioLiberadoMixin:
         request.user = posse_de_outro_modulo.usuario
 
         with pytest.raises(PermissionDenied):
-            _ModuloUsuarioDetailView.as_view()(
-                request, pk=outro_registro_sem_posse.pk
-            )
+            _ModuloUsuarioDetailView.as_view()(request, pk=outro_registro_sem_posse.pk)
 
     def test_superuser_acessa_mesmo_sem_registro_de_posse(self, rf):
         modulo_usuario = ModuloUsuarioFactory()

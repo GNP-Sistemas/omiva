@@ -22,9 +22,7 @@
         </p>
       {% endif %}
       <a class="btn btn-brand mt-3"
-         href="{% url 'vendas:pedido_detalhar' pagamento.pedido_id %}">
-        {% translate "Ver pedido" %}
-      </a>
+         href="{% url 'vendas:pedido_detalhar' pagamento.pedido_id %}">{% translate "Ver pedido" %}</a>
     </div>
   </div>
 {% endblock content %}
