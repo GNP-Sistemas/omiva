@@ -33,6 +33,19 @@ class PagamentoAdmin(admin.ModelAdmin):
     ordering = ["-data_criacao"]
     inlines = [PagamentoEventoInline]
     actions = ["estornar_total"]
+    readonly_fields = [
+        "pedido",
+        "provedor",
+        "status",
+        "valor",
+        "id_externo",
+        "id_transacao_externo",
+        "data_criacao",
+        "data_atualizacao",
+    ]
+
+    def has_add_permission(self, request):
+        return False
 
     def has_estornar_permission(self, request):
         """Permissão da action `estornar_total` (ver `allowed_permissions`):
@@ -139,3 +152,13 @@ class PagamentoEventoAdmin(admin.ModelAdmin):
     list_filter = ["origem"]
     search_fields = ["pagamento__id", "tipo_evento"]
     ordering = ["-data_criacao"]
+    readonly_fields = ["pagamento", "origem", "tipo_evento", "payload", "data_criacao"]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
