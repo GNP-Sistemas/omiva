@@ -255,3 +255,59 @@ class TestEstornarTotal:
         assert not pagamento.eventos.exists()
         assert not LogEntry.objects.exists()
         assert any("não aceitou o estorno" in m for m in _mensagens(response))
+
+
+class TestEndurecimentoAdmin:
+    def _superuser(self, client):
+        usuario = UsuarioFactory(is_staff=True, is_superuser=True)
+        client.force_login(usuario)
+        return usuario
+
+    def test_post_de_mudanca_de_status_nao_altera_o_pagamento(self, client):
+        self._superuser(client)
+        pagamento = PagamentoFactory(status=Status.PENDENTE)
+
+        client.post(
+            reverse("admin:pagamentos_pagamento_change", args=[pagamento.pk]),
+            data={"status": Status.APROVADO, "valor": "1.00"},
+        )
+
+        pagamento.refresh_from_db()
+        assert pagamento.status == Status.PENDENTE
+        assert pagamento.valor == 100
+
+    def test_nao_e_possivel_adicionar_pagamento(self, client):
+        self._superuser(client)
+
+        response = client.get(reverse("admin:pagamentos_pagamento_add"))
+
+        assert response.status_code == HTTPStatus.FORBIDDEN
+
+    def test_delete_de_evento_retorna_403(self, client):
+        self._superuser(client)
+        pagamento = PagamentoFactory()
+        evento = PagamentoEvento.objects.create(
+            pagamento=pagamento, origem="webhook", tipo_evento="x", payload={}
+        )
+
+        response = client.post(
+            reverse("admin:pagamentos_pagamentoevento_delete", args=[evento.pk]),
+            data={"post": "yes"},
+        )
+
+        assert response.status_code == HTTPStatus.FORBIDDEN
+        assert PagamentoEvento.objects.filter(pk=evento.pk).exists()
+
+    def test_change_de_evento_retorna_403(self, client):
+        self._superuser(client)
+        pagamento = PagamentoFactory()
+        evento = PagamentoEvento.objects.create(
+            pagamento=pagamento, origem="webhook", tipo_evento="x", payload={}
+        )
+
+        response = client.post(
+            reverse("admin:pagamentos_pagamentoevento_change", args=[evento.pk]),
+            data={"tipo_evento": "y"},
+        )
+
+        assert response.status_code == HTTPStatus.FORBIDDEN
