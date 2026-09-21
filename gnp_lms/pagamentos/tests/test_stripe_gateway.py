@@ -359,6 +359,54 @@ class TestEstornoEDisputa:
 
         assert resultado.ignorar
 
+    def test_erro_da_stripe_ao_buscar_charge_do_refund_propaga_e_loga(self, caplog):
+        """Diferente de criar_cobranca/estornar/consultar_status, o webhook
+        não converte StripeError em exceção de domínio: precisa propagar
+        para a view responder 500 e a Stripe reentregar o evento depois
+        (engolir o erro arriscaria um estorno nunca aplicado)."""
+        import stripe
+
+        evento = _fake_evento(
+            "refund.updated",
+            {"id": "re_9", "status": "succeeded", "charge": "ch_9"},
+        )
+        gateway = StripeGateway()
+        gateway._client.construct_event = lambda *a, **k: evento  # noqa: SLF001
+
+        def _falha(*_a, **_k):
+            raise stripe.APIConnectionError("falha de rede")
+
+        gateway._client.v1.charges.retrieve = _falha  # noqa: SLF001
+
+        with caplog.at_level(logging.ERROR):
+            with pytest.raises(stripe.APIConnectionError):
+                gateway.processar_webhook(_fake_request())
+
+        assert "ch_9" in caplog.text
+
+    def test_erro_da_stripe_ao_buscar_payment_intent_da_disputa_propaga_e_loga(
+        self, caplog
+    ):
+        import stripe
+
+        evento = _fake_evento(
+            "charge.dispute.created",
+            {"id": "dp_9", "payment_intent": "pi_9"},
+        )
+        gateway = StripeGateway()
+        gateway._client.construct_event = lambda *a, **k: evento  # noqa: SLF001
+
+        def _falha(*_a, **_k):
+            raise stripe.APIConnectionError("falha de rede")
+
+        gateway._client.v1.payment_intents.retrieve = _falha  # noqa: SLF001
+
+        with caplog.at_level(logging.ERROR):
+            with pytest.raises(stripe.APIConnectionError):
+                gateway.processar_webhook(_fake_request())
+
+        assert "pi_9" in caplog.text
+
 
 def _fake_pagamento(
     *, pk=1, pedido_id=10, valor=100, email="cliente@example.com", id_externo=""
@@ -446,10 +494,11 @@ class TestRecuperarCobranca:
                 raise erro
             return session
 
+        def _expire(sid, *_args, **kwargs):
+            expiradas.append((sid, kwargs.get("options")))
+
         gateway._client.v1.checkout.sessions.retrieve = _retrieve  # noqa: SLF001
-        gateway._client.v1.checkout.sessions.expire = lambda sid, *a, **k: (
-            expiradas.append(sid)
-        )  # noqa: SLF001
+        gateway._client.v1.checkout.sessions.expire = _expire  # noqa: SLF001
         return gateway, expiradas
 
     def test_sessao_aberta_com_client_secret_e_reaproveitada(self):
@@ -480,8 +529,15 @@ class TestRecuperarCobranca:
             SimpleNamespace(id="cs_3", status="open", client_secret=None)
         )
 
-        assert gateway.recuperar_cobranca(_fake_pagamento(id_externo="cs_3")) is None
-        assert expiradas == ["cs_3"]
+        assert (
+            gateway.recuperar_cobranca(
+                _fake_pagamento(pk=1, id_externo="cs_3")
+            )
+            is None
+        )
+        assert expiradas == [
+            ("cs_3", {"idempotency_key": "pagamento-1-checkout-expire"})
+        ]
 
     def test_erro_da_stripe_vira_cobranca_falhou(self):
         import stripe
@@ -663,3 +719,80 @@ class TestEstornar:
 
         with pytest.raises(EstornoFalhou):
             gateway.estornar(self._pagamento())
+
+
+class TestRetryDeRede:
+    """issue #113: o cliente é configurado com max_network_retries=2, então
+    uma falha de conexão isolada (timeout, reset, DNS) deve ser repetida
+    automaticamente pelo próprio SDK, sem propagar como erro — a
+    idempotency_key de criar_cobranca garante que a repetição não crie uma
+    segunda Checkout Session.
+
+    O mock aqui é no nível mais baixo do SDK (RequestsClient.request, quem
+    de fato faz a chamada HTTP) para exercitar o laço de retry real do
+    stripe-python (stripe._http_client._request_with_retries_internal),
+    e não apenas os métodos de `_client.v1.*` usados nos demais testes
+    deste arquivo.
+    """
+
+    def test_falha_de_conexao_isolada_e_repetida_e_a_cobranca_e_criada(self):
+        import json
+
+        import stripe
+
+        gateway = StripeGateway()
+        http_client = gateway._client._requestor._client  # noqa: SLF001
+        tentativas = []
+
+        def _request_com_uma_falha(method, url, headers, post_data=None):
+            tentativas.append((method, url))
+            if len(tentativas) == 1:
+                raise stripe.APIConnectionError(
+                    "falha de rede simulada", should_retry=True
+                )
+            corpo = json.dumps(
+                {
+                    "id": "cs_retry_1",
+                    "object": "checkout.session",
+                    "client_secret": "secret_retry_1",
+                }
+            ).encode("utf-8")
+            return corpo, 200, {}
+
+        http_client.request = _request_com_uma_falha
+
+        cobranca = gateway.criar_cobranca(
+            _fake_pagamento(pk=99), "https://example.com/retorno"
+        )
+
+        assert len(tentativas) == 2  # 1ª falhou, 2ª (retry) teve sucesso
+        assert cobranca.id_externo == "cs_retry_1"
+        assert cobranca.client_secret == "secret_retry_1"
+
+    def test_falha_de_conexao_persistente_esgota_as_tentativas_e_vira_cobranca_falhou(
+        self,
+    ):
+        """max_network_retries=2: a 1ª tentativa + 2 retries (3 chamadas no
+        total) precisam falhar antes de desistir."""
+        import stripe
+
+        from gnp_lms.pagamentos.gateways import CobrancaFalhou
+
+        gateway = StripeGateway()
+        http_client = gateway._client._requestor._client  # noqa: SLF001
+        tentativas = []
+
+        def _sempre_falha(method, url, headers, post_data=None):
+            tentativas.append((method, url))
+            raise stripe.APIConnectionError(
+                "falha de rede simulada", should_retry=True
+            )
+
+        http_client.request = _sempre_falha
+
+        with pytest.raises(CobrancaFalhou):
+            gateway.criar_cobranca(
+                _fake_pagamento(pk=98), "https://example.com/retorno"
+            )
+
+        assert len(tentativas) == 3  # tentativa original + 2 retries

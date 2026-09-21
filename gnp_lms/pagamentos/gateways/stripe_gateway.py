@@ -86,7 +86,15 @@ class StripeGateway(PagamentoGateway):
     provedor = Pagamento.Provedor.STRIPE
 
     def __init__(self):
-        self._client = stripe.StripeClient(settings.STRIPE_API_KEY)
+        # timeout=20s (padrão do SDK é 80s) e max_network_retries=2: seguro
+        # porque toda chamada de escrita abaixo (checkout session, expire,
+        # refund) usa idempotency_key, então uma repetição por falha de rede
+        # nunca duplica o efeito colateral na Stripe.
+        self._client = stripe.StripeClient(
+            settings.STRIPE_API_KEY,
+            max_network_retries=2,
+            http_client=stripe.RequestsClient(timeout=20),
+        )
 
     def criar_cobranca(self, pagamento: Pagamento, return_url: str) -> CobrancaCriada:
         metadata = {
@@ -145,7 +153,12 @@ class StripeGateway(PagamentoGateway):
             # Sessão aberta, mas sem client_secret para reembutir o Payment
             # Element. Em vez de deixá-la pagável em paralelo a uma nova,
             # expiramos aqui: no máximo uma sessão aberta por pedido.
-            self._client.v1.checkout.sessions.expire(session.id)
+            self._client.v1.checkout.sessions.expire(
+                session.id,
+                options={
+                    "idempotency_key": f"pagamento-{pagamento.pk}-checkout-expire"
+                },
+            )
         except stripe.StripeError as exc:
             msg = f"Falha ao consultar a Checkout Session do pagamento #{pagamento.pk} na Stripe."
             raise CobrancaFalhou(msg) from exc
@@ -349,7 +362,17 @@ class StripeGateway(PagamentoGateway):
         charge_id = objeto.get("charge")
         if not charge_id:
             return None
-        return self._client.v1.charges.retrieve(charge_id).to_dict()
+        try:
+            return self._client.v1.charges.retrieve(charge_id).to_dict()
+        except stripe.StripeError:
+            # Deixa propagar (processar_webhook não captura StripeError): a
+            # view responde 500 e a Stripe reentrega o webhook depois — mais
+            # seguro do que engolir o erro e arriscar um estorno não aplicado.
+            logger.exception(
+                "Falha ao consultar o Charge %s na Stripe durante o processamento de um webhook de estorno.",
+                charge_id,
+            )
+            raise
 
     def _resolver_pagamento_id(
         self,
@@ -378,9 +401,18 @@ class StripeGateway(PagamentoGateway):
         if pagamento_id is None and tipo_evento.startswith("charge.dispute."):
             payment_intent_id = objeto.get("payment_intent")
             if payment_intent_id:
-                payment_intent = self._client.v1.payment_intents.retrieve(
-                    payment_intent_id
-                )
+                try:
+                    payment_intent = self._client.v1.payment_intents.retrieve(
+                        payment_intent_id
+                    )
+                except stripe.StripeError:
+                    # Mesmo raciocínio de _carregar_charge_do_refund: propaga
+                    # para virar 500 e a Stripe reentregar o webhook.
+                    logger.exception(
+                        "Falha ao consultar o PaymentIntent %s na Stripe durante o processamento de um webhook de disputa.",
+                        payment_intent_id,
+                    )
+                    raise
                 pagamento_id = (payment_intent.metadata or {}).get("pagamento_id")
 
         return int(pagamento_id) if pagamento_id is not None else None
