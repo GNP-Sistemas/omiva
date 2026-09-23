@@ -9,6 +9,16 @@ services:
       - local_postgres_data:/var/lib/postgresql/data
     env_file:
       - ./.envs/.local/.postgres
+    healthcheck:
+      # Num volume novo, o Postgres roda initdb e reinicia internamente
+      # antes de aceitar conexões — "container Started" não significa
+      # "pronto". Sem isso, os serviços dependentes só tinham o
+      # wait-for-it de 30s do entrypoint como rede de segurança, e em
+      # runners mais lentos (ex.: CI) isso não é tempo suficiente.
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
 
   migrate:
     build:
@@ -16,7 +26,8 @@ services:
       dockerfile: ./compose/local/django/Dockerfile
     command: python manage.py migrate
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
     env_file:
       - ./.envs/.local/.django
       - ./.envs/.local/.postgres
@@ -28,10 +39,14 @@ services:
     image: gnp_lms_local_django
     container_name: gnp_lms_local_django
     depends_on:
-      - mailpit
-      - redis
-      - postgres
-      - migrate
+      mailpit:
+        condition: service_started
+      redis:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     volumes:
       - /app/.venv
       - .:/app:z
@@ -51,8 +66,10 @@ services:
     image: gnp_lms_local_celeryworker
     container_name: gnp_lms_local_celeryworker
     depends_on:
-      - redis
-      - postgres
+      redis:
+        condition: service_started
+      postgres:
+        condition: service_healthy
     ports: []
     command: /start-celeryworker
 
@@ -61,8 +78,10 @@ services:
     image: gnp_lms_local_celerybeat
     container_name: gnp_lms_local_celerybeat
     depends_on:
-      - redis
-      - postgres
+      redis:
+        condition: service_started
+      postgres:
+        condition: service_healthy
     ports: []
     command: /start-celerybeat
 
