@@ -4,6 +4,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import transaction
+from django.http import Http404
 from django.http import HttpResponse
 from django.http import HttpResponseBadRequest
 from django.shortcuts import get_object_or_404
@@ -83,8 +84,10 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
             try:
                 cobranca = gateway.recuperar_cobranca(pendente)
             except CobrancaFalhou:
-                logger.warning(
-                    "Falha ao recuperar a cobrança do pagamento #%s.", pendente.pk
+                logger.error(
+                    "Falha ao recuperar a cobrança do pagamento #%s.",
+                    pendente.pk,
+                    exc_info=True,
                 )
                 return self._falha(request, pedido)
             if cobranca is not None:
@@ -117,8 +120,10 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
             # A cobrança nunca chegou a existir no provedor: este Pagamento
             # não tem mais como avançar, então é marcado como cancelado em
             # vez de ficar "pendente" para sempre.
-            logger.warning(
-                "Falha ao criar cobrança para o pagamento #%s.", pagamento.pk
+            logger.error(
+                "Falha ao criar cobrança para o pagamento #%s.",
+                pagamento.pk,
+                exc_info=True,
             )
             aplicar_status(
                 pagamento,
@@ -202,9 +207,20 @@ class PagamentoWebhookView(View):
         try:
             evento = gateway.processar_webhook(request)
         except WebhookInvalido:
+            logger.warning(
+                "Webhook %s: assinatura ou payload inválido.",
+                gateway.provedor,
+                exc_info=True,
+            )
             return HttpResponseBadRequest("Webhook inválido.")
 
         if evento.ignorar:
+            logger.info(
+                "Webhook %s: evento %s (%s) ignorado pelo gateway.",
+                gateway.provedor,
+                evento.id_evento_externo,
+                evento.tipo_evento,
+            )
             return HttpResponse(status=200)
 
         # select_for_update + atomic: a Stripe reentrega webhooks (timeout,
@@ -215,18 +231,30 @@ class PagamentoWebhookView(View):
         # tabela de transições em aplicar_status cuida do resto (eventos
         # fora de ordem, "resend" pelo Dashboard, etc.).
         with transaction.atomic():
-            if evento.pagamento_id is not None:
-                pagamento = get_object_or_404(
-                    Pagamento.objects.select_for_update(),
-                    provedor=gateway.provedor,
-                    pk=evento.pagamento_id,
+            try:
+                if evento.pagamento_id is not None:
+                    pagamento = get_object_or_404(
+                        Pagamento.objects.select_for_update(),
+                        provedor=gateway.provedor,
+                        pk=evento.pagamento_id,
+                    )
+                else:
+                    pagamento = get_object_or_404(
+                        Pagamento.objects.select_for_update(),
+                        provedor=gateway.provedor,
+                        id_externo=evento.id_externo,
+                    )
+            except Http404:
+                logger.warning(
+                    "Webhook %s: pagamento não encontrado (pagamento_id=%s, id_externo=%r, "
+                    "tipo_evento=%s, id_evento_externo=%s).",
+                    gateway.provedor,
+                    evento.pagamento_id,
+                    evento.id_externo,
+                    evento.tipo_evento,
+                    evento.id_evento_externo,
                 )
-            else:
-                pagamento = get_object_or_404(
-                    Pagamento.objects.select_for_update(),
-                    provedor=gateway.provedor,
-                    id_externo=evento.id_externo,
-                )
+                raise
 
             if (
                 evento.id_evento_externo
