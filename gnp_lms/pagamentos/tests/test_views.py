@@ -521,7 +521,10 @@ class TestPagamentoWebhookView:
         pagamento.refresh_from_db()
         assert pagamento.status == Status.ESTORNADO
 
-    def test_pagamento_desconhecido_retorna_404(self, client, caplog):
+    def test_pagamento_desconhecido_retorna_200_e_loga(self, client, caplog):
+        """200, não 404: a Stripe reentregaria por até 3 dias um evento cujo
+        Pagamento não existe (ambiente errado, registro perdido) e isso não
+        se resolve com reentrega."""
         evento = EventoWebhook(
             id_externo="cs_nao_existe",
             status=Status.APROVADO,
@@ -532,9 +535,10 @@ class TestPagamentoWebhookView:
         with caplog.at_level(logging.WARNING, logger="gnp_lms.pagamentos.views"):
             response = _post_webhook(client, GatewayFake(evento))
 
-        assert response.status_code == HTTPStatus.NOT_FOUND
+        assert response.status_code == HTTPStatus.OK
         assert "pagamento não encontrado" in caplog.text.lower()
         assert caplog.records[0].levelno == logging.WARNING
+        assert not Pagamento.objects.exists()
 
     def test_reentrega_do_mesmo_evento_e_ignorada(self, client):
         pagamento = PagamentoFactory()

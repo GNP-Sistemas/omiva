@@ -245,6 +245,11 @@ class PagamentoWebhookView(View):
                         id_externo=evento.id_externo,
                     )
             except Http404:
+                # Responde 200: para a Stripe, 404 é falha e ela reentrega o
+                # mesmo evento por até 3 dias, contaminando as métricas de
+                # saúde do endpoint. Um Pagamento não encontrado (ambiente
+                # errado, registro perdido) não vai se resolver com
+                # reentrega — só fica registrado no log para investigação.
                 logger.warning(
                     "Webhook %s: pagamento não encontrado (pagamento_id=%s, id_externo=%r, "
                     "tipo_evento=%s, id_evento_externo=%s).",
@@ -254,7 +259,7 @@ class PagamentoWebhookView(View):
                     evento.tipo_evento,
                     evento.id_evento_externo,
                 )
-                raise
+                return HttpResponse(status=200)
 
             if (
                 evento.id_evento_externo
