@@ -1004,8 +1004,8 @@ class TestEventosNaoEntregues:
             eventos.append(evento)
         gateway = StripeGateway()
         gateway._client.v1.events.list = lambda *_a, **_k: _FakeListaPaginavel(eventos)
-        gateway._client.v1.payment_intents.retrieve = lambda *_a, **_k: (
-            SimpleNamespace(metadata={"pagamento_id": "1"})
+        gateway._client.v1.payment_intents.retrieve = lambda *_a, **_k: SimpleNamespace(
+            metadata={"pagamento_id": "1"}
         )
 
         resultado = gateway.eventos_nao_entregues(desde=timezone.now(), limite=2)

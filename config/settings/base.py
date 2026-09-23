@@ -334,9 +334,7 @@ CELERY_BEAT_SCHEDULE = {
     # não substitui a tarefa acima.
     "pagamentos-reconciliar-eventos-nao-entregues": {
         "task": "gnp_lms.pagamentos.tasks.reconciliar_eventos_nao_entregues",
-        "schedule": env.int(
-            "PAGAMENTOS_RECONCILIAR_EVENTOS_INTERVALO_HORAS", default=4
-        )
+        "schedule": env.int("PAGAMENTOS_RECONCILIAR_EVENTOS_INTERVALO_HORAS", default=4)
         * 60
         * 60,
     },

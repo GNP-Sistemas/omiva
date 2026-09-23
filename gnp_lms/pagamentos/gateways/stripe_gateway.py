@@ -498,8 +498,10 @@ class StripeGateway(PagamentoGateway):
         um evento refund.* (`_status_da_disputa`) e a consulta ativa de
         refunds.list (`_status_estorno_disputa_consultados`).
         """
-        return status_reembolso == "succeeded" and bool(charge) and bool(
-            charge.get("refunded")
+        return (
+            status_reembolso == "succeeded"
+            and bool(charge)
+            and bool(charge.get("refunded"))
         )
 
     def _carregar_charge_do_refund(self, objeto: dict) -> dict | None:

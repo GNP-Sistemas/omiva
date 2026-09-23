@@ -512,9 +512,7 @@ class TestReconciliarEstornoDisputa:
         pagamento = PagamentoFactory(
             status=Status.PENDENTE, id_transacao_externo="pi_pendente"
         )
-        gateway = GatewayConsultaFake(
-            estorno_disputa={"pi_pendente": Status.ESTORNADO}
-        )
+        gateway = GatewayConsultaFake(estorno_disputa={"pi_pendente": Status.ESTORNADO})
 
         with _com_gateway(gateway):
             assert not services.reconciliar_estorno_disputa(pagamento.pk)
@@ -547,9 +545,7 @@ class TestReconciliarEstornoDisputa:
         pagamento = PagamentoFactory(
             status=Status.APROVADO, id_transacao_externo="pi_err"
         )
-        gateway = GatewayConsultaFake(
-            estorno_disputa={"pi_err": ConsultaFalhou("x")}
-        )
+        gateway = GatewayConsultaFake(estorno_disputa={"pi_err": ConsultaFalhou("x")})
 
         with (
             _com_gateway(gateway),
@@ -589,7 +585,12 @@ class TestReconciliarEstornosDisputas:
             resultado = services.reconciliar_estornos_disputas(dias=120)
 
         assert resultado == {"verificados": 4, "corrigidos": 2, "falhas": 1}
-        assert set(gateway.estorno_disputa_consultados) == {"pi_a", "pi_b", "pi_c", "pi_d"}
+        assert set(gateway.estorno_disputa_consultados) == {
+            "pi_a",
+            "pi_b",
+            "pi_c",
+            "pi_d",
+        }
         estornado.refresh_from_db()
         disputa_ganha.refresh_from_db()
         assert estornado.status == Status.ESTORNADO
@@ -735,7 +736,9 @@ class TestTaskEComandoEstornosDisputas:
         assert pagamento.status == Status.ESTORNADO
 
     def test_task_reconciliar_estornos_disputas_esta_agendada_no_beat(self, settings):
-        agenda = settings.CELERY_BEAT_SCHEDULE["pagamentos-reconciliar-estornos-disputas"]
+        agenda = settings.CELERY_BEAT_SCHEDULE[
+            "pagamentos-reconciliar-estornos-disputas"
+        ]
 
         assert agenda["task"] == reconciliar_estornos_disputas.name
         assert agenda["schedule"] == 24 * 60 * 60
