@@ -15,6 +15,7 @@ from gnp_lms.pagamentos.gateways.base import EventoWebhook
 from gnp_lms.pagamentos.gateways.base import PagamentoGateway
 from gnp_lms.pagamentos.gateways.base import WebhookInvalido
 from gnp_lms.pagamentos.models import Pagamento
+from gnp_lms.pagamentos.services import chave_idempotencia
 from gnp_lms.pagamentos.services import para_centavos
 
 logger = logging.getLogger(__name__)
@@ -128,7 +129,7 @@ class StripeGateway(PagamentoGateway):
                     "payment_intent_data": {"metadata": metadata},
                 },
                 options={
-                    "idempotency_key": f"pagamento-{pagamento.pk}-checkout-session"
+                    "idempotency_key": chave_idempotencia(pagamento, "checkout-session")
                 },
             )
         except stripe.StripeError as exc:
@@ -160,7 +161,7 @@ class StripeGateway(PagamentoGateway):
             self._client.v1.checkout.sessions.expire(
                 session.id,
                 options={
-                    "idempotency_key": f"pagamento-{pagamento.pk}-checkout-expire"
+                    "idempotency_key": chave_idempotencia(pagamento, "checkout-expire")
                 },
             )
         except stripe.StripeError as exc:
@@ -199,7 +200,7 @@ class StripeGateway(PagamentoGateway):
                         "pedido_id": str(pagamento.pedido_id),
                     },
                 },
-                options={"idempotency_key": f"pagamento-{pagamento.pk}-refund-total"},
+                options={"idempotency_key": chave_idempotencia(pagamento, "refund-total")},
             )
         except stripe.StripeError as exc:
             msg = (

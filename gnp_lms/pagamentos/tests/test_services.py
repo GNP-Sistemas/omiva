@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 
 import pytest
+from django.test import override_settings
 
 from gnp_lms.conteudos.models import ModuloUsuario
 from gnp_lms.conteudos.tests.factories import ModuloFactory
@@ -11,6 +12,7 @@ from gnp_lms.pagamentos.models import PagamentoEvento
 from gnp_lms.pagamentos.services import TRANSICOES
 from gnp_lms.pagamentos.services import EstornoNaoPermitido
 from gnp_lms.pagamentos.services import aplicar_status
+from gnp_lms.pagamentos.services import chave_idempotencia
 from gnp_lms.pagamentos.services import registrar_id_transacao
 from gnp_lms.pagamentos.services import solicitar_estorno_total
 from gnp_lms.pagamentos.services import transicao_permitida
@@ -215,6 +217,29 @@ class TestRegistrarIdTransacao:
 
         pagamento.refresh_from_db()
         assert pagamento.id_transacao_externo == "pi_1"
+
+
+class TestChaveIdempotencia:
+    def test_inclui_prefixo_pk_e_operacao(self):
+        with override_settings(STRIPE_IDEMPOTENCY_PREFIX="staging"):
+            pagamento = PagamentoFactory()
+
+            assert (
+                chave_idempotencia(pagamento, "checkout-session")
+                == f"staging-pagamento-{pagamento.pk}-checkout-session"
+            )
+
+    def test_prefixos_diferentes_geram_chaves_diferentes(self):
+        """issue #118: o mesmo pk em dois ambientes não pode gerar a mesma
+        idempotency key."""
+        pagamento = PagamentoFactory()
+
+        with override_settings(STRIPE_IDEMPOTENCY_PREFIX="producao"):
+            chave_producao = chave_idempotencia(pagamento, "refund-total")
+        with override_settings(STRIPE_IDEMPOTENCY_PREFIX="staging"):
+            chave_staging = chave_idempotencia(pagamento, "refund-total")
+
+        assert chave_producao != chave_staging
 
 
 class TestSolicitarEstornoTotal:

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from django.conf import settings
 from django.utils import timezone
 
 from gnp_lms.pagamentos.gateways import ConsultaFalhou
@@ -447,6 +448,28 @@ class TestCriarCobranca:
                 msg = "Esperava CobrancaFalhou"
                 raise AssertionError(msg)
 
+    def test_idempotency_key_inclui_o_prefixo_de_ambiente(self):
+        """issue #118: a idempotency key precisa levar STRIPE_IDEMPOTENCY_PREFIX,
+        para dois ambientes com o mesmo modo de chave (test/live) não colidirem
+        no mesmo pk de Pagamento."""
+        chamadas = []
+
+        def _create(params, options=None):
+            chamadas.append(options)
+            return SimpleNamespace(id="cs_1", client_secret="secret_1")
+
+        gateway = StripeGateway()
+        gateway._client.v1.checkout.sessions.create = _create  # noqa: SLF001
+
+        gateway.criar_cobranca(
+            _fake_pagamento(pk=5), "https://example.com/retorno"
+        )
+
+        prefixo = settings.STRIPE_IDEMPOTENCY_PREFIX
+        assert chamadas[0] == {
+            "idempotency_key": f"{prefixo}-pagamento-5-checkout-session"
+        }
+
     def test_unit_amount_e_convertido_com_para_centavos(self):
         """`unit_amount` precisa vir de `para_centavos` (arredondamento
         explícito), não de um `int(valor * 100)` que trunca — ver issue
@@ -535,8 +558,9 @@ class TestRecuperarCobranca:
         assert (
             gateway.recuperar_cobranca(_fake_pagamento(pk=1, id_externo="cs_3")) is None
         )
+        prefixo = settings.STRIPE_IDEMPOTENCY_PREFIX
         assert expiradas == [
-            ("cs_3", {"idempotency_key": "pagamento-1-checkout-expire"})
+            ("cs_3", {"idempotency_key": f"{prefixo}-pagamento-1-checkout-expire"})
         ]
 
     def test_erro_da_stripe_vira_cobranca_falhou(self):
@@ -699,7 +723,8 @@ class TestEstornar:
             "metadata": {"pagamento_id": "7", "pedido_id": "3"},
         }
         assert "amount" not in params  # total, não parcial
-        assert options == {"idempotency_key": "pagamento-7-refund-total"}
+        prefixo = settings.STRIPE_IDEMPOTENCY_PREFIX
+        assert options == {"idempotency_key": f"{prefixo}-pagamento-7-refund-total"}
         assert (
             chamadas[1] == chamadas[0]
         )  # mesma chave: a Stripe devolve o mesmo Refund

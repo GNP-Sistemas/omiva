@@ -56,17 +56,20 @@ With Mailpit running, to view messages that are sent by your application, open y
 
 O app `pagamentos` usa a Stripe (Checkout Sessions, `ui_mode="elements"`). Variáveis de ambiente:
 
-| Variável                    | Obrigatória em produção | Descrição                                                                                   |
-| --------------------------- | ----------------------- | ------------------------------------------------------------------------------------------- |
-| `PAGAMENTOS_GATEWAY_PADRAO` | não (padrão `stripe`)   | Provedor usado para novas cobranças (chave de `gnp_lms.pagamentos.gateways.GATEWAYS`).      |
-| `STRIPE_API_KEY`            | **sim**                 | Chave secreta (`sk_live_...`; `sk_test_...` só em desenvolvimento/sandbox).                 |
-| `STRIPE_PUBLIC_KEY`         | **sim**                 | Chave publicável (`pk_live_...`), usada pelo front-end do checkout.                          |
-| `STRIPE_WEBHOOK_SECRET`     | **sim**                 | Segredo de assinatura do endpoint de webhook (`whsec_...`), gerado no Dashboard da Stripe.  |
+| Variável                      | Obrigatória em produção | Descrição                                                                                   |
+| ------------------------------ | ----------------------- | ------------------------------------------------------------------------------------------- |
+| `PAGAMENTOS_GATEWAY_PADRAO`    | não (padrão `stripe`)   | Provedor usado para novas cobranças (chave de `gnp_lms.pagamentos.gateways.GATEWAYS`).      |
+| `STRIPE_API_KEY`               | **sim**                 | Chave secreta (`sk_live_...`; `sk_test_...` só em desenvolvimento/sandbox).                 |
+| `STRIPE_PUBLIC_KEY`            | **sim**                 | Chave publicável (`pk_live_...`), usada pelo front-end do checkout.                          |
+| `STRIPE_WEBHOOK_SECRET`        | **sim**                 | Segredo de assinatura do endpoint de webhook (`whsec_...`), gerado no Dashboard da Stripe.  |
+| `STRIPE_IDEMPOTENCY_PREFIX`    | **sim** (padrão `gnp-lms` fora de produção) | Prefixo somado ao pk do Pagamento nas idempotency keys enviadas à Stripe — evita que dois ambientes usando chaves do mesmo modo (test/live) colidam no mesmo pk (ex.: `producao`, `homologacao`). |
 
-Em desenvolvimento/testes elas podem ficar vazias (o app sobe, mas nenhuma cobrança funciona). Em produção
-(`config/settings/production.py`) as três são lidas **sem default**: se faltarem, o boot falha com
-`ImproperlyConfigured`. Além disso o system check `pagamentos.E001` (`manage.py check`) falha se alguma estiver
-vazia com `DEBUG=False`, e `pagamentos.W002` avisa se a chave de API for de teste fora de `DEBUG`.
+Em desenvolvimento/testes as três primeiras podem ficar vazias (o app sobe, mas nenhuma cobrança funciona). Em
+produção (`config/settings/production.py`) todas as quatro são lidas **sem default**: se faltarem, o boot falha
+com `ImproperlyConfigured`. Além disso o system check `pagamentos.E001` (`manage.py check`) falha se uma das três
+primeiras estiver vazia com `DEBUG=False`, `pagamentos.W002` avisa se a chave de API for de teste fora de `DEBUG`,
+e `pagamentos.W003` avisa se `STRIPE_IDEMPOTENCY_PREFIX` ainda estiver no valor default (`gnp-lms`) fora de
+`DEBUG` — cada ambiente real precisa do seu próprio valor, senão dois ambientes esquecidos colidem entre si.
 
 Exemplo para `.envs/.production/.django`:
 
@@ -74,6 +77,7 @@ Exemplo para `.envs/.production/.django`:
     STRIPE_API_KEY=sk_live_...
     STRIPE_PUBLIC_KEY=pk_live_...
     STRIPE_WEBHOOK_SECRET=whsec_...
+    STRIPE_IDEMPOTENCY_PREFIX=producao
 
 O endpoint de webhook (`/pagamentos/webhook/stripe/`) precisa estar habilitado no Dashboard da Stripe (produção e
 sandbox) para os eventos: `checkout.session.completed`, `checkout.session.async_payment_succeeded`,

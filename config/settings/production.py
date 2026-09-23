@@ -202,3 +202,8 @@ LOGGING = {
 STRIPE_API_KEY = env("STRIPE_API_KEY")
 STRIPE_PUBLIC_KEY = env("STRIPE_PUBLIC_KEY")
 STRIPE_WEBHOOK_SECRET = env("STRIPE_WEBHOOK_SECRET")
+# Também sem default aqui, ao contrário de base.py: um valor esquecido cairia
+# no mesmo "gnp-lms" de todo mundo, e é exatamente essa colisão entre
+# ambientes que a issue #118 pede para evitar — cada deploy real precisa
+# escolher o seu (ex.: "producao", "homologacao").
+STRIPE_IDEMPOTENCY_PREFIX = env("STRIPE_IDEMPOTENCY_PREFIX")
