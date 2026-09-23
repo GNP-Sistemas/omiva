@@ -45,6 +45,12 @@ class GatewayEstornoFake(PagamentoGateway):
     def consultar_id_transacao(self, pagamento):
         raise NotImplementedError
 
+    def consultar_estorno_disputa(self, pagamento):
+        raise NotImplementedError
+
+    def eventos_nao_entregues(self, *, desde, limite=200):
+        raise NotImplementedError
+
     def processar_webhook(self, request):
         raise NotImplementedError
 

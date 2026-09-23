@@ -312,6 +312,209 @@ def cancelar_pagamentos_sem_cobranca(*, horas: int = 24, limite: int = 100) -> i
     return cancelados
 
 
+# Reconciliação de estornos/disputas em pagamentos já aprovados
+# ------------------------------------------------------------------------------
+# A reconciliação acima cobre o Pagamento nunca ter sido confirmado. Esta
+# cobre o caso inverso: o Pagamento já está APROVADO (ou EM_DISPUTA) e um
+# webhook de estorno/disputa (refund.*, charge.dispute.*) se perdeu, deixando
+# o acesso liberado indefinidamente mesmo depois de a Stripe já ter revertido
+# o dinheiro. Duas rotinas complementares (ver pagamentos.tasks e a issue
+# #117):
+#
+# - reconciliar_estornos_disputas: consulta a Stripe por Pagamento
+#   (refunds.list/disputes.list), 1x/dia, numa janela de `dias` (padrão 120,
+#   prazo típico de chargeback) — a rede de segurança completa, sem limite de
+#   quão antigo pode ser o webhook perdido dentro da janela.
+# - reconciliar_eventos_nao_entregues: consulta a Stripe por evento
+#   (events.list com delivery_success=False), com mais frequência e mais
+#   barata (uma consulta em lote em vez de uma por Pagamento), mas limitada
+#   aos últimos 30 dias pela própria API de eventos da Stripe — complementa a
+#   primeira para pegar webhooks recém-perdidos sem esperar o ciclo diário.
+
+
+def reconciliar_estorno_disputa(pagamento_id: int) -> bool:
+    """Consulta a Stripe (refunds.list/disputes.list) sobre um Pagamento
+    APROVADO/EM_DISPUTA e corrige o status pela máquina de estados.
+
+    Mesma semântica de `reconciliar_pagamento`: lock com `skip_locked=True`
+    (um webhook processando a mesma linha vence, a reconciliação só pula) e
+    nenhum PagamentoEvento é gravado quando o status consultado não muda
+    (evita encher a tabela todo dia para a maioria dos pagamentos, que nunca
+    são estornados).
+
+    Returns:
+        True se o status foi corrigido.
+
+    Raises:
+        ConsultaFalhou: o provedor não respondeu; quem chama decide se
+            aborta ou segue para o próximo.
+    """
+    with transaction.atomic():
+        pagamento = (
+            Pagamento.objects.select_for_update(skip_locked=True)
+            .filter(
+                pk=pagamento_id,
+                status__in=(Status.APROVADO, Status.EM_DISPUTA),
+                provedor__in=list(GATEWAYS),
+            )
+            .exclude(id_transacao_externo="")
+            .first()
+        )
+        if pagamento is None:
+            return False
+
+        gateway = obter_gateway(pagamento.provedor)
+        status_consultado = gateway.consultar_estorno_disputa(pagamento)
+        if status_consultado == pagamento.status:
+            return False
+
+        status_anterior = pagamento.status
+        aplicado = aplicar_status(
+            pagamento,
+            status_consultado,
+            origem=PagamentoEvento.Origem.RECONCILIACAO,
+            tipo_evento="reconciliacao_estorno_disputa",
+            payload={"status_consultado": status_consultado},
+        )
+        if aplicado:
+            # WARNING de propósito: se isso se repete, o webhook de
+            # estorno/disputa não está chegando.
+            logger.warning(
+                "Reconciliação corrigiu o pagamento #%s (%s): %s -> %s. "
+                "Se isso se repete, o webhook de estorno/disputa do provedor não está chegando.",
+                pagamento.pk,
+                pagamento.provedor,
+                status_anterior,
+                status_consultado,
+            )
+        return aplicado
+
+
+def reconciliar_estornos_disputas(
+    *, limite: int = 100, dias: int = 120
+) -> dict[str, int]:
+    """Reconcilia, do mais antigo para o mais novo, até `limite` Pagamentos
+    APROVADO/EM_DISPUTA com transação conhecida (`id_transacao_externo`),
+    atualizados nos últimos `dias` (prazo típico de chargeback, para não
+    varrer o histórico inteiro todo dia). Falha ao consultar uma linha não
+    aborta o lote.
+    """
+    corte = timezone.now() - timedelta(days=dias)
+    ids = list(
+        Pagamento.objects.filter(
+            status__in=(Status.APROVADO, Status.EM_DISPUTA),
+            provedor__in=list(GATEWAYS),
+            data_atualizacao__gte=corte,
+        )
+        .exclude(id_transacao_externo="")
+        .order_by("data_atualizacao")
+        .values_list("pk", flat=True)[:limite]
+    )
+    resultado = {"verificados": len(ids), "corrigidos": 0, "falhas": 0}
+    for pk in ids:
+        try:
+            if reconciliar_estorno_disputa(pk):
+                resultado["corrigidos"] += 1
+        except ConsultaFalhou:
+            resultado["falhas"] += 1
+            logger.warning(
+                "Reconciliação de estorno/disputa: falha ao consultar o pagamento #%s no provedor; seguindo.",
+                pk,
+                exc_info=True,
+            )
+    return resultado
+
+
+def reconciliar_eventos_nao_entregues(
+    *, limite: int = 200, dias: int = 3
+) -> dict[str, int]:
+    """Busca na Stripe eventos de estorno/disputa que ela não conseguiu
+    entregar por webhook (`delivery_success=False`) nos últimos `dias` e
+    reprocessa cada um pelo mesmo caminho do webhook, deduplicando por
+    `id_evento_externo`.
+
+    Mais barata que `reconciliar_estornos_disputas` (uma consulta em lote em
+    vez de uma por Pagamento) e pensada para rodar com mais frequência — mas
+    a API de eventos da Stripe só cobre os últimos 30 dias, por isso não
+    substitui a janela de chargeback completa de `reconciliar_estornos_disputas`,
+    que continua sendo a rede de segurança para webhooks perdidos há mais
+    tempo. Falha ao listar eventos de um provedor não aborta os demais.
+    """
+    desde = timezone.now() - timedelta(days=dias)
+    resultado = {"verificados": 0, "corrigidos": 0, "falhas": 0}
+    for provedor in GATEWAYS:
+        gateway = obter_gateway(provedor)
+        try:
+            eventos = gateway.eventos_nao_entregues(desde=desde, limite=limite)
+        except ConsultaFalhou:
+            resultado["falhas"] += 1
+            logger.warning(
+                "Reconciliação de eventos não entregues: falha ao listar eventos na Stripe (%s).",
+                provedor,
+                exc_info=True,
+            )
+            continue
+
+        resultado["verificados"] += len(eventos)
+        for evento in eventos:
+            if _aplicar_evento_nao_entregue(provedor, evento):
+                resultado["corrigidos"] += 1
+    return resultado
+
+
+def _aplicar_evento_nao_entregue(provedor: str, evento) -> bool:
+    """Localiza o Pagamento de um EventoWebhook buscado por
+    `eventos_nao_entregues`, trava a linha, deduplica por `id_evento_externo`
+    (mesma checagem de `PagamentoWebhookView.post`) e aplica o status pela
+    máquina de estados.
+
+    Lock com `skip_locked=True`: se um webhook estiver processando a mesma
+    linha neste instante, esta reconciliação pula em vez de esperar — o
+    webhook, ou a próxima execução desta task, resolve.
+    """
+    if evento.ignorar:
+        return False
+
+    with transaction.atomic():
+        pagamentos = Pagamento.objects.select_for_update(skip_locked=True).filter(
+            provedor=provedor
+        )
+        if evento.pagamento_id is not None:
+            pagamento = pagamentos.filter(pk=evento.pagamento_id).first()
+        else:
+            pagamento = pagamentos.filter(id_externo=evento.id_externo).first()
+
+        if pagamento is None:
+            logger.warning(
+                "Reconciliação de eventos não entregues: pagamento não encontrado "
+                "(provedor=%s, pagamento_id=%s, id_externo=%r, tipo_evento=%s, id_evento_externo=%s).",
+                provedor,
+                evento.pagamento_id,
+                evento.id_externo,
+                evento.tipo_evento,
+                evento.id_evento_externo,
+            )
+            return False
+
+        if (
+            evento.id_evento_externo
+            and pagamento.eventos.filter(
+                id_evento_externo=evento.id_evento_externo
+            ).exists()
+        ):
+            return False
+
+        registrar_id_transacao(pagamento, evento.id_transacao_externo)
+        return aplicar_status(
+            pagamento,
+            evento.status,
+            origem=PagamentoEvento.Origem.RECONCILIACAO,
+            tipo_evento=evento.tipo_evento,
+            payload=evento.payload,
+            id_evento_externo=evento.id_evento_externo,
+        )
+
+
 def preencher_ids_transacao(*, limite: int = 100) -> dict[str, int]:
     """Consulta o provedor para preencher `id_transacao_externo` dos
     Pagamentos APROVADO anteriores à existência desse campo (ou cujo webhook

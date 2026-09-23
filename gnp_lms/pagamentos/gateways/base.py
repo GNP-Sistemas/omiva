@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from django.http import HttpRequest
 
     from gnp_lms.pagamentos.models import Pagamento
@@ -170,6 +172,34 @@ class PagamentoGateway(ABC):
         segundo estorno.
 
         Deve levantar `EstornoFalhou` se o provedor recusar/falhar.
+        """
+
+    @abstractmethod
+    def consultar_estorno_disputa(self, pagamento: "Pagamento") -> str:
+        """Consulta ativamente no provedor o estado mais recente de
+        estorno/disputa de um Pagamento APROVADO ou EM_DISPUTA (pelo
+        `pagamento.id_transacao_externo`) e devolve o `Pagamento.Status`
+        correspondente. Usado pela reconciliação periódica para pegar um
+        estorno ou disputa cujo webhook nunca chegou (ver
+        pagamentos.services.reconciliar_estornos_disputas).
+
+        Deve levantar `ConsultaFalhou` se não conseguir consultar o provedor.
+        """
+
+    @abstractmethod
+    def eventos_nao_entregues(
+        self, *, desde: "datetime", limite: int = 200
+    ) -> list[EventoWebhook]:
+        """Busca no provedor eventos de estorno/disputa que ele não
+        conseguiu entregar por webhook, criados desde `desde`, normalizados
+        como se tivessem chegado pelo webhook (mesmo `EventoWebhook` de
+        `processar_webhook`). Complementa `consultar_estorno_disputa`: mais
+        barato (uma consulta em lote em vez de uma por Pagamento), mas
+        tipicamente limitado a uma janela bem menor pelo próprio provedor —
+        não substitui a janela de chargeback completa (ver
+        pagamentos.services.reconciliar_eventos_nao_entregues).
+
+        Deve levantar `ConsultaFalhou` se não conseguir consultar o provedor.
         """
 
     @abstractmethod

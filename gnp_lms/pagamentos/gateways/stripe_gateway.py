@@ -1,7 +1,11 @@
 import logging
+from typing import TYPE_CHECKING
 
 import stripe
 from django.conf import settings
+
+if TYPE_CHECKING:
+    from datetime import datetime
 
 from gnp_lms.pagamentos.gateways.base import CobrancaCriada
 from gnp_lms.pagamentos.gateways.base import CobrancaFalhou
@@ -204,6 +208,117 @@ class StripeGateway(PagamentoGateway):
             raise EstornoFalhou(msg) from exc
         return refund.id
 
+    def consultar_estorno_disputa(self, pagamento: Pagamento) -> str:
+        # Duas consultas (a mais recente disputa e o mais recente reembolso
+        # do PaymentIntent) porque um webhook perdido pode ser de qualquer
+        # um dos dois tipos — refunds.list/disputes.list não têm um
+        # equivalente combinado. limit=1: só o estado mais atual importa,
+        # como _status_da_disputa já faz com o payload de um único evento.
+        try:
+            disputas = self._client.v1.disputes.list(
+                {"payment_intent": pagamento.id_transacao_externo, "limit": 1}
+            )
+            reembolsos = self._client.v1.refunds.list(
+                {"payment_intent": pagamento.id_transacao_externo, "limit": 1}
+            )
+        except stripe.StripeError as exc:
+            msg = (
+                f"Falha ao consultar estorno/disputa do pagamento #{pagamento.pk} "
+                "na Stripe."
+            )
+            raise ConsultaFalhou(msg) from exc
+
+        disputa = disputas.data[0].to_dict() if disputas.data else None
+        reembolso = reembolsos.data[0].to_dict() if reembolsos.data else None
+
+        charge = None
+        if (
+            reembolso is not None
+            and reembolso.get("status") == "succeeded"
+            and reembolso.get("charge")
+        ):
+            # Só para saber se o reembolso zerou o valor cobrado
+            # (Charge.refunded) — o Refund não traz isso. Só vale a pena
+            # consultar quando o reembolso já foi concluído (um "pending"
+            # não afeta o pagamento de qualquer forma).
+            try:
+                charge = self._client.v1.charges.retrieve(reembolso["charge"]).to_dict()
+            except stripe.StripeError as exc:
+                msg = (
+                    f"Falha ao consultar o Charge do pagamento #{pagamento.pk} "
+                    "na Stripe."
+                )
+                raise ConsultaFalhou(msg) from exc
+
+        return self._status_estorno_disputa_consultados(disputa, reembolso, charge)
+
+    @staticmethod
+    def _status_estorno_disputa_consultados(
+        disputa: dict | None, reembolso: dict | None, charge: dict | None
+    ) -> str:
+        """Mapeia o estado mais recente de disputa/estorno consultado na API
+        (refunds.list/disputes.list) para um Pagamento.Status, com os mesmos
+        critérios de `_status_da_disputa` (payload de um evento de webhook),
+        via os helpers compartilhados `_status_da_disputa_por_status` e
+        `_reembolso_zerou_a_cobranca`: uma disputa aberta ou perdida tem
+        prioridade sobre o reembolso (uma disputa pode existir sem que o
+        reembolso associado apareça em refunds.list).
+        """
+        if disputa is not None:
+            resultado = StripeGateway._status_da_disputa_por_status(disputa["status"])
+            if resultado != Pagamento.Status.APROVADO:
+                return resultado
+        if reembolso is not None and StripeGateway._reembolso_zerou_a_cobranca(
+            reembolso["status"], charge
+        ):
+            return Pagamento.Status.ESTORNADO
+        return Pagamento.Status.APROVADO
+
+    def eventos_nao_entregues(
+        self, *, desde: "datetime", limite: int = 200
+    ) -> list[EventoWebhook]:
+        try:
+            pagina = self._client.v1.events.list(
+                {
+                    "types": list(_EVENTOS_ESTORNO_DISPUTA),
+                    "delivery_success": False,
+                    "created": {"gte": int(desde.timestamp())},
+                    "limit": min(limite, 100),
+                }
+            )
+        except stripe.StripeError as exc:
+            msg = "Falha ao listar eventos não entregues na Stripe."
+            raise ConsultaFalhou(msg) from exc
+
+        eventos = []
+        try:
+            for evento in pagina.auto_paging_iter():
+                if len(eventos) >= limite:
+                    break
+                # Isolado por evento: a normalização de um único evento pode
+                # levantar StripeError ao buscar o Charge/PaymentIntent
+                # associado (_carregar_charge_do_refund/_resolver_pagamento_id
+                # deixam propagar de propósito para o caminho do webhook,
+                # onde isso vira 500 e a Stripe reentrega). Aqui, um evento
+                # problemático não pode derrubar o lote inteiro — pula só
+                # ele e tenta de novo na próxima execução.
+                try:
+                    eventos.append(
+                        self._normalizar_evento_estorno_disputa(evento.to_dict())
+                    )
+                except stripe.StripeError:
+                    logger.warning(
+                        "Reconciliação de eventos não entregues: falha ao normalizar "
+                        "o evento %s (%s); pulando.",
+                        evento.get("id"),
+                        evento.get("type"),
+                        exc_info=True,
+                    )
+        except stripe.StripeError as exc:
+            msg = "Falha ao paginar eventos não entregues na Stripe."
+            raise ConsultaFalhou(msg) from exc
+        return eventos
+
     @staticmethod
     def _status_da_sessao_consultada(status: str, payment_status: str) -> str:
         """Mapeia (status, payment_status) de uma Checkout Session consultada
@@ -260,38 +375,7 @@ class StripeGateway(PagamentoGateway):
             )
 
         if tipo_evento in _EVENTOS_ESTORNO_DISPUTA:
-            # Um Refund não herda o metadata do Charge/PaymentIntent (ao
-            # contrário do Charge, que herda do PaymentIntent) — por isso,
-            # para os eventos de Refund, buscamos o Charge na API uma única
-            # vez e o usamos tanto para resolver o pagamento_id quanto para
-            # saber se o estorno é parcial ou total (Charge.refunded).
-            charge = (
-                self._carregar_charge_do_refund(objeto)
-                if tipo_evento in _EVENTOS_REFUND
-                else None
-            )
-            pagamento_id = self._resolver_pagamento_id(
-                tipo_evento, objeto, charge=charge
-            )
-            if pagamento_id is None:
-                # Sem o metadata esperado não há como saber a qual Pagamento
-                # o evento se refere; ignoramos em vez de falhar o webhook
-                # inteiro (a Stripe reenviaria o mesmo evento indefinidamente).
-                return EventoWebhook(
-                    id_externo="",
-                    status=Pagamento.Status.PENDENTE,
-                    tipo_evento=tipo_evento,
-                    payload={},
-                    ignorar=True,
-                )
-            return EventoWebhook(
-                id_externo="",
-                pagamento_id=pagamento_id,
-                status=self._status_da_disputa(tipo_evento, objeto, charge=charge),
-                tipo_evento=tipo_evento,
-                payload=evento.to_dict(),
-                id_evento_externo=id_evento,
-            )
+            return self._normalizar_evento_estorno_disputa(evento.to_dict())
 
         # O endpoint deve ser configurado na Stripe para enviar apenas os
         # tipos de evento tratados acima. Ignoramos qualquer outro tipo
@@ -302,6 +386,48 @@ class StripeGateway(PagamentoGateway):
             tipo_evento=tipo_evento,
             payload={},
             ignorar=True,
+        )
+
+    def _normalizar_evento_estorno_disputa(self, evento_dict: dict) -> EventoWebhook:
+        """Normaliza um evento de estorno/disputa (Refund/Dispute) da Stripe
+        num EventoWebhook, a partir do dict completo do evento — recebido ao
+        vivo por `processar_webhook` ou buscado depois por
+        `eventos_nao_entregues` (reconciliação de eventos não entregues).
+        """
+        tipo_evento = evento_dict["type"]
+        id_evento = evento_dict.get("id", "") or ""
+        objeto = evento_dict["data"]["object"]
+
+        # Um Refund não herda o metadata do Charge/PaymentIntent (ao
+        # contrário do Charge, que herda do PaymentIntent) — por isso, para
+        # os eventos de Refund, buscamos o Charge na API uma única vez e o
+        # usamos tanto para resolver o pagamento_id quanto para saber se o
+        # estorno é parcial ou total (Charge.refunded).
+        charge = (
+            self._carregar_charge_do_refund(objeto)
+            if tipo_evento in _EVENTOS_REFUND
+            else None
+        )
+        pagamento_id = self._resolver_pagamento_id(tipo_evento, objeto, charge=charge)
+        if pagamento_id is None:
+            # Sem o metadata esperado não há como saber a qual Pagamento o
+            # evento se refere; ignoramos em vez de falhar (o webhook faria
+            # a Stripe reentregar o mesmo evento indefinidamente; a
+            # reconciliação de eventos não entregues simplesmente pula).
+            return EventoWebhook(
+                id_externo="",
+                status=Pagamento.Status.PENDENTE,
+                tipo_evento=tipo_evento,
+                payload={},
+                ignorar=True,
+            )
+        return EventoWebhook(
+            id_externo="",
+            pagamento_id=pagamento_id,
+            status=self._status_da_disputa(tipo_evento, objeto, charge=charge),
+            tipo_evento=tipo_evento,
+            payload=evento_dict,
+            id_evento_externo=id_evento,
         )
 
     @staticmethod
@@ -332,27 +458,49 @@ class StripeGateway(PagamentoGateway):
             )
             return Pagamento.Status.APROVADO
         if tipo_evento in _EVENTOS_REFUND:
-            if objeto.get("status") != "succeeded":
-                # Estorno ainda pendente (ex.: reembolso via boleto/pix pode
-                # levar dias) ou cancelado: nenhum valor saiu de fato, o
-                # pagamento continua válido. Se um estorno pendente depois
-                # for concluído ou falhar, a Stripe envia um novo
-                # "refund.updated"/"refund.failed" refletindo o status final.
-                return Pagamento.Status.APROVADO
-            if charge is not None and charge.get("refunded"):
+            if StripeGateway._reembolso_zerou_a_cobranca(objeto.get("status"), charge):
                 return Pagamento.Status.ESTORNADO
-            # Estorno parcial (Charge.refunded continua False): mantém o
-            # pagamento aprovado — só um estorno que zera o valor cobrado
-            # justifica revogar o acesso ao conteúdo comprado.
+            # Pendente, cancelado ou parcial (Charge.refunded continua
+            # False): nenhum valor saiu de fato ainda — só um estorno que
+            # zera o valor cobrado justifica revogar o acesso. Se um estorno
+            # pendente depois for concluído ou falhar, a Stripe envia um
+            # novo "refund.updated"/"refund.failed" refletindo o resultado.
             return Pagamento.Status.APROVADO
         if tipo_evento == "charge.dispute.created":
             return Pagamento.Status.EM_DISPUTA
-        # charge.dispute.closed: a disputa foi decidida. "lost" significa que
-        # o chargeback se confirmou (dinheiro revertido); "won"/"warning_closed"
-        # significam que o pagamento continua válido.
-        if objeto.get("status") in _STATUS_DISPUTA_A_FAVOR_DO_LOJISTA:
+        # charge.dispute.closed: a disputa foi decidida.
+        return StripeGateway._status_da_disputa_por_status(objeto.get("status"))
+
+    @staticmethod
+    def _status_da_disputa_por_status(status: str) -> str:
+        """Deriva o Pagamento.Status a partir do status *atual* de uma
+        Dispute da Stripe — fechada (won/lost/warning_closed) ou, na
+        consulta ativa da reconciliação, ainda aberta (needs_response e
+        afins). Compartilhado entre o payload de um evento de webhook
+        (`_status_da_disputa`, para "charge.dispute.closed") e
+        `_status_estorno_disputa_consultados`, para as duas nunca
+        divergirem no que cada status de disputa significa. "lost" indica
+        que o chargeback se confirmou (dinheiro revertido); "won"/
+        "warning_closed" que o pagamento continua válido; qualquer outro
+        status é uma disputa ainda em aberto.
+        """
+        if status in _STATUS_DISPUTA_A_FAVOR_DO_LOJISTA:
             return Pagamento.Status.APROVADO
-        return Pagamento.Status.ESTORNADO
+        if status == "lost":
+            return Pagamento.Status.ESTORNADO
+        return Pagamento.Status.EM_DISPUTA
+
+    @staticmethod
+    def _reembolso_zerou_a_cobranca(status_reembolso: str, charge: dict | None) -> bool:
+        """True se um reembolso nesse status já zerou de fato o valor
+        cobrado (succeeded e Charge.refunded) — um reembolso parcial ou
+        ainda pendente/cancelado não conta. Compartilhado entre o payload de
+        um evento refund.* (`_status_da_disputa`) e a consulta ativa de
+        refunds.list (`_status_estorno_disputa_consultados`).
+        """
+        return status_reembolso == "succeeded" and bool(charge) and bool(
+            charge.get("refunded")
+        )
 
     def _carregar_charge_do_refund(self, objeto: dict) -> dict | None:
         """Busca na API o Charge referenciado por um evento de Refund, para
