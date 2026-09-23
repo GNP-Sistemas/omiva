@@ -7,11 +7,11 @@ env:
 
 on:
   pull_request:
-    branches: ['main']
+    branches: ['main', 'develop']
     paths-ignore: ['docs/**']
 
   push:
-    branches: ['main']
+    branches: ['main', 'develop']
     paths-ignore: ['docs/**']
 
 concurrency:
@@ -72,6 +72,7 @@ jobs:
       - name: Build and cache local backend
         uses: docker/bake-action@v7
         with:
+          source: .
           push: false
           load: true
           files: docker-compose.local.yml
@@ -79,12 +80,11 @@ jobs:
           set: |
             django.cache-from=type=gha,scope=django-cached-tests
             django.cache-to=type=gha,scope=django-cached-tests,mode=max
-            postgres.cache-from=type=gha,scope=postgres-cached-tests
-            postgres.cache-to=type=gha,scope=postgres-cached-tests,mode=max
 
       - name: Build and cache docs
         uses: docker/bake-action@v7
         with:
+          source: .
           push: false
           load: true
           files: docker-compose.docs.yml
