@@ -344,8 +344,7 @@ class TestConcorrenciaIniciarView:
 
         with patch("gnp_lms.pagamentos.views.obter_gateway", return_value=gateway):
             threads = [
-                threading.Thread(target=postar, args=(cliente,))
-                for cliente in clientes
+                threading.Thread(target=postar, args=(cliente,)) for cliente in clientes
             ]
             for thread in threads:
                 thread.start()

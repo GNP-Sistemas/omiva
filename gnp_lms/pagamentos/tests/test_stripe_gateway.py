@@ -530,10 +530,7 @@ class TestRecuperarCobranca:
         )
 
         assert (
-            gateway.recuperar_cobranca(
-                _fake_pagamento(pk=1, id_externo="cs_3")
-            )
-            is None
+            gateway.recuperar_cobranca(_fake_pagamento(pk=1, id_externo="cs_3")) is None
         )
         assert expiradas == [
             ("cs_3", {"idempotency_key": "pagamento-1-checkout-expire"})
@@ -784,9 +781,7 @@ class TestRetryDeRede:
 
         def _sempre_falha(method, url, headers, post_data=None):
             tentativas.append((method, url))
-            raise stripe.APIConnectionError(
-                "falha de rede simulada", should_retry=True
-            )
+            raise stripe.APIConnectionError("falha de rede simulada", should_retry=True)
 
         http_client.request = _sempre_falha
 
