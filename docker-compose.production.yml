@@ -13,6 +13,9 @@ services:
       context: .
       dockerfile: ./compose/production/django/Dockerfile
     command: python manage.py migrate
+    depends_on:
+      postgres:
+        condition: service_healthy
     env_file:
       - ./.envs/.production/.django
       - ./.envs/.production/.postgres
@@ -26,8 +29,10 @@ services:
     volumes:
       - production_django_media:/app/gnp_lms/media
     depends_on:
-      - postgres
-      - redis
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
     env_file:
       - ./.envs/.production/.django
       - ./.envs/.production/.postgres
@@ -69,6 +74,15 @@ services:
       - production_postgres_data_backups:/backups
     env_file:
       - ./.envs/.production/.postgres
+    healthcheck:
+      # Mesmo motivo do docker-compose.local.yml: sem isso, migrate/django
+      # só tinham o wait-for-it de 30s do entrypoint como rede de segurança
+      # contra o Postgres ainda estar em initdb num volume novo (deploy
+      # inicial) ou reiniciando.
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
 
   redis:
     image: docker.io/redis:8.10
