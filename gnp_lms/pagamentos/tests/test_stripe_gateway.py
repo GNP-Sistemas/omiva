@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from django.utils import timezone
 
+from gnp_lms.pagamentos.gateways import ConsultaFalhou
 from gnp_lms.pagamentos.gateways.stripe_gateway import StripeGateway
 from gnp_lms.pagamentos.models import Pagamento
 
@@ -791,3 +794,281 @@ class TestRetryDeRede:
             )
 
         assert len(tentativas) == 3  # tentativa original + 2 retries
+
+
+class TestConsultarEstornoDisputa:
+    @staticmethod
+    def _pagamento():
+        return SimpleNamespace(pk=9, id_transacao_externo="pi_9")
+
+    def test_sem_disputa_nem_reembolso_mantem_aprovado(self):
+        gateway = StripeGateway()
+        gateway._client.v1.disputes.list = lambda *_a, **_k: SimpleNamespace(data=[])
+        gateway._client.v1.refunds.list = lambda *_a, **_k: SimpleNamespace(data=[])
+
+        assert (
+            gateway.consultar_estorno_disputa(self._pagamento())
+            == Pagamento.Status.APROVADO
+        )
+
+    def test_reembolso_total_succeeded_estorna(self):
+        gateway = StripeGateway()
+        gateway._client.v1.disputes.list = lambda *_a, **_k: SimpleNamespace(data=[])
+        gateway._client.v1.refunds.list = lambda *_a, **_k: SimpleNamespace(
+            data=[_FakeStripeObject({"status": "succeeded", "charge": "ch_1"})]
+        )
+        gateway._client.v1.charges.retrieve = lambda *_a, **_k: _FakeStripeObject(
+            {"refunded": True}
+        )
+
+        assert (
+            gateway.consultar_estorno_disputa(self._pagamento())
+            == Pagamento.Status.ESTORNADO
+        )
+
+    def test_reembolso_parcial_succeeded_mantem_aprovado(self):
+        gateway = StripeGateway()
+        gateway._client.v1.disputes.list = lambda *_a, **_k: SimpleNamespace(data=[])
+        gateway._client.v1.refunds.list = lambda *_a, **_k: SimpleNamespace(
+            data=[_FakeStripeObject({"status": "succeeded", "charge": "ch_1"})]
+        )
+        gateway._client.v1.charges.retrieve = lambda *_a, **_k: _FakeStripeObject(
+            {"refunded": False}
+        )
+
+        assert (
+            gateway.consultar_estorno_disputa(self._pagamento())
+            == Pagamento.Status.APROVADO
+        )
+
+    def test_reembolso_pendente_mantem_aprovado_sem_consultar_o_charge(self):
+        gateway = StripeGateway()
+        gateway._client.v1.disputes.list = lambda *_a, **_k: SimpleNamespace(data=[])
+        gateway._client.v1.refunds.list = lambda *_a, **_k: SimpleNamespace(
+            data=[_FakeStripeObject({"status": "pending", "charge": "ch_1"})]
+        )
+
+        def _falha(*_a, **_k):
+            msg = "não deveria consultar o Charge de um reembolso pendente"
+            raise AssertionError(msg)
+
+        gateway._client.v1.charges.retrieve = _falha
+
+        assert (
+            gateway.consultar_estorno_disputa(self._pagamento())
+            == Pagamento.Status.APROVADO
+        )
+
+    def test_disputa_lost_estorna(self):
+        gateway = StripeGateway()
+        gateway._client.v1.disputes.list = lambda *_a, **_k: SimpleNamespace(
+            data=[_FakeStripeObject({"status": "lost"})]
+        )
+        gateway._client.v1.refunds.list = lambda *_a, **_k: SimpleNamespace(data=[])
+
+        assert (
+            gateway.consultar_estorno_disputa(self._pagamento())
+            == Pagamento.Status.ESTORNADO
+        )
+
+    def test_disputa_needs_response_marca_em_disputa(self):
+        gateway = StripeGateway()
+        gateway._client.v1.disputes.list = lambda *_a, **_k: SimpleNamespace(
+            data=[_FakeStripeObject({"status": "needs_response"})]
+        )
+        gateway._client.v1.refunds.list = lambda *_a, **_k: SimpleNamespace(data=[])
+
+        assert (
+            gateway.consultar_estorno_disputa(self._pagamento())
+            == Pagamento.Status.EM_DISPUTA
+        )
+
+    @pytest.mark.parametrize("status", ["won", "warning_closed"])
+    def test_disputa_a_favor_do_lojista_verifica_reembolso(self, status):
+        gateway = StripeGateway()
+        gateway._client.v1.disputes.list = lambda *_a, **_k: SimpleNamespace(
+            data=[_FakeStripeObject({"status": status})]
+        )
+        gateway._client.v1.refunds.list = lambda *_a, **_k: SimpleNamespace(data=[])
+
+        assert (
+            gateway.consultar_estorno_disputa(self._pagamento())
+            == Pagamento.Status.APROVADO
+        )
+
+    def test_disputa_tem_prioridade_sobre_reembolso_ja_visto_como_total(self):
+        """Uma disputa em aberto não deve ser mascarada por um reembolso
+        anterior (ex.: cortesia parcial que já zerou o valor por outro
+        motivo) — a disputa é o evento mais recente/relevante."""
+        gateway = StripeGateway()
+        gateway._client.v1.disputes.list = lambda *_a, **_k: SimpleNamespace(
+            data=[_FakeStripeObject({"status": "needs_response"})]
+        )
+        gateway._client.v1.refunds.list = lambda *_a, **_k: SimpleNamespace(
+            data=[_FakeStripeObject({"status": "succeeded", "charge": "ch_1"})]
+        )
+        gateway._client.v1.charges.retrieve = lambda *_a, **_k: _FakeStripeObject(
+            {"refunded": True}
+        )
+
+        assert (
+            gateway.consultar_estorno_disputa(self._pagamento())
+            == Pagamento.Status.EM_DISPUTA
+        )
+
+    def test_erro_ao_listar_disputas_vira_consulta_falhou(self):
+        import stripe
+
+        gateway = StripeGateway()
+
+        def _falha(*_a, **_k):
+            raise stripe.APIConnectionError("rede")
+
+        gateway._client.v1.disputes.list = _falha
+
+        with pytest.raises(ConsultaFalhou):
+            gateway.consultar_estorno_disputa(self._pagamento())
+
+    def test_erro_ao_consultar_o_charge_do_reembolso_vira_consulta_falhou(self):
+        import stripe
+
+        gateway = StripeGateway()
+        gateway._client.v1.disputes.list = lambda *_a, **_k: SimpleNamespace(data=[])
+        gateway._client.v1.refunds.list = lambda *_a, **_k: SimpleNamespace(
+            data=[_FakeStripeObject({"status": "succeeded", "charge": "ch_1"})]
+        )
+
+        def _falha(*_a, **_k):
+            raise stripe.APIConnectionError("rede")
+
+        gateway._client.v1.charges.retrieve = _falha
+
+        with pytest.raises(ConsultaFalhou):
+            gateway.consultar_estorno_disputa(self._pagamento())
+
+
+class _FakeListaPaginavel:
+    def __init__(self, itens):
+        self._itens = itens
+
+    def auto_paging_iter(self):
+        return iter(self._itens)
+
+
+class TestEventosNaoEntregues:
+    def test_lista_e_normaliza_com_os_parametros_corretos(self):
+        chamadas = []
+        evento = _fake_evento(
+            "refund.updated",
+            {"id": "re_1", "charge": "ch_1", "status": "succeeded"},
+        )
+        evento["id"] = "evt_1"
+        gateway = StripeGateway()
+
+        def _list(params, **_kwargs):
+            chamadas.append(params)
+            return _FakeListaPaginavel([evento])
+
+        gateway._client.v1.events.list = _list
+        gateway._client.v1.charges.retrieve = lambda *_a, **_k: _FakeStripeObject(
+            {"metadata": {"pagamento_id": "5"}, "refunded": True}
+        )
+
+        desde = timezone.now() - timedelta(days=3)
+        resultado = gateway.eventos_nao_entregues(desde=desde, limite=50)
+
+        assert len(resultado) == 1
+        assert resultado[0].pagamento_id == 5
+        assert resultado[0].status == Pagamento.Status.ESTORNADO
+        assert resultado[0].id_evento_externo == "evt_1"
+        params = chamadas[0]
+        assert params["delivery_success"] is False
+        assert params["limit"] == 50
+        assert params["created"]["gte"] == int(desde.timestamp())
+        assert set(params["types"]) == {
+            "refund.created",
+            "refund.updated",
+            "refund.failed",
+            "charge.dispute.created",
+            "charge.dispute.closed",
+        }
+
+    def test_respeita_o_limite_mesmo_com_mais_eventos_na_pagina(self):
+        eventos = []
+        for i in range(3):
+            evento = _fake_evento(
+                "charge.dispute.created",
+                {"id": f"du_{i}", "payment_intent": f"pi_{i}"},
+            )
+            evento["id"] = f"evt_{i}"
+            eventos.append(evento)
+        gateway = StripeGateway()
+        gateway._client.v1.events.list = lambda *_a, **_k: _FakeListaPaginavel(eventos)
+        gateway._client.v1.payment_intents.retrieve = lambda *_a, **_k: SimpleNamespace(
+            metadata={"pagamento_id": "1"}
+        )
+
+        resultado = gateway.eventos_nao_entregues(desde=timezone.now(), limite=2)
+
+        assert len(resultado) == 2
+
+    def test_evento_sem_metadata_resolvivel_e_ignorado(self):
+        evento = _fake_evento("refund.updated", {"id": "re_2", "status": "succeeded"})
+        evento["id"] = "evt_2"
+        gateway = StripeGateway()
+        gateway._client.v1.events.list = lambda *_a, **_k: _FakeListaPaginavel([evento])
+
+        resultado = gateway.eventos_nao_entregues(desde=timezone.now())
+
+        assert len(resultado) == 1
+        assert resultado[0].ignorar
+
+    def test_erro_ao_listar_vira_consulta_falhou(self):
+        import stripe
+
+        gateway = StripeGateway()
+
+        def _falha(*_a, **_k):
+            raise stripe.APIConnectionError("rede")
+
+        gateway._client.v1.events.list = _falha
+
+        with pytest.raises(ConsultaFalhou):
+            gateway.eventos_nao_entregues(desde=timezone.now())
+
+    def test_falha_ao_normalizar_um_evento_isola_e_nao_aborta_o_lote(self, caplog):
+        """Um evento cuja normalização precisa buscar o PaymentIntent na
+        Stripe (disputa sem metadata direto) e falha não pode derrubar os
+        demais eventos já normalizados no mesmo lote."""
+        import stripe
+
+        evento_com_falha = _fake_evento(
+            "charge.dispute.created",
+            {"id": "du_falha", "payment_intent": "pi_falha"},
+        )
+        evento_com_falha["id"] = "evt_falha"
+        evento_ok = _fake_evento(
+            "charge.dispute.created",
+            {"id": "du_ok", "payment_intent": "pi_ok"},
+        )
+        evento_ok["id"] = "evt_ok"
+        gateway = StripeGateway()
+        gateway._client.v1.events.list = lambda *_a, **_k: _FakeListaPaginavel(
+            [evento_com_falha, evento_ok]
+        )
+
+        def _payment_intents_retrieve(pi_id, *_a, **_k):
+            if pi_id == "pi_falha":
+                raise stripe.APIConnectionError("rede")
+            return SimpleNamespace(metadata={"pagamento_id": "1"})
+
+        gateway._client.v1.payment_intents.retrieve = _payment_intents_retrieve
+
+        with caplog.at_level(
+            logging.WARNING, logger="gnp_lms.pagamentos.gateways.stripe_gateway"
+        ):
+            resultado = gateway.eventos_nao_entregues(desde=timezone.now())
+
+        assert len(resultado) == 1
+        assert resultado[0].id_evento_externo == "evt_ok"
+        assert "falha ao normalizar" in caplog.text.lower()

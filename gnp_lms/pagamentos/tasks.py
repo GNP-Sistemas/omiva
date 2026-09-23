@@ -18,3 +18,18 @@ def reconciliar_pagamentos_pendentes(limite=100, minutos=15, horas_sem_cobranca=
         limite=limite,
     )
     return resultado
+
+
+# Pagamentos APROVADO/EM_DISPUTA cujo webhook de estorno/disputa se perdeu:
+# duas rotinas complementares (ver pagamentos/services.py). Agendadas em
+# CELERY_BEAT_SCHEDULE (config/settings/base.py).
+
+
+@shared_task(acks_late=True, soft_time_limit=4 * 60, time_limit=5 * 60)
+def reconciliar_estornos_disputas(limite=100, dias=120):
+    return services.reconciliar_estornos_disputas(limite=limite, dias=dias)
+
+
+@shared_task(acks_late=True, soft_time_limit=4 * 60, time_limit=5 * 60)
+def reconciliar_eventos_nao_entregues(limite=200, dias=3):
+    return services.reconciliar_eventos_nao_entregues(limite=limite, dias=dias)
