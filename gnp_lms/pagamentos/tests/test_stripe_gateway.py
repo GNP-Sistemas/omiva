@@ -461,9 +461,7 @@ class TestCriarCobranca:
         gateway = StripeGateway()
         gateway._client.v1.checkout.sessions.create = _create  # noqa: SLF001
 
-        gateway.criar_cobranca(
-            _fake_pagamento(pk=5), "https://example.com/retorno"
-        )
+        gateway.criar_cobranca(_fake_pagamento(pk=5), "https://example.com/retorno")
 
         prefixo = settings.STRIPE_IDEMPOTENCY_PREFIX
         assert chamadas[0] == {

@@ -200,7 +200,9 @@ class StripeGateway(PagamentoGateway):
                         "pedido_id": str(pagamento.pedido_id),
                     },
                 },
-                options={"idempotency_key": chave_idempotencia(pagamento, "refund-total")},
+                options={
+                    "idempotency_key": chave_idempotencia(pagamento, "refund-total")
+                },
             )
         except stripe.StripeError as exc:
             msg = (
