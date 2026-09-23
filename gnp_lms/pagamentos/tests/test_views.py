@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 from decimal import Decimal
 from http import HTTPStatus
 from unittest.mock import patch
@@ -8,10 +9,13 @@ from unittest.mock import patch
 import pytest
 from django.contrib.messages import get_messages
 from django.core.cache import cache
+from django.db import connection
 from django.test import Client
 from django.urls import reverse
 
+from gnp_lms.conteudos.models import ArquivoUsuario
 from gnp_lms.conteudos.models import ModuloUsuario
+from gnp_lms.conteudos.tests.factories import ArquivoFactory
 from gnp_lms.conteudos.tests.factories import ModuloFactory
 from gnp_lms.pagamentos.gateways import CobrancaCriada
 from gnp_lms.pagamentos.gateways import CobrancaFalhou
@@ -19,6 +23,7 @@ from gnp_lms.pagamentos.gateways import EventoWebhook
 from gnp_lms.pagamentos.gateways import PagamentoGateway
 from gnp_lms.pagamentos.gateways import WebhookInvalido
 from gnp_lms.pagamentos.models import Pagamento
+from gnp_lms.pagamentos.models import PagamentoEvento
 from gnp_lms.pagamentos.tests.factories import PagamentoFactory
 from gnp_lms.usuarios.tests.factories import UsuarioFactory
 from gnp_lms.vendas.models import PedidoItem
@@ -309,6 +314,51 @@ class TestPagamentoIniciarViewRateLimit:
         assert response.status_code == HTTPStatus.OK
 
 
+@pytest.mark.django_db(transaction=True)
+class TestConcorrenciaIniciarView:
+    """Duplo clique real: duas requisições concorrentes (threads separadas,
+    não duas chamadas sequenciais no mesmo teste) para o mesmo pedido. O
+    select_for_update no Pedido (ver PagamentoIniciarView) deve serializá-las
+    de forma que só uma cobrança seja criada no gateway."""
+
+    def test_dois_posts_simultaneos_resultam_em_uma_unica_sessao(self):
+        pedido = PedidoFactory(preco=Decimal("100.00"))
+        gateway = GatewayFake(
+            recuperada=CobrancaCriada(id_externo="cs_nova", client_secret="secret_nova")
+        )
+        clientes = []
+        for _ in range(2):
+            cliente = Client()
+            cliente.force_login(pedido.usuario)
+            clientes.append(cliente)
+
+        barreira = threading.Barrier(2)
+        respostas = []
+
+        def postar(cliente):
+            try:
+                barreira.wait()
+                respostas.append(cliente.post(_url_iniciar(pedido)))
+            finally:
+                connection.close()
+
+        with patch("gnp_lms.pagamentos.views.obter_gateway", return_value=gateway):
+            threads = [
+                threading.Thread(target=postar, args=(cliente,))
+                for cliente in clientes
+            ]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+
+        assert len(respostas) == 2
+        assert all(r.status_code == HTTPStatus.OK for r in respostas)
+        assert Pagamento.objects.count() == 1
+        assert len(gateway.criadas) == 1
+        assert len(gateway.recuperadas) == 1
+
+
 def _evento(
     pagamento, status, *, tipo_evento="checkout.session.completed", id_evento="evt_1"
 ):
@@ -334,6 +384,8 @@ class TestPagamentoWebhookView:
         assert response.status_code == HTTPStatus.BAD_REQUEST
         assert "assinatura ou payload inválido" in caplog.text.lower()
         assert caplog.records[0].levelno == logging.WARNING
+        assert not Pagamento.objects.exists()
+        assert not PagamentoEvento.objects.exists()
 
     def test_provedor_desconhecido_retorna_400(self, client):
         url = reverse(
@@ -379,6 +431,24 @@ class TestPagamentoWebhookView:
             usuario=pagamento.pedido.usuario, modulo=modulo
         ).exists()
         assert pagamento.eventos.get().id_evento_externo == "evt_1"
+
+    def test_aprovado_concede_acesso_a_arquivo_avulso(self, client):
+        pagamento = PagamentoFactory()
+        arquivo = ArquivoFactory()
+        PedidoItem.objects.create(
+            pedido=pagamento.pedido, arquivo=arquivo, preco=arquivo.preco
+        )
+
+        response = _post_webhook(
+            client, GatewayFake(_evento(pagamento, Status.APROVADO))
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        pagamento.refresh_from_db()
+        assert pagamento.status == Status.APROVADO
+        assert ArquivoUsuario.objects.filter(
+            usuario=pagamento.pedido.usuario, arquivo=arquivo
+        ).exists()
 
     def test_aprovado_grava_o_id_da_transacao(self, client):
         pagamento = PagamentoFactory()
@@ -530,3 +600,44 @@ class TestPagamentoWebhookView:
         assert not ModuloUsuario.objects.filter(
             usuario=pagamento.pedido.usuario, modulo=modulo
         ).exists()
+
+    def test_estorno_preserva_acesso_se_outro_pedido_aprovado_da_o_mesmo_modulo(
+        self, client
+    ):
+        """O estorno de um Pagamento não deve tirar o acesso concedido por
+        outro Pagamento aprovado do mesmo usuário para o mesmo módulo."""
+        usuario = UsuarioFactory()
+        modulo = ModuloFactory()
+
+        pagamento_1 = PagamentoFactory(status=Status.APROVADO)
+        pagamento_1.pedido.usuario = usuario
+        pagamento_1.pedido.save()
+        PedidoItem.objects.create(
+            pedido=pagamento_1.pedido, modulo=modulo, preco=modulo.preco
+        )
+        pagamento_1.pedido.conceder_acesso()
+
+        pagamento_2 = PagamentoFactory(status=Status.APROVADO)
+        pagamento_2.pedido.usuario = usuario
+        pagamento_2.pedido.save()
+        PedidoItem.objects.create(
+            pedido=pagamento_2.pedido, modulo=modulo, preco=modulo.preco
+        )
+        pagamento_2.pedido.conceder_acesso()
+
+        response = _post_webhook(
+            client,
+            GatewayFake(
+                _evento(
+                    pagamento_1,
+                    Status.ESTORNADO,
+                    tipo_evento="refund.created",
+                    id_evento="evt_estorno_1",
+                )
+            ),
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        pagamento_1.refresh_from_db()
+        assert pagamento_1.status == Status.ESTORNADO
+        assert ModuloUsuario.objects.filter(usuario=usuario, modulo=modulo).exists()
