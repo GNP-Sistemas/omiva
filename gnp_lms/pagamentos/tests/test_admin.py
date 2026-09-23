@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from http import HTTPStatus
 from unittest.mock import patch
 
@@ -245,16 +246,20 @@ class TestEstornarTotal:
         assert any(f"#{pendente.pk} não pode ser estornado" in m for m in mensagens)
         assert any("Estorno solicitado para 1 pagamento" in m for m in mensagens)
 
-    def test_falha_no_provedor_nao_registra_evento(self, client, operador):
+    def test_falha_no_provedor_nao_registra_evento(self, client, operador, caplog):
         pagamento = _aprovado()
         gateway = GatewayEstornoFake(falha=True)
 
-        response = _post_action(client, gateway, pagamento, confirmar=True)
+        with caplog.at_level(logging.ERROR, logger="gnp_lms.pagamentos.admin"):
+            response = _post_action(client, gateway, pagamento, confirmar=True)
 
         assert gateway.estornados == [pagamento.pk]
         assert not pagamento.eventos.exists()
         assert not LogEntry.objects.exists()
         assert any("não aceitou o estorno" in m for m in _mensagens(response))
+        assert "Falha ao solicitar o estorno" in caplog.text
+        assert caplog.records[0].levelno == logging.ERROR
+        assert caplog.records[0].exc_info is not None
 
 
 class TestEndurecimentoAdmin:

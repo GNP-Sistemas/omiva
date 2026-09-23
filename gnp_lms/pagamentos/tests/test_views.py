@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from decimal import Decimal
 from http import HTTPStatus
 from unittest.mock import patch
@@ -195,13 +196,14 @@ class TestPagamentoIniciarView:
         assert novo.status == Status.PENDENTE
         assert novo.id_externo == "cs_nova"
 
-    def test_falha_ao_recuperar_a_sessao_nao_cria_outra(self, client):
+    def test_falha_ao_recuperar_a_sessao_nao_cria_outra(self, client, caplog):
         pedido = PedidoFactory(preco=Decimal("100.00"))
         antigo = PagamentoFactory(pedido=pedido, id_externo="cs_antiga")
         client.force_login(pedido.usuario)
         gateway = GatewayFake(recuperar_falha=True)
 
-        response = _post_iniciar(client, gateway, pedido)
+        with caplog.at_level(logging.ERROR, logger="gnp_lms.pagamentos.views"):
+            response = _post_iniciar(client, gateway, pedido)
 
         assert response.status_code == HTTPStatus.FOUND
         assert (
@@ -212,6 +214,9 @@ class TestPagamentoIniciarView:
         assert antigo.status == Status.PENDENTE
         assert pedido.pagamentos.count() == 1
         assert gateway.criadas == []
+        assert "Falha ao recuperar a cobrança" in caplog.text
+        assert caplog.records[0].levelno == logging.ERROR
+        assert caplog.records[0].exc_info is not None
 
     def test_pendente_sem_id_externo_nao_e_reutilizado(self, client):
         pedido = PedidoFactory(preco=Decimal("100.00"))
@@ -225,11 +230,12 @@ class TestPagamentoIniciarView:
         assert gateway.recuperadas == []
         assert pedido.pagamentos.count() == 2
 
-    def test_falha_ao_criar_cobranca_cancela_o_pagamento(self, client):
+    def test_falha_ao_criar_cobranca_cancela_o_pagamento(self, client, caplog):
         pedido = PedidoFactory(preco=Decimal("100.00"))
         client.force_login(pedido.usuario)
 
-        response = _post_iniciar(client, GatewayFake(criar_falha=True), pedido)
+        with caplog.at_level(logging.ERROR, logger="gnp_lms.pagamentos.views"):
+            response = _post_iniciar(client, GatewayFake(criar_falha=True), pedido)
 
         assert response.status_code == HTTPStatus.FOUND
         assert (
@@ -239,6 +245,9 @@ class TestPagamentoIniciarView:
         pagamento = Pagamento.objects.get()
         assert pagamento.status == Status.CANCELADO
         assert pagamento.eventos.get().tipo_evento == "cobranca_falhou"
+        assert "Falha ao criar cobrança" in caplog.text
+        assert caplog.records[0].levelno == logging.ERROR
+        assert caplog.records[0].exc_info is not None
 
     def test_provedor_com_url_de_pagamento_redireciona(self, client):
         pedido = PedidoFactory(preco=Decimal("100.00"))
@@ -318,10 +327,13 @@ def _post_webhook(client, gateway):
 
 
 class TestPagamentoWebhookView:
-    def test_assinatura_invalida_retorna_400(self, client):
-        response = _post_webhook(client, GatewayFake(invalido=True))
+    def test_assinatura_invalida_retorna_400(self, client, caplog):
+        with caplog.at_level(logging.WARNING, logger="gnp_lms.pagamentos.views"):
+            response = _post_webhook(client, GatewayFake(invalido=True))
 
         assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert "assinatura ou payload inválido" in caplog.text.lower()
+        assert caplog.records[0].levelno == logging.WARNING
 
     def test_provedor_desconhecido_retorna_400(self, client):
         url = reverse(
@@ -332,7 +344,7 @@ class TestPagamentoWebhookView:
 
         assert response.status_code == HTTPStatus.BAD_REQUEST
 
-    def test_evento_ignorado_retorna_200_sem_tocar_no_banco(self, client):
+    def test_evento_ignorado_retorna_200_sem_tocar_no_banco(self, client, caplog):
         evento = EventoWebhook(
             id_externo="",
             status=Status.PENDENTE,
@@ -341,10 +353,13 @@ class TestPagamentoWebhookView:
             ignorar=True,
         )
 
-        response = _post_webhook(client, GatewayFake(evento))
+        with caplog.at_level(logging.INFO, logger="gnp_lms.pagamentos.views"):
+            response = _post_webhook(client, GatewayFake(evento))
 
         assert response.status_code == HTTPStatus.OK
         assert not Pagamento.objects.exists()
+        assert "ignorado" in caplog.text.lower()
+        assert caplog.records[0].levelno == logging.INFO
 
     def test_aprovado_concede_acesso(self, client):
         pagamento = PagamentoFactory()
@@ -436,7 +451,7 @@ class TestPagamentoWebhookView:
         pagamento.refresh_from_db()
         assert pagamento.status == Status.ESTORNADO
 
-    def test_pagamento_desconhecido_retorna_404(self, client):
+    def test_pagamento_desconhecido_retorna_404(self, client, caplog):
         evento = EventoWebhook(
             id_externo="cs_nao_existe",
             status=Status.APROVADO,
@@ -444,9 +459,12 @@ class TestPagamentoWebhookView:
             payload={},
         )
 
-        response = _post_webhook(client, GatewayFake(evento))
+        with caplog.at_level(logging.WARNING, logger="gnp_lms.pagamentos.views"):
+            response = _post_webhook(client, GatewayFake(evento))
 
         assert response.status_code == HTTPStatus.NOT_FOUND
+        assert "pagamento não encontrado" in caplog.text.lower()
+        assert caplog.records[0].levelno == logging.WARNING
 
     def test_reentrega_do_mesmo_evento_e_ignorada(self, client):
         pagamento = PagamentoFactory()

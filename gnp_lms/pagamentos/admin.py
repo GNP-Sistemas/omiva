@@ -105,7 +105,7 @@ class PagamentoAdmin(admin.ModelAdmin):
                 self.message_user(request, str(exc), messages.ERROR)
                 continue
             except EstornoFalhou:
-                logger.warning(
+                logger.error(
                     "Falha ao solicitar o estorno do pagamento #%s.",
                     pagamento.pk,
                     exc_info=True,
