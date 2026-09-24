@@ -14,6 +14,7 @@ from datetime import timedelta
 from decimal import ROUND_HALF_UP
 from decimal import Decimal
 
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
@@ -42,6 +43,18 @@ def para_centavos(valor) -> int:
     centavos), e nada garante que um Decimal calculado em memória (ex.:
     percentual de desconto) já chegue aqui com exatamente 2 casas."""
     return int(Decimal(valor).quantize(_CENTAVOS, rounding=ROUND_HALF_UP) * 100)
+
+
+def chave_idempotencia(pagamento: Pagamento, operacao: str) -> str:
+    """Monta a idempotency key enviada ao gateway de pagamento para uma
+    operação de escrita sobre `pagamento` (ex.: "checkout-session",
+    "refund-total") — ver issue #118.
+
+    O prefixo de `STRIPE_IDEMPOTENCY_PREFIX` isola os ambientes: sem ele,
+    dois ambientes usando chaves do mesmo modo (test/live) da Stripe fariam
+    o pk 42 de um colidir com o pk 42 do outro nas mesmas chaves.
+    """
+    return f"{settings.STRIPE_IDEMPOTENCY_PREFIX}-pagamento-{pagamento.pk}-{operacao}"
 
 
 # Transições permitidas: status atual -> conjunto de status de destino.

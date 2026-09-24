@@ -9,6 +9,7 @@ _CHAVES_OK = {
     "STRIPE_API_KEY": "sk_live_x",
     "STRIPE_PUBLIC_KEY": "pk_live_x",
     "STRIPE_WEBHOOK_SECRET": "whsec_x",
+    "STRIPE_IDEMPOTENCY_PREFIX": "producao",
 }
 
 
@@ -53,5 +54,22 @@ class TestVerificarConfiguracaoStripe:
             STRIPE_API_KEY="",
             STRIPE_PUBLIC_KEY="",
             STRIPE_WEBHOOK_SECRET="",
+            STRIPE_IDEMPOTENCY_PREFIX="",
         ):
+            assert verificar_configuracao_stripe(None) == []
+
+    def test_prefixo_de_idempotencia_default_fora_de_debug_e_aviso(self):
+        with override_settings(
+            DEBUG=False, **{**_CHAVES_OK, "STRIPE_IDEMPOTENCY_PREFIX": "gnp-lms"}
+        ):
+            assert _ids(verificar_configuracao_stripe(None)) == ["pagamentos.W003"]
+
+    def test_prefixo_de_idempotencia_default_em_debug_nao_reclama(self):
+        with override_settings(
+            DEBUG=True, **{**_CHAVES_OK, "STRIPE_IDEMPOTENCY_PREFIX": "gnp-lms"}
+        ):
+            assert verificar_configuracao_stripe(None) == []
+
+    def test_prefixo_de_idempotencia_customizado_nao_reclama(self):
+        with override_settings(DEBUG=False, **_CHAVES_OK):
             assert verificar_configuracao_stripe(None) == []
