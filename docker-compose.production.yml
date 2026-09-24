@@ -70,7 +70,9 @@ services:
       dockerfile: ./compose/production/postgres/Dockerfile
     image: gnp_lms_production_postgres
     volumes:
-      - production_postgres_data:/var/lib/postgresql/data
+      # Ver comentário equivalente em docker-compose.local.yml: a partir da
+      # 18 a imagem espera o volume em /var/lib/postgresql (sem "/data").
+      - production_postgres_data:/var/lib/postgresql
       - production_postgres_data_backups:/backups
     env_file:
       - ./.envs/.production/.postgres
