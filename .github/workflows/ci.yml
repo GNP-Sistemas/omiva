@@ -56,7 +56,6 @@ jobs:
           STRIPE_WEBHOOK_SECRET=${STRIPE_WEBHOOK_SECRET}
           STRIPE_API_KEY=${STRIPE_API_KEY}
           STRIPE_PUBLIC_KEY=${STRIPE_PUBLIC_KEY}
-          PAGAMENTOS_RECONCILIAR_PENDENTES_INTERVALO=5
           EOF
           cat > .envs/.local/.postgres <<EOF
           POSTGRES_DB=gnp_lms_test
