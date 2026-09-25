@@ -233,9 +233,7 @@ class TestReprecificacaoAoAbrirOCarrinho:
             _mensagens(response)
         )
 
-    def test_checkout_depois_de_abrir_o_carrinho_nao_e_bloqueado(
-        self, cliente, modulo
-    ):
+    def test_checkout_depois_de_abrir_o_carrinho_nao_e_bloqueado(self, cliente, modulo):
         _adicionar(cliente, modulo)
         _mudar_preco(modulo, Decimal("120.00"))
         cliente.get(reverse("vendas:carrinho_detalhar"))
