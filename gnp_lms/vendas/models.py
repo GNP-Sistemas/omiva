@@ -1,3 +1,4 @@
+from datetime import timedelta
 from decimal import ROUND_HALF_UP
 from decimal import Decimal
 
@@ -13,6 +14,7 @@ from gnp_lms.conteudos.models import Pacote
 from gnp_lms.conteudos.models import PacoteUsuario
 from gnp_lms.conteudos.models import Modulo
 from gnp_lms.conteudos.models import ModuloUsuario
+from gnp_lms.core.models import ConfiguracaoVendas
 from gnp_lms.usuarios.models import Usuario
 
 TIPO_DESCONTO_CHOICES = [
@@ -224,14 +226,60 @@ class Cupom(models.Model):
         """Ativo e dentro do período de validade (datas em aberto = sem limite)."""
         return _vigente(self)
 
-    @property
-    def usos(self):
-        """Quantas vezes o cupom já foi consumido (um uso = um PedidoDesconto)."""
-        return PedidoDesconto.objects.filter(cupom=self).count()
+    def usos_consumidos(self, excluir_pedido=None):
+        """Quantos pedidos consomem um uso deste cupom agora. Conta o pedido:
+
+        - com Pagamento APROVADO ou EM_DISPUTA (a disputa ainda pode voltar a
+          aprovado);
+        - com Pagamento PENDENTE criado dentro da janela de reserva
+          (boleto/pix aguardando compensação);
+        - recém-fechado, dentro da janela de reserva do checkout — ainda sem
+          Pagamento, mas o usuário está a caminho da tela de pagamento.
+
+        Pedido abandonado, cancelado, recusado, estornado ou com pendência
+        antiga libera o uso automaticamente, sem contador. As janelas vêm de
+        ConfiguracaoVendas (admin).
+        """
+        # Import tardio: pagamentos.models importa Pedido daqui, então um
+        # import no topo do módulo criaria um ciclo.
+        from gnp_lms.pagamentos.models import Pagamento
+
+        configuracao = ConfiguracaoVendas.carregar()
+        agora = timezone.now()
+        reserva_pendente = agora - timedelta(
+            hours=configuracao.cupom_reserva_pendente_horas
+        )
+        reserva_checkout = agora - timedelta(
+            minutes=configuracao.cupom_reserva_checkout_minutos
+        )
+        pedidos = Pedido.objects.filter(descontos__cupom=self).filter(
+            Q(
+                pagamentos__status__in=[
+                    Pagamento.Status.APROVADO,
+                    Pagamento.Status.EM_DISPUTA,
+                ]
+            )
+            | Q(
+                pagamentos__status=Pagamento.Status.PENDENTE,
+                pagamentos__data_criacao__gte=reserva_pendente,
+            )
+            | Q(data_criacao__gte=reserva_checkout)
+        )
+        if excluir_pedido is not None:
+            pedidos = pedidos.exclude(pk=excluir_pedido.pk)
+        return pedidos.distinct().count()
+
+    def esgotado_para(self, pedido):
+        """Se `pedido` não pode mais usar este cupom: os usos consumidos
+        pelos *outros* pedidos já atingem o uso_maximo."""
+        return (
+            self.uso_maximo is not None
+            and self.usos_consumidos(excluir_pedido=pedido) >= self.uso_maximo
+        )
 
     @property
     def esgotado(self):
-        return self.uso_maximo is not None and self.usos >= self.uso_maximo
+        return self.uso_maximo is not None and self.usos_consumidos() >= self.uso_maximo
 
     def calcular_desconto(self, base):
         """Valor de desconto deste cupom sobre `base` (o valor restante do

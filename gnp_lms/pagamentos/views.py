@@ -25,6 +25,7 @@ from gnp_lms.pagamentos.models import PagamentoEvento
 from gnp_lms.pagamentos.services import aplicar_status
 from gnp_lms.pagamentos.services import registrar_id_transacao
 from gnp_lms.vendas.models import VALOR_MINIMO_PEDIDO
+from gnp_lms.vendas.models import Cupom
 from gnp_lms.vendas.models import Pedido
 
 logger = logging.getLogger(__name__)
@@ -101,6 +102,15 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
                 tipo_evento="cobranca_encerrada",
             )
 
+        cupom_esgotado = self._cupom_esgotado(pedido)
+        if cupom_esgotado is not None:
+            messages.error(
+                request,
+                f"O cupom {cupom_esgotado.codigo} esgotou enquanto este pedido "
+                "aguardava pagamento. Faça um novo pedido.",
+            )
+            return redirect("vendas:pedido_detalhar", pk=pedido.pk)
+
         pagamento = Pagamento(
             pedido=pedido,
             provedor=gateway.provedor,
@@ -136,6 +146,23 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
         pagamento.save(update_fields=["id_externo"])
 
         return self._responder(request, gateway, pedido, pagamento, cobranca)
+
+    @staticmethod
+    def _cupom_esgotado(pedido):
+        """Um pedido antigo pode ter deixado de reservar o uso do cupom
+        (ver Cupom.usos_consumidos) e, enquanto isso, outros pedidos o
+        esgotaram. Antes de abrir uma nova cobrança, reconfere cada cupom com
+        a linha travada (select_for_update) — serializa dois pedidos antigos
+        disputando o último uso, como no checkout — e devolve o primeiro que
+        não puder mais ser usado por este pedido (ou None).
+        """
+        cupons = Cupom.objects.select_for_update().filter(
+            pk__in=pedido.descontos.filter(cupom__isnull=False).values("cupom_id")
+        )
+        for cupom in cupons.order_by("pk"):
+            if cupom.esgotado_para(pedido):
+                return cupom
+        return None
 
     @staticmethod
     def _return_url(request, pagamento):

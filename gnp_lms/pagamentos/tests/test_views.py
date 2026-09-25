@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from datetime import timedelta
 from decimal import Decimal
 from http import HTTPStatus
 from unittest.mock import patch
@@ -12,6 +13,7 @@ from django.core.cache import cache
 from django.db import connection
 from django.test import Client
 from django.urls import reverse
+from django.utils import timezone
 
 from gnp_lms.conteudos.models import ArquivoUsuario
 from gnp_lms.conteudos.models import ModuloUsuario
@@ -26,7 +28,10 @@ from gnp_lms.pagamentos.models import Pagamento
 from gnp_lms.pagamentos.models import PagamentoEvento
 from gnp_lms.pagamentos.tests.factories import PagamentoFactory
 from gnp_lms.usuarios.tests.factories import UsuarioFactory
+from gnp_lms.vendas.models import Pedido
+from gnp_lms.vendas.models import PedidoDesconto
 from gnp_lms.vendas.models import PedidoItem
+from gnp_lms.vendas.tests.factories import CupomFactory
 from gnp_lms.vendas.tests.factories import PedidoFactory
 
 pytestmark = pytest.mark.django_db
@@ -273,6 +278,72 @@ class TestPagamentoIniciarView:
 
         assert response.status_code == HTTPStatus.FOUND
         assert response.url == "https://pagar.example.com/x"
+
+
+class TestPagamentoIniciarViewCupomEsgotado:
+    """Issue #119: um pedido antigo deixa de reservar o uso do cupom; se
+    outros pedidos o esgotaram nesse meio-tempo, não abre nova cobrança."""
+
+    def _pedido_antigo_com_cupom(self, cupom):
+        pedido = PedidoFactory(preco=Decimal("90.00"))
+        PedidoDesconto.objects.create(pedido=pedido, cupom=cupom, valor=Decimal("10"))
+        Pedido.objects.filter(pk=pedido.pk).update(
+            data_criacao=timezone.now() - timedelta(days=2)
+        )
+        return pedido
+
+    def test_cupom_esgotado_por_outro_pedido_bloqueia_nova_cobranca(self, client):
+        cupom = CupomFactory(uso_maximo=1)
+        pedido = self._pedido_antigo_com_cupom(cupom)
+        outro = PedidoFactory()
+        PedidoDesconto.objects.create(pedido=outro, cupom=cupom, valor=Decimal("10"))
+        PagamentoFactory(pedido=outro, status=Status.APROVADO)
+        client.force_login(pedido.usuario)
+        gateway = GatewayFake()
+
+        response = _post_iniciar(client, gateway, pedido)
+
+        assert response.url == reverse(
+            "vendas:pedido_detalhar", kwargs={"pk": pedido.pk}
+        )
+        assert (
+            f"O cupom {cupom.codigo} esgotou enquanto este pedido aguardava "
+            "pagamento. Faça um novo pedido."
+        ) in _mensagens(response)
+        assert not pedido.pagamentos.exists()
+        assert gateway.criadas == []
+
+    def test_cupom_com_uso_livre_permite_pagar_pedido_antigo(self, client):
+        cupom = CupomFactory(uso_maximo=1)
+        pedido = self._pedido_antigo_com_cupom(cupom)
+        client.force_login(pedido.usuario)
+        gateway = GatewayFake()
+
+        response = _post_iniciar(client, gateway, pedido)
+
+        assert response.status_code == HTTPStatus.OK
+        assert gateway.criadas == [pedido.pagamentos.get()]
+
+    def test_retomar_sessao_aberta_nao_revalida_o_cupom(self, client):
+        """A cobrança já existe: retomá-la não abre uma nova, então não há
+        uso a disputar."""
+        cupom = CupomFactory(uso_maximo=1)
+        pedido = self._pedido_antigo_com_cupom(cupom)
+        PagamentoFactory(pedido=pedido, id_externo="cs_aberta")
+        Pagamento.objects.filter(pedido=pedido).update(
+            data_criacao=timezone.now() - timedelta(days=2)
+        )
+        outro = PedidoFactory()
+        PedidoDesconto.objects.create(pedido=outro, cupom=cupom, valor=Decimal("10"))
+        client.force_login(pedido.usuario)
+        gateway = GatewayFake(
+            recuperada=CobrancaCriada(id_externo="cs_aberta", client_secret="s")
+        )
+
+        response = _post_iniciar(client, gateway, pedido)
+
+        assert response.status_code == HTTPStatus.OK
+        assert gateway.criadas == []
 
 
 class TestPagamentoIniciarViewRateLimit:
