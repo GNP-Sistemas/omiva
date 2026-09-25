@@ -150,10 +150,9 @@ class TestPromocaoNoCheckout:
 
         assert response.status_code == HTTPStatus.FOUND
         assert response.url == reverse("vendas:carrinho_detalhar")
-        assert (
-            f"A promoção {promocao.nome} não está mais vigente; o valor do carrinho foi atualizado."
-            in _mensagens(response)
-        )
+        mensagens = _mensagens(response)
+        assert f"A promoção {promocao.nome} não está mais vigente." in mensagens
+        assert "O valor do carrinho foi atualizado de R$ 80,00 para R$ 100,00." in mensagens
         assert not Pedido.objects.exists()
         carrinho.refresh_from_db()
         assert not CarrinhoItemDesconto.objects.exists()

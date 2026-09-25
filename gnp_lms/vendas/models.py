@@ -1,3 +1,5 @@
+from dataclasses import dataclass
+from dataclasses import field
 from datetime import timedelta
 from decimal import ROUND_HALF_UP
 from decimal import Decimal
@@ -688,20 +690,95 @@ class Carrinho(PedidoCarrinhoBase):
     def __str__(self):
         return f"Carrinho #{self.pk}"
 
-    def remover_promocoes_expiradas(self):
-        """Remove os descontos de item cuja promoção deixou de valer entre a
-        adição ao carrinho e agora (checkout). Devolve as promoções removidas
-        para que a view avise o usuário; não recalcula o preço."""
-        descontos = CarrinhoItemDesconto.objects.filter(
-            carrinho_item__carrinho=self,
-            promocao__isnull=False,
-        ).select_related("promocao")
-        removidas = []
-        for desconto in descontos:
-            if not desconto.promocao.vigente:
-                removidas.append(desconto.promocao)
-                desconto.delete()
-        return removidas
+    def reprecificar(self):
+        """Traz o carrinho para os valores de agora. `CarrinhoItem.preco` e
+        os descontos são snapshots de quando o item/cupom entrou no
+        carrinho; entre isso e o checkout o preço do produto pode ter
+        mudado, a promoção pode ter expirado (ou outra melhor passado a
+        valer) e o valor do cupom percentual fica calculado sobre uma base
+        antiga.
+
+        Política de preço: o cliente paga o preço atual do produto, sem
+        janela de garantia do preço antigo. Quem chama decide o que fazer
+        com a mudança (o checkout devolve ao carrinho se o total mudou).
+
+        - `item.preco` passa a ser `produto.preco`;
+        - os descontos de item por promoção são refeitos com a promoção
+          vigente do produto (mesma regra da vitrine), só onde mudou;
+          descontos de item lançados à mão pelo admin (sem promoção) são
+          mantidos;
+        - o valor de cada cupom é recalculado sobre o novo valor restante.
+
+        Não revalida vigência/uso do cupom: isso exige o lock do checkout
+        (PedidoCheckoutView._revalidar_cupons). Persiste tudo e devolve uma
+        Reprecificacao descrevendo o que mudou.
+        """
+        resultado = Reprecificacao(preco_anterior=self.preco)
+        itens = self.itens.select_related("modulo", "arquivo", "pacote")
+        for item in itens:
+            produto = item.produto
+            if item.preco != produto.preco:
+                resultado.precos_alterados.append((produto, item.preco, produto.preco))
+                item.preco = produto.preco
+                item.save(update_fields=["preco", "data_atualizacao"])
+
+            descontos_promocao = item.descontos.filter(promocao__isnull=False)
+            atuais = [(d.promocao, d.valor) for d in descontos_promocao]
+            promocao = Promocao.vigente_para(produto)
+            esperados = (
+                [(promocao, promocao.calcular_desconto(item.preco))] if promocao else []
+            )
+            if atuais == esperados:
+                continue
+            descontos_promocao.delete()
+            if promocao:
+                CarrinhoItemDesconto.objects.create(
+                    carrinho_item=item, promocao=promocao, valor=esperados[0][1]
+                )
+            promocoes_antes = {p for p, _ in atuais}
+            promocoes_depois = {p for p, _ in esperados}
+            resultado.promocoes_removidas.extend(promocoes_antes - promocoes_depois)
+            resultado.promocoes_aplicadas.extend(promocoes_depois - promocoes_antes)
+
+        descontos_cupom = list(self.descontos.filter(cupom__isnull=False))
+        if descontos_cupom:
+            # Zera os cupons para achar a base (valor restante depois dos
+            # descontos de item), igual a CarrinhoCupomAplicarView.
+            self.descontos.filter(cupom__isnull=False).update(valor=Decimal("0.00"))
+            self.recalcular_preco()
+            for desconto in descontos_cupom:
+                desconto.valor = desconto.cupom.calcular_desconto(self.preco)
+                desconto.save(update_fields=["valor"])
+
+        self.recalcular_preco()
+        resultado.preco_novo = self.preco
+        return resultado
+
+
+@dataclass
+class Reprecificacao:
+    """O que `Carrinho.reprecificar` mudou.
+
+    Attributes:
+        preco_anterior (Decimal): Total do carrinho antes
+        preco_novo (Decimal): Total do carrinho depois
+        precos_alterados (list): (produto, preço antigo, preço novo) de cada
+            item cujo produto mudou de preço
+        promocoes_removidas (list): Promoções que deixaram de valer para
+            algum item (expiraram ou foram superadas por outra)
+        promocoes_aplicadas (list): Promoções que passaram a valer para
+            algum item
+    """
+
+    preco_anterior: Decimal
+    preco_novo: Decimal | None = None
+    precos_alterados: list = field(default_factory=list)
+    promocoes_removidas: list = field(default_factory=list)
+    promocoes_aplicadas: list = field(default_factory=list)
+
+    @property
+    def total_mudou(self):
+        return self.preco_novo != self.preco_anterior
 
 
 class CarrinhoItem(ItemBase):
