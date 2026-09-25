@@ -100,6 +100,14 @@ pagamentos aprovados antes de o campo existir, rode uma vez após migrar (idempo
 
     just manage preencher_id_transacao_externo
 
+#### Preços no carrinho e no checkout
+
+O cliente paga sempre o preço **atual** do produto; o carrinho não garante o preço de quando o item foi
+adicionado. Ao abrir a página do carrinho e ao finalizar a compra, `Carrinho.reprecificar()` atualiza o preço de
+cada item, refaz os descontos pela promoção vigente (a mesma que a vitrine mostra) e recalcula o valor do cupom.
+Se o total mudou no checkout, o pedido não é criado: o usuário volta ao carrinho com um aviso e confirma de novo.
+Um pedido já criado mantém os valores do momento do checkout.
+
 ### Celery (worker + beat)
 
 Tarefas assíncronas e periódicas rodam no Celery, com o Redis da stack como broker (`CELERY_BROKER_URL`, padrão

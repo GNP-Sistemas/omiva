@@ -60,13 +60,38 @@ def _redirect_carrinho(request):
     return redirect("vendas:carrinho_detalhar")
 
 
+def _avisar_reprecificacao(request, reprecificacao):
+    """Transforma o resultado de Carrinho.reprecificar em mensagens."""
+    for produto, anterior, novo in reprecificacao.precos_alterados:
+        messages.warning(
+            request,
+            f"O preço de {produto} mudou de R$ {number_format(anterior, decimal_pos=2)} "
+            f"para R$ {number_format(novo, decimal_pos=2)}.",
+        )
+    for promocao in reprecificacao.promocoes_removidas:
+        messages.warning(request, f"A promoção {promocao.nome} não está mais vigente.")
+    for promocao in reprecificacao.promocoes_aplicadas:
+        messages.info(request, f"A promoção {promocao.nome} foi aplicada.")
+    if reprecificacao.total_mudou:
+        messages.warning(
+            request,
+            "O valor do carrinho foi atualizado de "
+            f"R$ {number_format(reprecificacao.preco_anterior, decimal_pos=2)} para "
+            f"R$ {number_format(reprecificacao.preco_novo, decimal_pos=2)}.",
+        )
+
+
 class CarrinhoDetalharView(CarrinhoMixin, DetailView):
     model = Carrinho
     template_name = "vendas/carrinho_detalhar.html"
     context_object_name = "carrinho"
 
     def get_object(self, queryset=None):
-        return self.get_carrinho()
+        carrinho = self.get_carrinho()
+        # Mostra sempre o valor atual (preço/promoção/cupom de agora), para
+        # o checkout raramente precisar devolver o usuário para cá.
+        _avisar_reprecificacao(self.request, carrinho.reprecificar())
+        return carrinho
 
 
 class CarrinhoItemAdicionarView(CarrinhoMixin, View):
@@ -186,7 +211,12 @@ class PedidoCheckoutView(LoginRequiredMixin, CarrinhoMixin, View):
             return redirect("vendas:carrinho_detalhar")
 
         with transaction.atomic():
-            if not self._revalidar_promocoes(request, carrinho):
+            # O pedido nasce com os valores de agora, não com os snapshots
+            # do carrinho. Se o total mudou, o usuário confere antes de
+            # pagar (em vez de ser cobrado diferente sem aviso).
+            reprecificacao = carrinho.reprecificar()
+            _avisar_reprecificacao(request, reprecificacao)
+            if reprecificacao.total_mudou:
                 return redirect("vendas:carrinho_detalhar")
             if not self._revalidar_cupons(request, carrinho):
                 return redirect("vendas:carrinho_detalhar")
@@ -237,22 +267,6 @@ class PedidoCheckoutView(LoginRequiredMixin, CarrinhoMixin, View):
 
         del request.session["carrinho_id"]
         return redirect("vendas:pedido_detalhar", pk=pedido.pk)
-
-    @staticmethod
-    def _revalidar_promocoes(request, carrinho):
-        """A promoção pode ter expirado enquanto o item esperava no carrinho.
-        Remove esses descontos e devolve o usuário ao carrinho para ver o
-        novo total antes de pagar (em vez de cobrar mais sem avisar)."""
-        removidas = carrinho.remover_promocoes_expiradas()
-        if not removidas:
-            return True
-        carrinho.recalcular_preco()
-        for promocao in removidas:
-            messages.warning(
-                request,
-                f"A promoção {promocao.nome} não está mais vigente; o valor do carrinho foi atualizado.",
-            )
-        return False
 
     @staticmethod
     def _revalidar_cupons(request, carrinho):
