@@ -142,12 +142,29 @@ class TestPagamentoIniciarView:
         assert "pagamentos/pagamento_checkout_stripe.html" in [
             t.name for t in response.templates
         ]
-        assert response.context["client_secret"] == "secret_nova"
+        assert response.context["stripe_config"]["clientSecret"] == "secret_nova"
         pagamento = Pagamento.objects.get()
         assert pagamento.status == Status.PENDENTE
         assert pagamento.id_externo == "cs_nova"
         assert pagamento.valor == Decimal("100.00")
         assert gateway.criadas == [pagamento]
+
+    def test_checkout_passa_config_do_stripe_via_json_script(self, client, settings):
+        settings.STRIPE_PUBLIC_KEY = "pk_test_1"
+        pedido = PedidoFactory(preco=Decimal("100.00"))
+        client.force_login(pedido.usuario)
+        gateway = GatewayFake(
+            cobranca=CobrancaCriada(id_externo="cs_x", client_secret="s'</script>")
+        )
+
+        response = _post_iniciar(client, gateway, pedido)
+
+        html = response.content.decode()
+        assert (
+            '<script id="stripe-config" type="application/json">'
+            '{"publicKey": "pk_test_1", '
+            '"clientSecret": "s\'\\u003C/script\\u003E"}</script>'
+        ) in html
 
     def test_pedido_ja_pago_nao_cria_pagamento(self, client):
         pedido = PedidoFactory(preco=Decimal("100.00"))
@@ -189,7 +206,7 @@ class TestPagamentoIniciarView:
         segunda = _post_iniciar(client, gateway, pedido)
 
         assert primeira.status_code == segunda.status_code == HTTPStatus.OK
-        assert segunda.context["client_secret"] == "secret_nova"
+        assert segunda.context["stripe_config"]["clientSecret"] == "secret_nova"
         assert Pagamento.objects.count() == 1
         assert len(gateway.criadas) == 1
         assert gateway.recuperadas == [Pagamento.objects.get()]
