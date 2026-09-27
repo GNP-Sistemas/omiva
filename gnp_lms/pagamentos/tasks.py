@@ -2,7 +2,8 @@ from celery import shared_task
 
 from gnp_lms.pagamentos import services
 
-# Agendada em CELERY_BEAT_SCHEDULE (config/settings/base.py) a cada 10 min.
+# Agendada pelo django-celery-beat (Periodic tasks no admin; entrada criada
+# em pagamentos/migrations/0006_agendar_reconciliacoes.py).
 # acks_late: se o worker morrer no meio, a task volta para a fila — é segura
 # de repetir porque cada linha é reconciliada em transação própria e a
 # máquina de estados torna a aplicação idempotente.
@@ -21,8 +22,8 @@ def reconciliar_pagamentos_pendentes(limite=100, minutos=15, horas_sem_cobranca=
 
 
 # Pagamentos APROVADO/EM_DISPUTA cujo webhook de estorno/disputa se perdeu:
-# duas rotinas complementares (ver pagamentos/services.py). Agendadas em
-# CELERY_BEAT_SCHEDULE (config/settings/base.py).
+# duas rotinas complementares (ver pagamentos/services.py). Agendadas como
+# as de cima.
 
 
 @shared_task(acks_late=True, soft_time_limit=4 * 60, time_limit=5 * 60)

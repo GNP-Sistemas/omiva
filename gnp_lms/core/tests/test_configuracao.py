@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from decimal import Decimal
 from http import HTTPStatus
 
 import pytest
@@ -18,6 +19,7 @@ class TestConfiguracaoVendas:
         assert configuracao.pk == 1
         assert configuracao.cupom_reserva_checkout_minutos == 30
         assert configuracao.cupom_reserva_pendente_horas == 24
+        assert configuracao.valor_minimo_pedido == Decimal("0.50")
 
     def test_nunca_existe_mais_de_um_registro(self):
         ConfiguracaoVendas.carregar()
@@ -42,12 +44,31 @@ class TestConfiguracaoVendasAdmin:
     def test_salvar_pela_lista_atualiza_o_registro(self, admin):
         admin.post(
             reverse("admin:core_configuracaovendas_changelist"),
-            {"cupom_reserva_checkout_minutos": 15, "cupom_reserva_pendente_horas": 72},
+            {
+                "cupom_reserva_checkout_minutos": 15,
+                "cupom_reserva_pendente_horas": 72,
+                "valor_minimo_pedido": "20.00",
+            },
         )
 
         configuracao = ConfiguracaoVendas.carregar()
         assert configuracao.cupom_reserva_checkout_minutos == 15
         assert configuracao.cupom_reserva_pendente_horas == 72
+        assert configuracao.valor_minimo_pedido == Decimal("20.00")
+
+    def test_rejeita_valor_minimo_abaixo_do_piso_da_stripe(self, admin):
+        response = admin.post(
+            reverse("admin:core_configuracaovendas_changelist"),
+            {
+                "cupom_reserva_checkout_minutos": 30,
+                "cupom_reserva_pendente_horas": 24,
+                "valor_minimo_pedido": "0.49",
+            },
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        assert "valor_minimo_pedido" in response.context["adminform"].form.errors
+        assert ConfiguracaoVendas.carregar().valor_minimo_pedido == Decimal("0.50")
 
     def test_nao_permite_adicionar_outro_nem_apagar(self, admin):
         configuracao = ConfiguracaoVendas.carregar()

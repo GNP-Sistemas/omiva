@@ -20,6 +20,7 @@ from django_ratelimit.decorators import ratelimit
 from gnp_lms.conteudos.models import Arquivo
 from gnp_lms.conteudos.models import Pacote
 from gnp_lms.conteudos.models import Modulo
+from gnp_lms.core.models import ConfiguracaoVendas
 from gnp_lms.pagamentos.models import Pagamento
 from gnp_lms.vendas.forms import CarrinhoCupomForm
 from gnp_lms.vendas.forms import CupomForm
@@ -38,7 +39,6 @@ from gnp_lms.vendas.models import PedidoHistorico
 from gnp_lms.vendas.models import PedidoItem
 from gnp_lms.vendas.models import PedidoItemAcrescimo
 from gnp_lms.vendas.models import PedidoItemDesconto
-from gnp_lms.vendas.models import VALOR_MINIMO_PEDIDO
 from gnp_lms.vendas.models import Promocao
 
 PRODUTO_MODELS = {"modulo": Modulo, "arquivo": Arquivo, "pacote": Pacote}
@@ -221,11 +221,15 @@ class PedidoCheckoutView(LoginRequiredMixin, CarrinhoMixin, View):
             if not self._revalidar_cupons(request, carrinho):
                 return redirect("vendas:carrinho_detalhar")
 
-            if carrinho.preco < VALOR_MINIMO_PEDIDO:
+            # Abaixo do mínimo da Stripe o pedido ficaria preso ou, em valor
+            # zero, poderia ser aprovado sem cobrança alguma. Checado de novo
+            # em PagamentoIniciarView, como defesa em profundidade.
+            valor_minimo = ConfiguracaoVendas.carregar().valor_minimo_pedido
+            if carrinho.preco < valor_minimo:
                 messages.error(
                     request,
                     "O valor mínimo para finalizar a compra é "
-                    f"R$ {number_format(VALOR_MINIMO_PEDIDO, decimal_pos=2)}.",
+                    f"R$ {number_format(valor_minimo, decimal_pos=2)}.",
                 )
                 return redirect("vendas:carrinho_detalhar")
 
