@@ -190,8 +190,11 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
             {
                 "pedido": pedido,
                 "pagamento": pagamento,
-                "client_secret": cobranca.client_secret,
-                "stripe_public_key": settings.STRIPE_PUBLIC_KEY,
+                # Vai para o JS via json_script, nunca interpolado numa string JS.
+                "stripe_config": {
+                    "publicKey": settings.STRIPE_PUBLIC_KEY,
+                    "clientSecret": cobranca.client_secret,
+                },
                 "return_url": self._return_url(request, pagamento),
             },
         )
