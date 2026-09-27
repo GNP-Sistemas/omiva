@@ -13,10 +13,12 @@ from gnp_lms.pagamentos.services import TRANSICOES
 from gnp_lms.pagamentos.services import EstornoNaoPermitido
 from gnp_lms.pagamentos.services import aplicar_status
 from gnp_lms.pagamentos.services import chave_idempotencia
+from gnp_lms.pagamentos.services import conferir_aprovacao
 from gnp_lms.pagamentos.services import registrar_id_transacao
 from gnp_lms.pagamentos.services import solicitar_estorno_total
 from gnp_lms.pagamentos.services import transicao_permitida
 from gnp_lms.pagamentos.tests.factories import PagamentoFactory
+from gnp_lms.pagamentos.tests.factories import valor_cobrado_de
 from gnp_lms.vendas.models import PedidoItem
 
 pytestmark = pytest.mark.django_db
@@ -198,6 +200,74 @@ class TestAplicarStatus:
         aplicar_status(pagamento, Status.PENDENTE, origem="reconciliacao")
 
         assert PagamentoEvento.objects.filter(pagamento=pagamento).count() == 2
+
+
+class TestConferirAprovacao:
+    def test_cobranca_que_confere_aprova(self, caplog):
+        pagamento = PagamentoFactory()
+
+        with caplog.at_level(logging.ERROR, logger="gnp_lms.pagamentos.services"):
+            resultado = conferir_aprovacao(
+                pagamento, Status.APROVADO, valor_cobrado_de(pagamento)
+            )
+
+        assert resultado == Status.APROVADO
+        assert not caplog.records
+
+    @pytest.mark.parametrize(
+        ("campos", "trecho_do_log"),
+        [
+            ({"centavos": 9999}, "valor em centavos: esperado 10000, recebido 9999"),
+            ({"centavos": None}, "valor em centavos: esperado 10000, recebido None"),
+            ({"moeda": "usd"}, "moeda: esperado 'brl', recebido 'usd'"),
+            ({"metadata": {}}, "pagamento_id: esperado"),
+        ],
+    )
+    def test_divergencia_mantem_pendente_e_loga_error(
+        self, caplog, campos, trecho_do_log
+    ):
+        pagamento = PagamentoFactory()
+
+        with caplog.at_level(logging.ERROR, logger="gnp_lms.pagamentos.services"):
+            resultado = conferir_aprovacao(
+                pagamento, Status.APROVADO, valor_cobrado_de(pagamento, **campos)
+            )
+
+        assert resultado == Status.PENDENTE
+        assert caplog.records[0].levelno == logging.ERROR
+        assert f"#{pagamento.pk} NÃO aprovado" in caplog.text
+        assert trecho_do_log in caplog.text
+
+    @pytest.mark.parametrize("campo", ["pagamento_id", "pedido_id"])
+    def test_metadata_de_outra_cobranca_mantem_pendente(self, campo):
+        pagamento = PagamentoFactory()
+        cobrado = valor_cobrado_de(pagamento)
+        metadata = {**cobrado.metadata, campo: "999999"}
+
+        resultado = conferir_aprovacao(
+            pagamento,
+            Status.APROVADO,
+            valor_cobrado_de(pagamento, metadata=metadata),
+        )
+
+        assert resultado == Status.PENDENTE
+
+    def test_sem_cobranca_informada_mantem_pendente(self):
+        pagamento = PagamentoFactory()
+
+        assert conferir_aprovacao(pagamento, Status.APROVADO, None) == Status.PENDENTE
+
+    def test_disputa_ganha_nao_e_conferida(self):
+        """EM_DISPUTA -> APROVADO chega por evento de disputa, que não traz a
+        cobrança; só a aprovação inicial é conferida."""
+        pagamento = PagamentoFactory(status=Status.EM_DISPUTA)
+
+        assert conferir_aprovacao(pagamento, Status.APROVADO, None) == Status.APROVADO
+
+    def test_outros_status_passam_direto(self):
+        pagamento = PagamentoFactory()
+
+        assert conferir_aprovacao(pagamento, Status.CANCELADO, None) == Status.CANCELADO
 
 
 class TestRegistrarIdTransacao:

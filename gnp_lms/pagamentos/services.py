@@ -20,6 +20,7 @@ from django.utils import timezone
 
 from gnp_lms.pagamentos.gateways import GATEWAYS
 from gnp_lms.pagamentos.gateways import ConsultaFalhou
+from gnp_lms.pagamentos.gateways import ValorCobrado
 from gnp_lms.pagamentos.gateways import obter_gateway
 from gnp_lms.pagamentos.models import Pagamento
 from gnp_lms.pagamentos.models import PagamentoEvento
@@ -30,6 +31,9 @@ logger = logging.getLogger(__name__)
 Status = Pagamento.Status
 
 _CENTAVOS = Decimal("0.01")
+
+# Moeda de toda cobrança do app (código ISO em minúsculas, como a Stripe usa).
+MOEDA = "brl"
 
 
 def para_centavos(valor) -> int:
@@ -43,6 +47,54 @@ def para_centavos(valor) -> int:
     centavos), e nada garante que um Decimal calculado em memória (ex.:
     percentual de desconto) já chegue aqui com exatamente 2 casas."""
     return int(Decimal(valor).quantize(_CENTAVOS, rounding=ROUND_HALF_UP) * 100)
+
+
+def conferir_aprovacao(
+    pagamento: Pagamento, novo_status: str, cobrado: ValorCobrado | None
+) -> str:
+    """Confere, antes de aprovar um Pagamento PENDENTE, se o que o provedor
+    diz ter cobrado é esta cobrança: valor, moeda e metadata (`pagamento_id`
+    e `pedido_id` enviados em `criar_cobranca`). O valor é definido
+    server-side, então uma divergência só aparece por bug nosso (sessão de
+    outro pedido, conversão de centavos, metadata trocado) — e aprovar nesse
+    caso liberaria acesso por um valor que não foi pago.
+
+    Só a aprovação inicial (PENDENTE -> APROVADO) é conferida: as demais
+    transições para APROVADO (ex.: disputa ganha) não trazem a cobrança.
+
+    Returns:
+        `novo_status`, ou PENDENTE se houver divergência (logada em ERROR a
+        cada vez que for detectada: o cliente pagou e está sem acesso até
+        alguém resolver manualmente).
+    """
+    if novo_status != Status.APROVADO or pagamento.status != Status.PENDENTE:
+        return novo_status
+
+    if cobrado is None:
+        divergencias = ["o provedor não informou o que foi cobrado"]
+    else:
+        comparacoes = {
+            "valor em centavos": (para_centavos(pagamento.valor), cobrado.centavos),
+            "moeda": (MOEDA, cobrado.moeda),
+            "pagamento_id": (str(pagamento.pk), cobrado.metadata.get("pagamento_id")),
+            "pedido_id": (str(pagamento.pedido_id), cobrado.metadata.get("pedido_id")),
+        }
+        divergencias = [
+            f"{campo}: esperado {valor_esperado!r}, recebido {recebido!r}"
+            for campo, (valor_esperado, recebido) in comparacoes.items()
+            if recebido != valor_esperado
+        ]
+
+    if not divergencias:
+        return novo_status
+
+    logger.error(
+        "Pagamento #%s NÃO aprovado: cobrança no provedor diverge do pagamento (%s). "
+        "O cliente pode ter pago; verifique no provedor e resolva manualmente.",
+        pagamento.pk,
+        "; ".join(divergencias),
+    )
+    return Status.PENDENTE
 
 
 def chave_idempotencia(pagamento: Pagamento, operacao: str) -> str:
@@ -215,7 +267,10 @@ def reconciliar_pagamento(pagamento_id: int) -> bool:
             return False
 
         gateway = obter_gateway(pagamento.provedor)
-        status_consultado = gateway.consultar_status(pagamento)
+        situacao = gateway.consultar_status(pagamento)
+        status_consultado = conferir_aprovacao(
+            pagamento, situacao.status, situacao.cobrado
+        )
         if status_consultado == pagamento.status:
             # Nada a corrigir: não gera PagamentoEvento (a cada 10 min isso
             # encheria a tabela para um boleto legitimamente em aberto).
@@ -520,7 +575,7 @@ def _aplicar_evento_nao_entregue(provedor: str, evento) -> bool:
         registrar_id_transacao(pagamento, evento.id_transacao_externo)
         return aplicar_status(
             pagamento,
-            evento.status,
+            conferir_aprovacao(pagamento, evento.status, evento.cobrado),
             origem=PagamentoEvento.Origem.RECONCILIACAO,
             tipo_evento=evento.tipo_evento,
             payload=evento.payload,

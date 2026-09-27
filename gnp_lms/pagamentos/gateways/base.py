@@ -61,6 +61,38 @@ class CobrancaCriada:
 
 
 @dataclass(frozen=True)
+class ValorCobrado:
+    """O que o provedor diz ter cobrado numa cobrança, para conferir com o
+    Pagamento antes de aprová-lo (ver pagamentos.services.conferir_aprovacao).
+
+    Attributes:
+        centavos (int | None): Valor total cobrado, em centavos (Stripe:
+            `amount_total` da Checkout Session). None se o provedor não
+            informou.
+        moeda (str): Código ISO da moeda (Stripe: `currency`, minúsculo).
+        metadata (dict): Metadata da cobrança, como enviado em
+            `criar_cobranca` (`pagamento_id` e `pedido_id`, como strings).
+    """
+
+    centavos: int | None
+    moeda: str
+    metadata: dict
+
+
+@dataclass(frozen=True)
+class SituacaoCobranca:
+    """Resultado de `PagamentoGateway.consultar_status`.
+
+    Attributes:
+        status (str): Um dos valores de `Pagamento.Status`.
+        cobrado (ValorCobrado): O que o provedor diz ter cobrado.
+    """
+
+    status: str
+    cobrado: ValorCobrado
+
+
+@dataclass(frozen=True)
 class EventoWebhook:
     """Evento normalizado extraído do webhook de um provedor.
 
@@ -88,6 +120,10 @@ class EventoWebhook:
             o traz. Gravado em `Pagamento.id_transacao_externo` para que o
             estorno pelo app seja possível depois. Vazio se o evento não o
             informa.
+        cobrado (ValorCobrado | None): O que o provedor diz ter cobrado,
+            quando o evento é sobre a própria cobrança (ex.: checkout
+            session). None nos demais (estorno/disputa) — e, sem ele, um
+            Pagamento PENDENTE nunca é aprovado.
     """
 
     id_externo: str
@@ -98,6 +134,7 @@ class EventoWebhook:
     ignorar: bool = False
     id_evento_externo: str = ""
     id_transacao_externo: str = ""
+    cobrado: ValorCobrado | None = None
 
 
 class PagamentoGateway(ABC):
@@ -139,11 +176,12 @@ class PagamentoGateway(ABC):
         """
 
     @abstractmethod
-    def consultar_status(self, pagamento: "Pagamento") -> str:
+    def consultar_status(self, pagamento: "Pagamento") -> SituacaoCobranca:
         """Consulta ativamente no provedor a situação da cobrança deste
         Pagamento (`pagamento.id_externo`) e devolve o `Pagamento.Status`
-        correspondente. Usado pela reconciliação periódica quando o webhook
-        não chegou (endpoint fora do ar, segredo errado, evento desabilitado).
+        correspondente junto com o que foi cobrado. Usado pela reconciliação
+        periódica quando o webhook não chegou (endpoint fora do ar, segredo
+        errado, evento desabilitado).
 
         Deve levantar `ConsultaFalhou` se não conseguir consultar o provedor.
         """
