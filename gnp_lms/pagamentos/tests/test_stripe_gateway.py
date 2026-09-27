@@ -11,6 +11,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from gnp_lms.pagamentos.gateways import ConsultaFalhou
+from gnp_lms.pagamentos.gateways import ValorCobrado
 from gnp_lms.pagamentos.gateways.stripe_gateway import StripeGateway
 from gnp_lms.pagamentos.models import Pagamento
 
@@ -69,6 +70,40 @@ class TestCheckoutSessionRegressao:
         assert resultado.id_evento_externo == "evt_cs_1"
         assert resultado.pagamento_id is None
         assert not resultado.ignorar
+
+    def test_completed_traz_o_que_foi_cobrado(self):
+        evento = _fake_evento(
+            "checkout.session.completed",
+            {
+                "id": "cs_1",
+                "payment_status": "paid",
+                "amount_total": 10000,
+                "currency": "brl",
+                "metadata": {"pagamento_id": "1", "pedido_id": "10"},
+            },
+        )
+        gateway = _gateway_com_evento(evento)
+
+        resultado = gateway.processar_webhook(_fake_request())
+
+        assert resultado.cobrado == ValorCobrado(
+            centavos=10000,
+            moeda="brl",
+            metadata={"pagamento_id": "1", "pedido_id": "10"},
+        )
+
+    def test_completed_sem_cobranca_nao_aprova(self):
+        """Sessão de valor zero (no_payment_required): mesmo mapeamento da
+        consulta ativa, fica pendente."""
+        evento = _fake_evento(
+            "checkout.session.completed",
+            {"id": "cs_0", "payment_status": "no_payment_required"},
+        )
+        gateway = _gateway_com_evento(evento)
+
+        resultado = gateway.processar_webhook(_fake_request())
+
+        assert resultado.status == Pagamento.Status.PENDENTE
 
     def test_completed_pagamento_assincrono_ainda_nao_pago_fica_pendente(self):
         evento = _fake_evento(
@@ -589,12 +624,35 @@ class TestConsultarStatus:
     def test_mapeia_status_da_sessao(self, status, payment_status, esperado):
         gateway = StripeGateway()
         gateway._client.v1.checkout.sessions.retrieve = lambda *_a, **_k: (
-            SimpleNamespace(  # noqa: SLF001
+            _FakeStripeObject(  # noqa: SLF001
                 id="cs_1", status=status, payment_status=payment_status
             )
         )
 
-        assert gateway.consultar_status(_fake_pagamento(id_externo="cs_1")) == esperado
+        situacao = gateway.consultar_status(_fake_pagamento(id_externo="cs_1"))
+
+        assert situacao.status == esperado
+
+    def test_informa_o_que_foi_cobrado(self):
+        gateway = StripeGateway()
+        gateway._client.v1.checkout.sessions.retrieve = lambda *_a, **_k: (
+            _FakeStripeObject(  # noqa: SLF001
+                id="cs_1",
+                status="complete",
+                payment_status="paid",
+                amount_total=16491,
+                currency="brl",
+                metadata={"pagamento_id": "1", "pedido_id": "10"},
+            )
+        )
+
+        situacao = gateway.consultar_status(_fake_pagamento(id_externo="cs_1"))
+
+        assert situacao.cobrado == ValorCobrado(
+            centavos=16491,
+            moeda="brl",
+            metadata={"pagamento_id": "1", "pedido_id": "10"},
+        )
 
     def test_erro_da_stripe_vira_consulta_falhou(self):
         import stripe

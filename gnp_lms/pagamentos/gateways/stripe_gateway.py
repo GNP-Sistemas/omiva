@@ -13,8 +13,11 @@ from gnp_lms.pagamentos.gateways.base import ConsultaFalhou
 from gnp_lms.pagamentos.gateways.base import EstornoFalhou
 from gnp_lms.pagamentos.gateways.base import EventoWebhook
 from gnp_lms.pagamentos.gateways.base import PagamentoGateway
+from gnp_lms.pagamentos.gateways.base import SituacaoCobranca
+from gnp_lms.pagamentos.gateways.base import ValorCobrado
 from gnp_lms.pagamentos.gateways.base import WebhookInvalido
 from gnp_lms.pagamentos.models import Pagamento
+from gnp_lms.pagamentos.services import MOEDA
 from gnp_lms.pagamentos.services import chave_idempotencia
 from gnp_lms.pagamentos.services import para_centavos
 
@@ -117,7 +120,7 @@ class StripeGateway(PagamentoGateway):
                         {
                             "quantity": 1,
                             "price_data": {
-                                "currency": "brl",
+                                "currency": MOEDA,
                                 "unit_amount": para_centavos(pagamento.valor),
                                 "product_data": {
                                     "name": f"Pedido #{pagamento.pedido_id}",
@@ -169,13 +172,19 @@ class StripeGateway(PagamentoGateway):
             raise CobrancaFalhou(msg) from exc
         return None
 
-    def consultar_status(self, pagamento: Pagamento) -> str:
+    def consultar_status(self, pagamento: Pagamento) -> SituacaoCobranca:
         try:
             session = self._client.v1.checkout.sessions.retrieve(pagamento.id_externo)
         except stripe.StripeError as exc:
             msg = f"Falha ao consultar a Checkout Session do pagamento #{pagamento.pk} na Stripe."
             raise ConsultaFalhou(msg) from exc
-        return self._status_da_sessao_consultada(session.status, session.payment_status)
+        sessao = session.to_dict()
+        return SituacaoCobranca(
+            status=self._status_da_sessao_consultada(
+                sessao["status"], sessao["payment_status"]
+            ),
+            cobrado=self._cobrado_da_sessao(sessao),
+        )
 
     def consultar_id_transacao(self, pagamento: Pagamento) -> str:
         try:
@@ -375,6 +384,7 @@ class StripeGateway(PagamentoGateway):
                 # O PaymentIntent só existe depois que o cliente confirma o
                 # pagamento (completed/async_*); em "expired" vem nulo.
                 id_transacao_externo=objeto.get("payment_intent") or "",
+                cobrado=self._cobrado_da_sessao(objeto),
             )
 
         if tipo_evento in _EVENTOS_ESTORNO_DISPUTA:
@@ -439,11 +449,21 @@ class StripeGateway(PagamentoGateway):
             # "completed" pode significar pagamento imediato (payment_status
             # "paid") ou início de um método de pagamento assíncrono (ex.:
             # boleto), cujo resultado só chega depois em
-            # async_payment_succeeded/failed.
-            if objeto.get("payment_status") == "unpaid":
-                return Pagamento.Status.PENDENTE
-            return Pagamento.Status.APROVADO
+            # async_payment_succeeded/failed. É a mesma sessão "complete" da
+            # consulta ativa, então o mapeamento é o mesmo — inclusive
+            # "no_payment_required" não aprova.
+            return StripeGateway._status_da_sessao_consultada(
+                "complete", objeto.get("payment_status")
+            )
         return _EVENTOS_CHECKOUT_PARA_STATUS.get(tipo_evento, Pagamento.Status.PENDENTE)
+
+    @staticmethod
+    def _cobrado_da_sessao(sessao: dict) -> ValorCobrado:
+        return ValorCobrado(
+            centavos=sessao.get("amount_total"),
+            moeda=sessao.get("currency") or "",
+            metadata=sessao.get("metadata") or {},
+        )
 
     @staticmethod
     def _status_da_disputa(

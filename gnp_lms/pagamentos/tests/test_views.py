@@ -27,6 +27,7 @@ from gnp_lms.pagamentos.gateways import WebhookInvalido
 from gnp_lms.pagamentos.models import Pagamento
 from gnp_lms.pagamentos.models import PagamentoEvento
 from gnp_lms.pagamentos.tests.factories import PagamentoFactory
+from gnp_lms.pagamentos.tests.factories import valor_cobrado_de
 from gnp_lms.usuarios.tests.factories import UsuarioFactory
 from gnp_lms.vendas.models import Pedido
 from gnp_lms.vendas.models import PedidoDesconto
@@ -453,7 +454,12 @@ class TestConcorrenciaIniciarView:
 
 
 def _evento(
-    pagamento, status, *, tipo_evento="checkout.session.completed", id_evento="evt_1"
+    pagamento,
+    status,
+    *,
+    tipo_evento="checkout.session.completed",
+    id_evento="evt_1",
+    cobrado=None,
 ):
     return EventoWebhook(
         id_externo=pagamento.id_externo,
@@ -461,6 +467,7 @@ def _evento(
         tipo_evento=tipo_evento,
         payload={"id": id_evento},
         id_evento_externo=id_evento,
+        cobrado=cobrado or valor_cobrado_de(pagamento),
     )
 
 
@@ -524,6 +531,45 @@ class TestPagamentoWebhookView:
             usuario=pagamento.pedido.usuario, modulo=modulo
         ).exists()
         assert pagamento.eventos.get().id_evento_externo == "evt_1"
+
+    def test_valor_cobrado_divergente_nao_aprova_e_responde_200(self, client, caplog):
+        pagamento = PagamentoFactory()
+        modulo = ModuloFactory()
+        PedidoItem.objects.create(
+            pedido=pagamento.pedido, modulo=modulo, preco=modulo.preco
+        )
+        evento = _evento(
+            pagamento,
+            Status.APROVADO,
+            cobrado=valor_cobrado_de(pagamento, centavos=1),
+        )
+
+        with caplog.at_level(logging.ERROR, logger="gnp_lms.pagamentos.services"):
+            response = _post_webhook(client, GatewayFake(evento))
+
+        assert response.status_code == HTTPStatus.OK
+        pagamento.refresh_from_db()
+        assert pagamento.status == Status.PENDENTE
+        assert pagamento.eventos.get().id_evento_externo == "evt_1"
+        assert not ModuloUsuario.objects.filter(
+            usuario=pagamento.pedido.usuario, modulo=modulo
+        ).exists()
+        assert "NÃO aprovado" in caplog.text
+        assert caplog.records[0].levelno == logging.ERROR
+
+    def test_async_payment_succeeded_tambem_e_conferido(self, client):
+        pagamento = PagamentoFactory()
+        evento = _evento(
+            pagamento,
+            Status.APROVADO,
+            tipo_evento="checkout.session.async_payment_succeeded",
+            cobrado=valor_cobrado_de(pagamento, moeda="usd"),
+        )
+
+        _post_webhook(client, GatewayFake(evento))
+
+        pagamento.refresh_from_db()
+        assert pagamento.status == Status.PENDENTE
 
     def test_aprovado_concede_acesso_a_arquivo_avulso(self, client):
         pagamento = PagamentoFactory()

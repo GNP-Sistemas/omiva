@@ -7,6 +7,8 @@ from gnp_lms.pagamentos.gateways.base import ConsultaFalhou
 from gnp_lms.pagamentos.gateways.base import EstornoFalhou
 from gnp_lms.pagamentos.gateways.base import EventoWebhook
 from gnp_lms.pagamentos.gateways.base import PagamentoGateway
+from gnp_lms.pagamentos.gateways.base import SituacaoCobranca
+from gnp_lms.pagamentos.gateways.base import ValorCobrado
 from gnp_lms.pagamentos.gateways.base import WebhookInvalido
 
 __all__ = [
@@ -16,6 +18,8 @@ __all__ = [
     "EstornoFalhou",
     "EventoWebhook",
     "PagamentoGateway",
+    "SituacaoCobranca",
+    "ValorCobrado",
     "WebhookInvalido",
     "obter_gateway",
 ]

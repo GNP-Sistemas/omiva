@@ -18,11 +18,13 @@ from gnp_lms.pagamentos import services
 from gnp_lms.pagamentos.gateways import ConsultaFalhou
 from gnp_lms.pagamentos.gateways import EventoWebhook
 from gnp_lms.pagamentos.gateways import PagamentoGateway
+from gnp_lms.pagamentos.gateways import SituacaoCobranca
 from gnp_lms.pagamentos.models import Pagamento
 from gnp_lms.pagamentos.tasks import reconciliar_estornos_disputas
 from gnp_lms.pagamentos.tasks import reconciliar_eventos_nao_entregues
 from gnp_lms.pagamentos.tasks import reconciliar_pagamentos_pendentes
 from gnp_lms.pagamentos.tests.factories import PagamentoFactory
+from gnp_lms.pagamentos.tests.factories import valor_cobrado_de
 from gnp_lms.vendas.models import PedidoItem
 
 pytestmark = pytest.mark.django_db
@@ -31,8 +33,9 @@ Status = Pagamento.Status
 
 
 class GatewayConsultaFake(PagamentoGateway):
-    """Devolve, por id_externo, o status configurado (ou levanta a exceção
-    configurada) e registra quem foi consultado. `ids_transacao` faz o mesmo
+    """Devolve, por id_externo, o status configurado (com o valor cobrado
+    batendo com o Pagamento), a SituacaoCobranca configurada ou levanta a
+    exceção configurada, e registra quem foi consultado. `ids_transacao` faz o mesmo
     para consultar_id_transacao; `estorno_disputa` (por id_transacao_externo)
     para consultar_estorno_disputa; `eventos` (lista de EventoWebhook, ou uma
     exceção) para eventos_nao_entregues."""
@@ -69,7 +72,9 @@ class GatewayConsultaFake(PagamentoGateway):
         resposta = self.respostas.get(pagamento.id_externo, Status.PENDENTE)
         if isinstance(resposta, Exception):
             raise resposta
-        return resposta
+        if isinstance(resposta, SituacaoCobranca):
+            return resposta
+        return SituacaoCobranca(status=resposta, cobrado=valor_cobrado_de(pagamento))
 
     def consultar_id_transacao(self, pagamento):
         self.ids_consultados.append(pagamento.id_externo)
@@ -165,6 +170,30 @@ class TestReconciliarPagamento:
         assert pagamento.status == Status.APROVADO
         assert pagamento.id_transacao_externo == ""
         assert "id da transação" in caplog.text
+
+    def test_valor_cobrado_divergente_nao_aprova(self, caplog):
+        """Sem a conferência aqui, um pagamento barrado no webhook seria
+        aprovado pela reconciliação logo depois."""
+        pagamento = PagamentoFactory(id_externo="cs_divergente")
+        situacao = SituacaoCobranca(
+            status=Status.APROVADO,
+            cobrado=valor_cobrado_de(pagamento, centavos=1),
+        )
+        gateway = GatewayConsultaFake(
+            {"cs_divergente": situacao}, ids_transacao={"cs_divergente": "pi_1"}
+        )
+
+        with (
+            _com_gateway(gateway),
+            caplog.at_level(logging.ERROR, logger="gnp_lms.pagamentos.services"),
+        ):
+            assert services.reconciliar_pagamento(pagamento.pk) is False
+
+        pagamento.refresh_from_db()
+        assert pagamento.status == Status.PENDENTE
+        assert not pagamento.eventos.exists()
+        assert gateway.ids_consultados == []
+        assert "NÃO aprovado" in caplog.text
 
     def test_cancelado_no_provedor_nao_consulta_o_id_da_transacao(self):
         pagamento = PagamentoFactory(id_externo="cs_exp")
@@ -670,6 +699,31 @@ class TestReconciliarEventosNaoEntregues:
         ja_processado.refresh_from_db()
         assert ja_processado.status == Status.APROVADO
         assert ja_processado.eventos.count() == 1
+
+    def test_evento_sem_cobranca_nao_aprova_pagamento_pendente(self):
+        """Um refund.failed (status APROVADO) sobre um Pagamento ainda
+        PENDENTE não traz a cobrança: não pode aprovar."""
+        pagamento = PagamentoFactory()
+        gateway = GatewayConsultaFake(
+            eventos=[
+                EventoWebhook(
+                    id_externo="",
+                    pagamento_id=pagamento.pk,
+                    status=Status.APROVADO,
+                    tipo_evento="refund.failed",
+                    payload={},
+                    id_evento_externo="evt_falhou",
+                ),
+            ]
+        )
+
+        with _com_gateway(gateway):
+            resultado = services.reconciliar_eventos_nao_entregues()
+
+        assert resultado["corrigidos"] == 0
+        pagamento.refresh_from_db()
+        assert pagamento.status == Status.PENDENTE
+        assert pagamento.eventos.get().id_evento_externo == "evt_falhou"
 
     def test_evento_ignorado_pelo_gateway_nao_e_aplicado(self):
         gateway = GatewayConsultaFake(
