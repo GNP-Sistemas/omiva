@@ -150,7 +150,9 @@ class PagamentoGateway(ABC):
     provedor: str  # deve bater com um valor de Pagamento.Provedor
 
     @abstractmethod
-    def criar_cobranca(self, pagamento: "Pagamento", return_url: str) -> CobrancaCriada:
+    def criar_cobranca(
+        self, pagamento: "Pagamento", return_url: str, *, expira_em: "datetime"
+    ) -> CobrancaCriada:
         """Cria a cobrança no provedor para o Pagamento informado.
 
         Args:
@@ -158,6 +160,9 @@ class PagamentoGateway(ABC):
             return_url: URL para onde o provedor deve redirecionar o usuário
                 após a tentativa de pagamento (ex.: após 3D Secure, ou ao
                 confirmar um Payment Element embutido).
+            expira_em: Fim do prazo de pagamento do pedido. A cobrança não
+                deve continuar pagável depois disso; o provedor ajusta aos
+                próprios limites de validade, documentando a tolerância.
         """
 
     @abstractmethod

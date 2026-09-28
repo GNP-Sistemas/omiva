@@ -59,7 +59,7 @@ class GatewayConsultaFake(PagamentoGateway):
         self.estorno_disputa_consultados = []
         self.eventos_desde = []
 
-    def criar_cobranca(self, pagamento, return_url):
+    def criar_cobranca(self, pagamento, return_url, *, expira_em):
         raise NotImplementedError
 
     def recuperar_cobranca(self, pagamento):

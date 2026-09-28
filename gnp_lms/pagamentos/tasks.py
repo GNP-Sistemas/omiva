@@ -34,3 +34,12 @@ def reconciliar_estornos_disputas(limite=100, dias=120):
 @shared_task(acks_late=True, soft_time_limit=4 * 60, time_limit=5 * 60)
 def reconciliar_eventos_nao_entregues(limite=200, dias=3):
     return services.reconciliar_eventos_nao_entregues(limite=limite, dias=dias)
+
+
+# Pedidos que venceram o prazo de pagamento sem serem pagos (issue #155).
+# Agendada como as de cima (pagamentos/migrations/0007_agendar_cancelamento_pedidos.py).
+
+
+@shared_task(acks_late=True, soft_time_limit=4 * 60, time_limit=5 * 60)
+def cancelar_pedidos_vencidos(limite=100):
+    return services.cancelar_pedidos_vencidos(limite=limite)

@@ -316,6 +316,7 @@ class PedidoDetalharView(LoginRequiredMixin, PedidoDoUsuarioMixin, DetailView):
         context["tem_pagamento_aprovado"] = self.object.pagamentos.filter(
             status=Pagamento.Status.APROVADO,
         ).exists()
+        context["prazo_pagamento_vencido"] = self.object.prazo_pagamento_vencido
         return context
 
 

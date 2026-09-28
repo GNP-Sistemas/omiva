@@ -1,11 +1,10 @@
 import logging
-from typing import TYPE_CHECKING
+from datetime import datetime
+from datetime import timedelta
 
 import stripe
 from django.conf import settings
-
-if TYPE_CHECKING:
-    from datetime import datetime
+from django.utils import timezone
 
 from gnp_lms.pagamentos.gateways.base import CobrancaCriada
 from gnp_lms.pagamentos.gateways.base import CobrancaFalhou
@@ -77,6 +76,12 @@ _EVENTOS_ESTORNO_DISPUTA = _EVENTOS_REFUND | {
 # (warning_closed, típico de "early fraud warning"/inquiry).
 _STATUS_DISPUTA_A_FAVOR_DO_LOJISTA = {"won", "warning_closed"}
 
+# A Stripe aceita `expires_at` de 30 minutos a 24 horas depois da criação da
+# Checkout Session. As margens cobrem a diferença entre o nosso relógio e o
+# momento em que a Stripe cria a sessão.
+_VALIDADE_MINIMA_SESSAO = timedelta(minutes=31)
+_VALIDADE_MAXIMA_SESSAO = timedelta(hours=24) - timedelta(minutes=1)
+
 
 class StripeGateway(PagamentoGateway):
     """Implementação de PagamentoGateway usando a Checkout Sessions API da
@@ -104,7 +109,9 @@ class StripeGateway(PagamentoGateway):
             http_client=stripe.RequestsClient(timeout=20),
         )
 
-    def criar_cobranca(self, pagamento: Pagamento, return_url: str) -> CobrancaCriada:
+    def criar_cobranca(
+        self, pagamento: Pagamento, return_url: str, *, expira_em: datetime
+    ) -> CobrancaCriada:
         metadata = {
             "pagamento_id": str(pagamento.pk),
             "pedido_id": str(pagamento.pedido_id),
@@ -115,6 +122,7 @@ class StripeGateway(PagamentoGateway):
                     "ui_mode": "elements",
                     "mode": "payment",
                     "return_url": return_url,
+                    "expires_at": self._expires_at(expira_em),
                     "customer_email": pagamento.pedido.usuario.email,
                     "line_items": [
                         {
@@ -145,6 +153,18 @@ class StripeGateway(PagamentoGateway):
         return CobrancaCriada(
             id_externo=session.id, client_secret=session.client_secret
         )
+
+    @staticmethod
+    def _expires_at(expira_em: datetime) -> int:
+        """`expires_at` da Checkout Session: o fim do prazo do pedido, dentro
+        da validade que a Stripe aceita. Faltando menos de 30 minutos, a
+        sessão dura 30 minutos (o cliente que começou a pagar consegue
+        terminar); com prazo acima de 24 horas, dura 24 horas e o cliente
+        gera outra depois, se o pedido ainda estiver no prazo."""
+        agora = timezone.now()
+        expira_em = max(expira_em, agora + _VALIDADE_MINIMA_SESSAO)
+        expira_em = min(expira_em, agora + _VALIDADE_MAXIMA_SESSAO)
+        return int(expira_em.timestamp())
 
     def recuperar_cobranca(self, pagamento: Pagamento) -> CobrancaCriada | None:
         try:
