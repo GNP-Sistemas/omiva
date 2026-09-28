@@ -126,10 +126,11 @@ class PedidoAdmin(admin.ModelAdmin):
         "preco",
         "data_criacao",
         "data_atualizacao",
+        "cancelado_em",
     ]
     search_fields = ["usuario__nome", "usuario__email"]
     ordering = ["-data_criacao"]
-    readonly_fields = ["preco"]
+    readonly_fields = ["preco", "cancelado_em"]
     inlines = [PedidoItemInline, PedidoDescontoInline, PedidoHistoricoInline]
 
 

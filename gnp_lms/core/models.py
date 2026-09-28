@@ -47,6 +47,9 @@ class ConfiguracaoVendas(ConfiguracaoSingleton):
             do cupom.
         valor_minimo_pedido (Decimal): Menor valor com que um pedido pode
             ser finalizado e pago.
+        pedido_prazo_pagamento_horas (int): Por quanto tempo, a partir do
+            checkout, um pedido pode ser pago com os preços gravados nele.
+            Vencido sem pagamento, é cancelado automaticamente.
     """
 
     cupom_reserva_checkout_minutos = models.PositiveIntegerField(
@@ -78,6 +81,17 @@ class ConfiguracaoVendas(ConfiguracaoSingleton):
             "Menor valor com que um pedido pode ser finalizado e pago. "
             "Checado no checkout e de novo antes de criar a cobrança. Não "
             "pode ser menor que R$ 0,50, o mínimo aceito pela Stripe."
+        ),
+    )
+    pedido_prazo_pagamento_horas = models.PositiveIntegerField(
+        default=24,
+        validators=[MinValueValidator(1)],
+        verbose_name="Prazo para pagar o pedido (horas)",
+        help_text=(
+            "Tempo, a partir do fechamento do pedido, em que ele pode ser pago "
+            "com os preços e descontos daquele momento. Vencido sem pagamento, "
+            "o pedido é cancelado automaticamente e o cliente precisa refazer a "
+            "compra pelo carrinho, com os preços atuais."
         ),
     )
 

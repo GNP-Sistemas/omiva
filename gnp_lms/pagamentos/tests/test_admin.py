@@ -33,7 +33,7 @@ class GatewayEstornoFake(PagamentoGateway):
         self.falha = falha
         self.estornados = []
 
-    def criar_cobranca(self, pagamento, return_url):
+    def criar_cobranca(self, pagamento, return_url, *, expira_em):
         raise NotImplementedError
 
     def recuperar_cobranca(self, pagamento):

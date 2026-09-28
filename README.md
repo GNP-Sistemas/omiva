@@ -106,14 +106,25 @@ O cliente paga sempre o preço **atual** do produto; o carrinho não garante o p
 adicionado. Ao abrir a página do carrinho e ao finalizar a compra, `Carrinho.reprecificar()` atualiza o preço de
 cada item, refaz os descontos pela promoção vigente (a mesma que a vitrine mostra) e recalcula o valor do cupom.
 Se o total mudou no checkout, o pedido não é criado: o usuário volta ao carrinho com um aviso e confirma de novo.
-Um pedido já criado mantém os valores do momento do checkout.
+
+Um pedido já criado mantém os valores do momento do checkout, mas só pelo **prazo de pagamento** definido no admin
+(Configurações de vendas → "Prazo para pagar o pedido", padrão 24 horas, contado a partir do checkout):
+
+- a cobrança na Stripe nasce expirando no fim do prazo. A Stripe exige de 30 minutos a 24 horas de validade: faltando
+  menos de 30 minutos, a sessão dura 30 minutos; com prazo acima de 24 horas, o cliente gera outra sessão depois;
+- "Pagar agora" recusa pedido vencido e orienta o cliente a refazer a compra pelo carrinho, com os preços atuais;
+- a task `pagamentos-cancelar-pedidos-vencidos` (a cada 10 minutos) cancela o pedido vencido sem pagamento
+  (`Pedido.cancelado_em` e "cancelado" no histórico), o que libera na hora o uso do cupom. Um pedido com cobrança
+  ainda em andamento no provedor (sessão aberta, boleto/pix aguardando) espera ela se resolver. Se um pagamento for
+  aprovado mesmo assim, o pagamento vale: o pedido volta a ser pago e o caso fica registrado em log ERROR.
 
 ### Celery (worker + beat)
 
 Tarefas assíncronas e periódicas rodam no Celery, com o Redis da stack como broker (`CELERY_BROKER_URL`, padrão
 `REDIS_URL`). A configuração está em `config/celery_app.py` e no bloco `# Celery` de `config/settings/base.py`;
-cada app define suas tasks em `tasks.py` e registra as periódicas em `CELERY_BEAT_SCHEDULE`
-(scheduler padrão do beat, em arquivo — `django-celery-beat` ainda não suporta Django 6.1).
+cada app define suas tasks em `tasks.py`. A agenda das periódicas fica no banco (`django-celery-beat`): cada entrada é
+criada por data migration (ex.: `pagamentos/migrations/0006_agendar_reconciliacoes.py`) e os intervalos são ajustados
+pelo admin em "Periodic tasks", sem reiniciar o beat.
 
 Os serviços `celeryworker` e `celerybeat` sobem junto com a stack (`just up`) tanto em
 `docker-compose.local.yml` quanto em `docker-compose.production.yml`. **Não escale o `celerybeat`**: uma única

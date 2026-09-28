@@ -67,10 +67,12 @@ class GatewayFake(PagamentoGateway):
         self.criar_falha = criar_falha
         self.recuperar_falha = recuperar_falha
         self.criadas = []
+        self.expiracoes = []
         self.recuperadas = []
 
-    def criar_cobranca(self, pagamento, return_url):
+    def criar_cobranca(self, pagamento, return_url, *, expira_em):
         self.criadas.append(pagamento)
+        self.expiracoes.append(expira_em)
         if self.criar_falha:
             raise CobrancaFalhou
         return self.cobranca
@@ -150,6 +152,7 @@ class TestPagamentoIniciarView:
         assert pagamento.id_externo == "cs_nova"
         assert pagamento.valor == Decimal("100.00")
         assert gateway.criadas == [pagamento]
+        assert gateway.expiracoes == [pedido.prazo_pagamento]
 
     def test_checkout_passa_config_do_stripe_via_json_script(self, client, settings):
         settings.STRIPE_PUBLIC_KEY = "pk_test_1"
@@ -312,6 +315,76 @@ class TestPagamentoIniciarView:
         assert response.url == "https://pagar.example.com/x"
 
 
+class TestPagamentoIniciarViewPrazo:
+    """Issue #155: o pedido guarda os preços do checkout só até o fim do
+    prazo de pagamento (ConfiguracaoVendas.pedido_prazo_pagamento_horas)."""
+
+    MENSAGEM = (
+        "O prazo para pagar este pedido terminou. Adicione os itens ao "
+        "carrinho e finalize a compra de novo, com os preços atuais."
+    )
+
+    @staticmethod
+    def _pedido_criado_ha(**delta):
+        pedido = PedidoFactory(preco=Decimal("80.00"))
+        Pedido.objects.filter(pk=pedido.pk).update(
+            data_criacao=timezone.now() - timedelta(**delta)
+        )
+        pedido.refresh_from_db()
+        return pedido
+
+    def test_pedido_vencido_nao_cria_cobranca(self, client):
+        pedido = self._pedido_criado_ha(hours=25)
+        client.force_login(pedido.usuario)
+        gateway = GatewayFake()
+
+        response = _post_iniciar(client, gateway, pedido)
+
+        assert response.url == reverse(
+            "vendas:pedido_detalhar", kwargs={"pk": pedido.pk}
+        )
+        assert self.MENSAGEM in _mensagens(response)
+        assert not pedido.pagamentos.exists()
+        assert gateway.criadas == []
+
+    def test_pedido_vencido_nao_retoma_sessao_aberta(self, client):
+        pedido = self._pedido_criado_ha(hours=25)
+        PagamentoFactory(pedido=pedido, id_externo="cs_aberta")
+        client.force_login(pedido.usuario)
+        gateway = GatewayFake(
+            recuperada=CobrancaCriada(id_externo="cs_aberta", client_secret="s")
+        )
+
+        response = _post_iniciar(client, gateway, pedido)
+
+        assert self.MENSAGEM in _mensagens(response)
+        assert gateway.recuperadas == []
+
+    def test_pedido_cancelado_nao_cria_cobranca_mesmo_no_prazo(self, client):
+        pedido = PedidoFactory(preco=Decimal("80.00"), cancelado_em=timezone.now())
+        client.force_login(pedido.usuario)
+        gateway = GatewayFake()
+
+        response = _post_iniciar(client, gateway, pedido)
+
+        assert self.MENSAGEM in _mensagens(response)
+        assert gateway.criadas == []
+
+    def test_prazo_alterado_no_admin_vale_sem_deploy(self, client):
+        configuracao = ConfiguracaoVendas.carregar()
+        configuracao.pedido_prazo_pagamento_horas = 48
+        configuracao.save()
+        pedido = self._pedido_criado_ha(hours=25)
+        client.force_login(pedido.usuario)
+        gateway = GatewayFake()
+
+        response = _post_iniciar(client, gateway, pedido)
+
+        assert response.status_code == HTTPStatus.OK
+        assert gateway.criadas == [pedido.pagamentos.get()]
+        assert gateway.expiracoes == [pedido.data_criacao + timedelta(hours=48)]
+
+
 class TestPagamentoIniciarViewCupomEsgotado:
     """Issue #119: um pedido antigo deixa de reservar o uso do cupom; se
     outros pedidos o esgotaram nesse meio-tempo, não abre nova cobrança."""
@@ -320,7 +393,7 @@ class TestPagamentoIniciarViewCupomEsgotado:
         pedido = PedidoFactory(preco=Decimal("90.00"))
         PedidoDesconto.objects.create(pedido=pedido, cupom=cupom, valor=Decimal("10"))
         Pedido.objects.filter(pk=pedido.pk).update(
-            data_criacao=timezone.now() - timedelta(days=2)
+            data_criacao=timezone.now() - timedelta(hours=2)
         )
         return pedido
 
@@ -363,7 +436,7 @@ class TestPagamentoIniciarViewCupomEsgotado:
         pedido = self._pedido_antigo_com_cupom(cupom)
         PagamentoFactory(pedido=pedido, id_externo="cs_aberta")
         Pagamento.objects.filter(pedido=pedido).update(
-            data_criacao=timezone.now() - timedelta(days=2)
+            data_criacao=timezone.now() - timedelta(hours=2)
         )
         outro = PedidoFactory()
         PedidoDesconto.objects.create(pedido=outro, cupom=cupom, valor=Decimal("10"))

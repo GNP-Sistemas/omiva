@@ -49,9 +49,9 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
     Nunca há mais de uma cobrança pagável por pedido: o Pedido é travado
     (select_for_update) durante a requisição — ATOMIC_REQUESTS=True já
     fornece a transação — então POSTs simultâneos (duplo clique, refresh,
-    duas abas) são serializados; um pedido já pago é recusado; e um
-    Pagamento PENDENTE com cobrança ainda aberta no provedor é retomado em
-    vez de gerar uma segunda cobrança.
+    duas abas) são serializados; um pedido já pago ou fora do prazo de
+    pagamento é recusado; e um Pagamento PENDENTE com cobrança ainda aberta
+    no provedor é retomado em vez de gerar uma segunda cobrança.
     """
 
     def post(self, request, *args, **kwargs):
@@ -62,6 +62,17 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
         )
         if pedido.pagamentos.filter(status=Pagamento.Status.APROVADO).exists():
             messages.info(request, "Este pedido já está pago.")
+            return redirect("vendas:pedido_detalhar", pk=pedido.pk)
+
+        # Antes de retomar ou criar cobrança: o pedido guarda os preços do
+        # checkout e só vale até o fim do prazo, mesmo que a task que cancela
+        # os vencidos ainda não tenha passado por ele.
+        if pedido.prazo_pagamento_vencido:
+            messages.error(
+                request,
+                "O prazo para pagar este pedido terminou. Adicione os itens ao "
+                "carrinho e finalize a compra de novo, com os preços atuais.",
+            )
             return redirect("vendas:pedido_detalhar", pk=pedido.pk)
 
         valor_minimo = ConfiguracaoVendas.carregar().valor_minimo_pedido
@@ -126,7 +137,9 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
         pagamento.save()
         try:
             cobranca = gateway.criar_cobranca(
-                pagamento, self._return_url(request, pagamento)
+                pagamento,
+                self._return_url(request, pagamento),
+                expira_em=pedido.prazo_pagamento,
             )
         except CobrancaFalhou:
             # A cobrança nunca chegou a existir no provedor: este Pagamento

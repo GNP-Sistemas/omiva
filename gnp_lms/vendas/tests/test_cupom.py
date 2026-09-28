@@ -582,6 +582,15 @@ class TestUsosConsumidos:
 
         assert cupom.usos_consumidos() == 1
 
+    def test_pedido_cancelado_libera_o_uso_na_hora(self):
+        """Issue #155: o pedido cancelado por vencer o prazo não espera as
+        janelas de reserva para liberar o cupom."""
+        cupom = CupomFactory()
+        pedido = self._pedido_com_cupom(cupom, criado_ha=timedelta(minutes=5))
+        Pedido.objects.filter(pk=pedido.pk).update(cancelado_em=timezone.now())
+
+        assert cupom.usos_consumidos() == 0
+
     def test_pagamento_pendente_recente_conta(self):
         cupom = CupomFactory()
         pedido = self._pedido_com_cupom(cupom, criado_ha=timedelta(hours=23))

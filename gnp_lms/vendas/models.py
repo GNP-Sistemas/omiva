@@ -230,8 +230,9 @@ class Cupom(models.Model):
         - recém-fechado, dentro da janela de reserva do checkout — ainda sem
           Pagamento, mas o usuário está a caminho da tela de pagamento.
 
-        Pedido abandonado, cancelado, recusado, estornado ou com pendência
-        antiga libera o uso automaticamente, sem contador. As janelas vêm de
+        Pedido cancelado (`cancelado_em`) nunca conta. Pedido abandonado,
+        com pagamento cancelado, recusado, estornado ou com pendência antiga
+        libera o uso automaticamente, sem contador. As janelas vêm de
         ConfiguracaoVendas (admin).
         """
         # Import tardio: pagamentos.models importa Pedido daqui, então um
@@ -259,6 +260,7 @@ class Cupom(models.Model):
             )
             | Q(data_criacao__gte=reserva_checkout)
         )
+        pedidos = pedidos.filter(cancelado_em__isnull=True)
         if excluir_pedido is not None:
             pedidos = pedidos.exclude(pk=excluir_pedido.pk)
         return pedidos.distinct().count()
@@ -459,6 +461,10 @@ class Pedido(PedidoCarrinhoBase):
 
     Attributes:
         carrinho (Carrinho): Carrinho de origem, se houver (apenas rastreabilidade)
+        cancelado_em (datetime): Quando o pedido foi cancelado por vencer o
+            prazo de pagamento sem ser pago (ver
+            pagamentos.services.cancelar_pedidos_vencidos). Nulo enquanto
+            não cancelado.
     """
 
     carrinho = models.ForeignKey(
@@ -468,9 +474,25 @@ class Pedido(PedidoCarrinhoBase):
         blank=True,
         related_name="pedidos",
     )
+    cancelado_em = models.DateTimeField(null=True, blank=True, editable=False)
 
     def __str__(self):
         return f"Pedido #{self.pk}"
+
+    @property
+    def prazo_pagamento(self):
+        """Até quando o pedido pode ser pago com os preços gravados nele
+        (ConfiguracaoVendas.pedido_prazo_pagamento_horas, a partir do
+        checkout)."""
+        horas = ConfiguracaoVendas.carregar().pedido_prazo_pagamento_horas
+        return self.data_criacao + timedelta(hours=horas)
+
+    @property
+    def prazo_pagamento_vencido(self):
+        """Cancelado, ou fora do prazo mas ainda não cancelado pela task
+        periódica. Não diz nada sobre ter sido pago: quem usa checa isso
+        antes."""
+        return self.cancelado_em is not None or timezone.now() >= self.prazo_pagamento
 
     def conceder_acesso(self):
         """Concede ao usuário acesso aos módulos/arquivos comprados neste

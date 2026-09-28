@@ -16,14 +16,18 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Exists
+from django.db.models import OuterRef
 from django.utils import timezone
 
+from gnp_lms.core.models import ConfiguracaoVendas
 from gnp_lms.pagamentos.gateways import GATEWAYS
 from gnp_lms.pagamentos.gateways import ConsultaFalhou
 from gnp_lms.pagamentos.gateways import ValorCobrado
 from gnp_lms.pagamentos.gateways import obter_gateway
 from gnp_lms.pagamentos.models import Pagamento
 from gnp_lms.pagamentos.models import PagamentoEvento
+from gnp_lms.vendas.models import Pedido
 from gnp_lms.vendas.models import PedidoHistorico
 
 logger = logging.getLogger(__name__)
@@ -219,9 +223,25 @@ def aplicar_status(
         )
 
     if novo_status == Status.APROVADO:
+        pedido = pagamento.pedido
+        if pedido.cancelado_em is not None:
+            # Não deveria acontecer: o pedido só é cancelado sem cobrança
+            # aberta (ver cancelar_pedidos_vencidos). Se o cliente pagou
+            # mesmo assim, o pagamento vale e o pedido deixa de estar
+            # cancelado.
+            logger.error(
+                "Pagamento #%s aprovado para o pedido #%s, cancelado em %s por "
+                "vencer o prazo de pagamento. O pedido foi reaberto como pago; "
+                "confira a cobrança no provedor.",
+                pagamento.pk,
+                pedido.pk,
+                pedido.cancelado_em,
+            )
+            pedido.cancelado_em = None
+            pedido.save(update_fields=["cancelado_em", "data_atualizacao"])
         # Idempotente: também cobre EM_DISPUTA -> APROVADO (disputa ganha),
         # caso em que o acesso nunca chegou a ser revogado.
-        pagamento.pedido.conceder_acesso()
+        pedido.conceder_acesso()
     elif novo_status == Status.ESTORNADO:
         pagamento.pedido.revogar_acesso()
 
@@ -377,6 +397,92 @@ def cancelar_pagamentos_sem_cobranca(*, horas: int = 24, limite: int = 100) -> i
                 tipo_evento="sem_cobranca",
             ):
                 cancelados += 1
+    return cancelados
+
+
+# Prazo de pagamento do pedido
+# ------------------------------------------------------------------------------
+# O pedido guarda os preços do checkout; sem prazo, um pedido pendente
+# seguraria o preço para sempre (issue #155). O prazo vem de
+# ConfiguracaoVendas.pedido_prazo_pagamento_horas e é imposto em três
+# pontos: a cobrança nasce expirando no fim do prazo (`expira_em` de
+# PagamentoGateway.criar_cobranca), PagamentoIniciarView recusa pedido
+# vencido e a task abaixo cancela o que venceu.
+
+
+def _pedidos_vencidos(corte):
+    """Pedidos não cancelados, criados antes de `corte`, que nunca foram
+    pagos e sem cobrança em andamento no provedor.
+
+    Um Pagamento PENDENTE com `id_externo` é uma cobrança aberta (a própria
+    Stripe a expira no fim do prazo) ou um meio assíncrono (boleto/pix)
+    aguardando compensação: o pedido espera ela se resolver e é cancelado
+    numa execução seguinte, se não for pago. Um PENDENTE sem `id_externo`
+    nunca chegou ao provedor e não impede o cancelamento.
+    """
+    pagamentos = Pagamento.objects.filter(pedido=OuterRef("pk"))
+    ja_pago = pagamentos.filter(
+        status__in=(Status.APROVADO, Status.EM_DISPUTA, Status.ESTORNADO)
+    )
+    cobranca_em_andamento = pagamentos.filter(status=Status.PENDENTE).exclude(
+        id_externo=""
+    )
+    return Pedido.objects.filter(
+        cancelado_em__isnull=True, data_criacao__lt=corte
+    ).exclude(Exists(ja_pago) | Exists(cobranca_em_andamento))
+
+
+def cancelar_pedidos_vencidos(*, limite: int = 100) -> int:
+    """Cancela, do mais antigo para o mais novo, até `limite` pedidos que
+    venceram o prazo de pagamento sem serem pagos (ver `_pedidos_vencidos`):
+    marca `cancelado_em`, registra "cancelado" no histórico e cancela os
+    Pagamentos PENDENTE que nunca chegaram ao provedor.
+
+    O Pedido é travado com `skip_locked=True` e revalidado sob o lock:
+    PagamentoIniciarView trava a mesma linha, então um pagamento sendo
+    iniciado agora vence e o pedido fica para a próxima execução.
+
+    Returns:
+        Quantos pedidos foram cancelados.
+    """
+    horas = ConfiguracaoVendas.carregar().pedido_prazo_pagamento_horas
+    corte = timezone.now() - timedelta(hours=horas)
+    ids = list(
+        _pedidos_vencidos(corte)
+        .order_by("data_criacao")
+        .values_list("pk", flat=True)[:limite]
+    )
+    cancelados = 0
+    for pk in ids:
+        with transaction.atomic():
+            pedido = (
+                _pedidos_vencidos(corte)
+                .select_for_update(skip_locked=True)
+                .filter(pk=pk)
+                .first()
+            )
+            if pedido is None:
+                continue
+            sem_cobranca = pedido.pagamentos.select_for_update().filter(
+                status=Status.PENDENTE, id_externo=""
+            )
+            for pagamento in sem_cobranca:
+                aplicar_status(
+                    pagamento,
+                    Status.CANCELADO,
+                    origem=PagamentoEvento.Origem.RECONCILIACAO,
+                    tipo_evento="pedido_vencido",
+                )
+            pedido.cancelado_em = timezone.now()
+            pedido.save(update_fields=["cancelado_em", "data_atualizacao"])
+            PedidoHistorico.objects.create(
+                pedido=pedido, status_anterior="criado", status_novo="cancelado"
+            )
+            cancelados += 1
+    if cancelados:
+        logger.info(
+            "Pedidos cancelados por vencer o prazo de pagamento: %s.", cancelados
+        )
     return cancelados
 
 

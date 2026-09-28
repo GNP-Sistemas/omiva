@@ -447,6 +447,13 @@ class TestEstornoEDisputa:
         assert "pi_9" in caplog.text
 
 
+_RETORNO = "https://example.com/retorno"
+
+
+def _daqui_a(**delta):
+    return timezone.now() + timedelta(**delta)
+
+
 def _fake_pagamento(
     *, pk=1, pedido_id=10, valor=100, email="cliente@example.com", id_externo=""
 ):
@@ -476,7 +483,9 @@ class TestCriarCobranca:
 
         with patch.object(gateway._client.v1.checkout.sessions, "create", _levanta):
             try:
-                gateway.criar_cobranca(_fake_pagamento(), "https://example.com/retorno")
+                gateway.criar_cobranca(
+                    _fake_pagamento(), _RETORNO, expira_em=_daqui_a(hours=2)
+                )
             except CobrancaFalhou:
                 pass
             else:
@@ -496,7 +505,9 @@ class TestCriarCobranca:
         gateway = StripeGateway()
         gateway._client.v1.checkout.sessions.create = _create  # noqa: SLF001
 
-        gateway.criar_cobranca(_fake_pagamento(pk=5), "https://example.com/retorno")
+        gateway.criar_cobranca(
+            _fake_pagamento(pk=5), _RETORNO, expira_em=_daqui_a(hours=2)
+        )
 
         prefixo = settings.STRIPE_IDEMPOTENCY_PREFIX
         assert chamadas[0] == {
@@ -519,11 +530,49 @@ class TestCriarCobranca:
         gateway._client.v1.checkout.sessions.create = _create  # noqa: SLF001
 
         gateway.criar_cobranca(
-            _fake_pagamento(valor=Decimal("12.345")), "https://example.com/retorno"
+            _fake_pagamento(valor=Decimal("12.345")),
+            _RETORNO,
+            expira_em=_daqui_a(hours=2),
         )
 
         unit_amount = chamadas[0]["line_items"][0]["price_data"]["unit_amount"]
         assert unit_amount == 1235
+
+    @pytest.mark.parametrize(
+        ("prazo", "validade_esperada"),
+        [
+            # Dentro da validade que a Stripe aceita: o próprio prazo.
+            (timedelta(hours=5), timedelta(hours=5)),
+            # Faltando menos de 30 minutos (ou já vencido): o piso da Stripe,
+            # com margem para o relógio.
+            (timedelta(minutes=10), timedelta(minutes=31)),
+            (-timedelta(hours=1), timedelta(minutes=31)),
+            # Acima de 24 horas: o teto da Stripe, com margem.
+            (timedelta(hours=72), timedelta(hours=24) - timedelta(minutes=1)),
+        ],
+    )
+    def test_expires_at_segue_o_prazo_do_pedido_dentro_dos_limites_da_stripe(
+        self, prazo, validade_esperada
+    ):
+        """Issue #155: a sessão não pode ser paga depois do prazo do pedido,
+        e a Stripe só aceita `expires_at` de 30 min a 24 h após a criação."""
+        chamadas = []
+
+        def _create(params, options=None):
+            chamadas.append(params)
+            return SimpleNamespace(id="cs_1", client_secret="secret_1")
+
+        gateway = StripeGateway()
+        gateway._client.v1.checkout.sessions.create = _create  # noqa: SLF001
+        agora = timezone.now()
+
+        with patch(
+            "gnp_lms.pagamentos.gateways.stripe_gateway.timezone.now",
+            return_value=agora,
+        ):
+            gateway.criar_cobranca(_fake_pagamento(), _RETORNO, expira_em=agora + prazo)
+
+        assert chamadas[0]["expires_at"] == int((agora + validade_esperada).timestamp())
 
     def test_unit_amount_com_valor_ja_quantizado(self):
         chamadas = []
@@ -536,7 +585,9 @@ class TestCriarCobranca:
         gateway._client.v1.checkout.sessions.create = _create  # noqa: SLF001
 
         gateway.criar_cobranca(
-            _fake_pagamento(valor=Decimal("199.90")), "https://example.com/retorno"
+            _fake_pagamento(valor=Decimal("199.90")),
+            _RETORNO,
+            expira_em=_daqui_a(hours=2),
         )
 
         unit_amount = chamadas[0]["line_items"][0]["price_data"]["unit_amount"]
@@ -843,7 +894,7 @@ class TestRetryDeRede:
         http_client.request = _request_com_uma_falha
 
         cobranca = gateway.criar_cobranca(
-            _fake_pagamento(pk=99), "https://example.com/retorno"
+            _fake_pagamento(pk=99), _RETORNO, expira_em=_daqui_a(hours=2)
         )
 
         assert len(tentativas) == 2  # 1ª falhou, 2ª (retry) teve sucesso
@@ -871,7 +922,7 @@ class TestRetryDeRede:
 
         with pytest.raises(CobrancaFalhou):
             gateway.criar_cobranca(
-                _fake_pagamento(pk=98), "https://example.com/retorno"
+                _fake_pagamento(pk=98), _RETORNO, expira_em=_daqui_a(hours=2)
             )
 
         assert len(tentativas) == 3  # tentativa original + 2 retries
