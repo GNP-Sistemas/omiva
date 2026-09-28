@@ -19,6 +19,7 @@ from gnp_lms.conteudos.models import ArquivoUsuario
 from gnp_lms.conteudos.models import ModuloUsuario
 from gnp_lms.conteudos.tests.factories import ArquivoFactory
 from gnp_lms.conteudos.tests.factories import ModuloFactory
+from gnp_lms.core.models import ConfiguracaoVendas
 from gnp_lms.pagamentos.gateways import CobrancaCriada
 from gnp_lms.pagamentos.gateways import CobrancaFalhou
 from gnp_lms.pagamentos.gateways import EventoWebhook
@@ -193,6 +194,19 @@ class TestPagamentoIniciarView:
         assert response.status_code == HTTPStatus.FOUND
         assert "O valor mínimo para pagamento é R$ 0,50." in _mensagens(response)
         assert not Pagamento.objects.exists()
+        assert gateway.criadas == []
+
+    def test_usa_o_valor_minimo_configurado_no_admin(self, client):
+        configuracao = ConfiguracaoVendas.carregar()
+        configuracao.valor_minimo_pedido = Decimal("20.00")
+        configuracao.save()
+        pedido = PedidoFactory(preco=Decimal("10.00"))
+        client.force_login(pedido.usuario)
+        gateway = GatewayFake()
+
+        response = _post_iniciar(client, gateway, pedido)
+
+        assert "O valor mínimo para pagamento é R$ 20,00." in _mensagens(response)
         assert gateway.criadas == []
 
     def test_segundo_post_reutiliza_a_sessao_aberta(self, client):

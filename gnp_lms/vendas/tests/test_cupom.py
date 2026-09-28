@@ -420,6 +420,21 @@ class TestDescontoLimitadoAoSubtotal:
         assert response.status_code == HTTPStatus.FOUND
         assert Pedido.objects.get().preco == Decimal("0.50")
 
+    def test_checkout_usa_o_valor_minimo_configurado_no_admin(self, client):
+        configuracao = ConfiguracaoVendas.carregar()
+        configuracao.valor_minimo_pedido = Decimal("20.00")
+        configuracao.save()
+        client.force_login(UsuarioFactory())
+        _adicionar_modulo_ao_carrinho(client, preco=Decimal("10.00"))
+
+        response = client.post(reverse("vendas:pedido_checkout"))
+
+        assert response.url == reverse("vendas:carrinho_detalhar")
+        assert "O valor mínimo para finalizar a compra é R$ 20,00." in _mensagens(
+            response
+        )
+        assert not Pedido.objects.exists()
+
 
 class TestRevalidacaoDoCupomNoCheckout:
     def _carrinho_com_cupom(self, cupom):

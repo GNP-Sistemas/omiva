@@ -80,6 +80,7 @@ THIRD_PARTY_APPS = [
     "allauth.account",
     "allauth.mfa",
     "allauth.socialaccount",
+    "django_celery_beat",
 ]
 
 LOCAL_APPS = [
@@ -301,44 +302,12 @@ CELERY_WORKER_SEND_TASK_EVENTS = True
 CELERY_TASK_SEND_SENT_EVENT = True
 # https://docs.celeryq.dev/en/stable/userguide/configuration.html#broker-connection-retry-on-startup
 CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
-# Agenda do beat (scheduler padrão, em arquivo). django-celery-beat não é
-# usado porque sua versão atual declara django<6.1. Cada app registra suas
-# entradas aqui (ver pagamentos.tasks).
-# https://docs.celeryq.dev/en/stable/userguide/periodic-tasks.html
-CELERY_BEAT_SCHEDULE = {
-    # Pagamentos PENDENTE cujo webhook não chegou: consulta o provedor e
-    # corrige o status (ver pagamentos/services.py). Intervalo em segundos.
-    "pagamentos-reconciliar-pendentes": {
-        "task": "gnp_lms.pagamentos.tasks.reconciliar_pagamentos_pendentes",
-        "schedule": env.int("PAGAMENTOS_RECONCILIAR_PENDENTES_INTERVALO", default=10)
-        * 60,
-    },
-    # Pagamentos APROVADO/EM_DISPUTA cujo webhook de estorno/disputa se
-    # perdeu (refund.*, charge.dispute.*): consulta refunds.list/disputes.list
-    # por Pagamento numa janela de 120 dias (prazo típico de chargeback) e
-    # corrige o status. Rede de segurança completa; roda 1x/dia por ser uma
-    # consulta por Pagamento (mais cara que a de baixo).
-    "pagamentos-reconciliar-estornos-disputas": {
-        "task": "gnp_lms.pagamentos.tasks.reconciliar_estornos_disputas",
-        "schedule": env.int(
-            "PAGAMENTOS_RECONCILIAR_ESTORNOS_INTERVALO_HORAS", default=24
-        )
-        * 60
-        * 60,
-    },
-    # Mesmo objetivo, mais barata: busca em lote os eventos de estorno/disputa
-    # que a Stripe não conseguiu entregar (events.list com
-    # delivery_success=False) e reprocessa pelo caminho do webhook. Roda com
-    # mais frequência para pegar webhooks recém-perdidos sem esperar o ciclo
-    # diário, mas a API de eventos da Stripe só cobre os últimos 30 dias —
-    # não substitui a tarefa acima.
-    "pagamentos-reconciliar-eventos-nao-entregues": {
-        "task": "gnp_lms.pagamentos.tasks.reconciliar_eventos_nao_entregues",
-        "schedule": env.int("PAGAMENTOS_RECONCILIAR_EVENTOS_INTERVALO_HORAS", default=4)
-        * 60
-        * 60,
-    },
-}
+# Agenda do beat no banco (django-celery-beat), editável pelo admin em
+# "Periodic tasks"; o beat percebe mudanças sem reiniciar. As entradas de
+# cada app são criadas por data migration (ver
+# pagamentos/migrations/0006_agendar_reconciliacoes.py).
+# https://django-celery-beat.readthedocs.io/
+CELERY_BEAT_SCHEDULER = "django_celery_beat.schedulers:DatabaseScheduler"
 
 
 # django-allauth

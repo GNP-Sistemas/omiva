@@ -1,3 +1,6 @@
+from decimal import Decimal
+
+from django.core.validators import MinValueValidator
 from django.db import models
 
 
@@ -42,6 +45,8 @@ class ConfiguracaoVendas(ConfiguracaoSingleton):
         cupom_reserva_pendente_horas (int): Por quanto tempo um pagamento
             PENDENTE (ex.: boleto/pix aguardando) continua reservando o uso
             do cupom.
+        valor_minimo_pedido (Decimal): Menor valor com que um pedido pode
+            ser finalizado e pago.
     """
 
     cupom_reserva_checkout_minutos = models.PositiveIntegerField(
@@ -59,6 +64,20 @@ class ConfiguracaoVendas(ConfiguracaoSingleton):
             "Tempo em que um pagamento pendente (ex.: boleto ou pix aguardando "
             "compensação) conta como uso do cupom. Depois disso o uso é "
             "liberado para outros clientes."
+        ),
+    )
+    valor_minimo_pedido = models.DecimalField(
+        default=Decimal("0.50"),
+        max_digits=10,
+        decimal_places=2,
+        # Piso da Stripe para BRL: abaixo disso a cobrança é rejeitada e, em
+        # valor zero, o pedido poderia ser aprovado sem cobrança alguma.
+        validators=[MinValueValidator(Decimal("0.50"))],
+        verbose_name="Valor mínimo do pedido (R$)",
+        help_text=(
+            "Menor valor com que um pedido pode ser finalizado e pago. "
+            "Checado no checkout e de novo antes de criar a cobrança. Não "
+            "pode ser menor que R$ 0,50, o mínimo aceito pela Stripe."
         ),
     )
 

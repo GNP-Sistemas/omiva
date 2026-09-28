@@ -17,6 +17,7 @@ from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 from django_ratelimit.decorators import ratelimit
 
+from gnp_lms.core.models import ConfiguracaoVendas
 from gnp_lms.pagamentos.gateways import CobrancaFalhou
 from gnp_lms.pagamentos.gateways import WebhookInvalido
 from gnp_lms.pagamentos.gateways import obter_gateway
@@ -25,7 +26,6 @@ from gnp_lms.pagamentos.models import PagamentoEvento
 from gnp_lms.pagamentos.services import aplicar_status
 from gnp_lms.pagamentos.services import conferir_aprovacao
 from gnp_lms.pagamentos.services import registrar_id_transacao
-from gnp_lms.vendas.models import VALOR_MINIMO_PEDIDO
 from gnp_lms.vendas.models import Cupom
 from gnp_lms.vendas.models import Pedido
 
@@ -64,11 +64,12 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
             messages.info(request, "Este pedido já está pago.")
             return redirect("vendas:pedido_detalhar", pk=pedido.pk)
 
-        if pedido.preco < VALOR_MINIMO_PEDIDO:
+        valor_minimo = ConfiguracaoVendas.carregar().valor_minimo_pedido
+        if pedido.preco < valor_minimo:
             messages.error(
                 request,
                 "O valor mínimo para pagamento é "
-                f"R$ {number_format(VALOR_MINIMO_PEDIDO, decimal_pos=2)}.",
+                f"R$ {number_format(valor_minimo, decimal_pos=2)}.",
             )
             return redirect("vendas:pedido_detalhar", pk=pedido.pk)
 

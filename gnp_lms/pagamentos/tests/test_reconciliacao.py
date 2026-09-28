@@ -11,6 +11,7 @@ from django.core.management import call_command
 from django.db import connection
 from django.db import transaction
 from django.utils import timezone
+from django_celery_beat.models import PeriodicTask
 
 from gnp_lms.conteudos.models import ModuloUsuario
 from gnp_lms.conteudos.tests.factories import ModuloFactory
@@ -380,11 +381,12 @@ class TestTaskEComando:
         pagamento.refresh_from_db()
         assert pagamento.status == Status.APROVADO
 
-    def test_task_esta_agendada_no_beat(self, settings):
-        agenda = settings.CELERY_BEAT_SCHEDULE["pagamentos-reconciliar-pendentes"]
+    def test_task_esta_agendada_no_beat(self):
+        agenda = PeriodicTask.objects.get(name="pagamentos-reconciliar-pendentes")
 
-        assert agenda["task"] == reconciliar_pagamentos_pendentes.name
-        assert agenda["schedule"] == 10 * 60
+        assert agenda.task == reconciliar_pagamentos_pendentes.name
+        assert agenda.enabled
+        assert agenda.interval.schedule.run_every == timedelta(minutes=5)
 
     def test_comando_reconciliar_pagamentos(self):
         pagamento = PagamentoFactory(id_externo="cs_cmd")
@@ -789,13 +791,14 @@ class TestTaskEComandoEstornosDisputas:
         pagamento.refresh_from_db()
         assert pagamento.status == Status.ESTORNADO
 
-    def test_task_reconciliar_estornos_disputas_esta_agendada_no_beat(self, settings):
-        agenda = settings.CELERY_BEAT_SCHEDULE[
-            "pagamentos-reconciliar-estornos-disputas"
-        ]
+    def test_task_reconciliar_estornos_disputas_esta_agendada_no_beat(self):
+        agenda = PeriodicTask.objects.get(
+            name="pagamentos-reconciliar-estornos-disputas"
+        )
 
-        assert agenda["task"] == reconciliar_estornos_disputas.name
-        assert agenda["schedule"] == 24 * 60 * 60
+        assert agenda.task == reconciliar_estornos_disputas.name
+        assert agenda.enabled
+        assert agenda.interval.schedule.run_every == timedelta(hours=24)
 
     def test_comando_reconciliar_estornos_disputas(self):
         pagamento = PagamentoFactory(
@@ -838,15 +841,14 @@ class TestTaskEComandoEstornosDisputas:
         pagamento.refresh_from_db()
         assert pagamento.status == Status.ESTORNADO
 
-    def test_task_reconciliar_eventos_nao_entregues_esta_agendada_no_beat(
-        self, settings
-    ):
-        agenda = settings.CELERY_BEAT_SCHEDULE[
-            "pagamentos-reconciliar-eventos-nao-entregues"
-        ]
+    def test_task_reconciliar_eventos_nao_entregues_esta_agendada_no_beat(self):
+        agenda = PeriodicTask.objects.get(
+            name="pagamentos-reconciliar-eventos-nao-entregues"
+        )
 
-        assert agenda["task"] == reconciliar_eventos_nao_entregues.name
-        assert agenda["schedule"] == 4 * 60 * 60
+        assert agenda.task == reconciliar_eventos_nao_entregues.name
+        assert agenda.enabled
+        assert agenda.interval.schedule.run_every == timedelta(hours=4)
 
     def test_comando_reconciliar_eventos_nao_entregues(self):
         pagamento = PagamentoFactory(

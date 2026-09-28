@@ -24,14 +24,6 @@ TIPO_DESCONTO_CHOICES = [
     ("fixo", "Fixo"),
 ]
 
-# Menor valor que um Pedido pode ter para ser pago. A Stripe rejeita cobranças
-# abaixo de R$ 0,50 em BRL; um pedido abaixo disso ficaria preso (Pagamento
-# cancelado a cada tentativa) ou, pior, poderia ser aprovado sem cobrança
-# alguma (payment_status "no_payment_required" em valor zero). Checado no
-# checkout (PedidoCheckoutView) e de novo antes de chamar o gateway
-# (PagamentoIniciarView), como defesa em profundidade.
-VALOR_MINIMO_PEDIDO = Decimal("0.50")
-
 _CENTAVOS = Decimal("0.01")
 
 
@@ -157,7 +149,7 @@ class PedidoCarrinhoBase(models.Model):
         """Recalcula e persiste `preco` a partir dos itens/descontos/acréscimos
         atuais. O resultado nunca fica negativo: descontos que passem do
         subtotal são limitados a zerar o valor (e um valor zero é barrado no
-        checkout por VALOR_MINIMO_PEDIDO)."""
+        checkout por ConfiguracaoVendas.valor_minimo_pedido)."""
         itens = list(self.itens.all())
         subtotal = sum((item.preco for item in itens), Decimal("0.00"))
         desconto_itens = sum(
