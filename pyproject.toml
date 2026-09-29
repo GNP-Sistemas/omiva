@@ -177,6 +177,13 @@ addopts = [
   "--ds=config.settings.test",
   "--reuse-db",
   "--import-mode=importlib",
+  # Testes que chamam a sandbox da Stripe de verdade ficam fora da suíte
+  # padrão; rodar com `pytest -m stripe` (o último -m prevalece).
+  "-m",
+  "not stripe",
+]
+markers = [
+  "stripe: chama a API da Stripe de verdade (sandbox); exige STRIPE_API_KEY sk_test_",
 ]
 minversion = "9.0"
 python_files = [
