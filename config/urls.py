@@ -16,6 +16,7 @@ urlpatterns = [
     path("conteudos/", include("gnp_lms.conteudos.urls")),
     path("vendas/", include("gnp_lms.vendas.urls")),
     path("pagamentos/", include("gnp_lms.pagamentos.urls")),
+    path("sistema/", include("gnp_lms.core.urls")),
     # Media files
     *static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT),
 ]

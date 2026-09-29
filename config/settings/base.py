@@ -195,6 +195,7 @@ TEMPLATES = [
                 "django.contrib.messages.context_processors.messages",
                 "gnp_lms.usuarios.context_processors.allauth_settings",
                 "gnp_lms.vendas.context_processors.carrinho",
+                "gnp_lms.core.context_processors.sistema",
             ],
         },
     },

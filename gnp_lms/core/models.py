@@ -4,19 +4,6 @@ from django.core.validators import MinValueValidator
 from django.db import models
 
 
-class ConfiguracaoSistema(models.Model):
-    """
-    Modelo representando as configurações do sistema. Este modelo pode ser utilizado para armazenar informações como nome do sistema, versão, e outras configurações relevantes.
-    """
-
-    nome_sistema = models.CharField(max_length=255)
-    versao = models.CharField(max_length=50)
-    data_criacao = models.DateTimeField(auto_now_add=True)
-
-    def __str__(self):
-        return f"{self.nome_sistema} - {self.versao}"
-
-
 class ConfiguracaoSingleton(models.Model):
     """Base para configurações editáveis pelo admin com um único registro
     (pk=1). Leia sempre via `carregar()`, que cria o registro com os
@@ -33,6 +20,29 @@ class ConfiguracaoSingleton(models.Model):
     def carregar(cls):
         configuracao, _ = cls.objects.get_or_create(pk=1)
         return configuracao
+
+
+class ConfiguracaoSistema(ConfiguracaoSingleton):
+    """Configurações gerais do sistema, editáveis no painel de configurações.
+
+    Attributes:
+        nome_sistema (str): Nome exibido no título das páginas e na barra de
+            navegação.
+    """
+
+    nome_sistema = models.CharField(
+        max_length=255,
+        default="JM Cursos",
+        verbose_name="Nome do sistema",
+        help_text="Exibido no título das páginas e na barra de navegação.",
+    )
+
+    class Meta:
+        verbose_name = "Configuração do sistema"
+        verbose_name_plural = "Configurações do sistema"
+
+    def __str__(self):
+        return "Configurações do sistema"
 
 
 class ConfiguracaoVendas(ConfiguracaoSingleton):
