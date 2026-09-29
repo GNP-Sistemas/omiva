@@ -1,0 +1,39 @@
+{% extends "base/base.html" %}
+
+{% load i18n %}
+
+{% block title %}
+  {% translate "Configurações" %}
+{% endblock title %}
+{% block content %}
+  <h1 class="h3 mb-4">{% translate "Configurações do sistema" %}</h1>
+  <ul class="nav nav-tabs mb-4" role="tablist">
+    {% for item in abas %}
+      <li class="nav-item" role="presentation">
+        <a class="nav-link{% if item.ativa %} active{% endif %}"
+           id="aba-{{ item.aba.slug }}-tab"
+           href="?aba={{ item.aba.slug }}"
+           data-bs-toggle="tab"
+           data-bs-target="#aba-{{ item.aba.slug }}"
+           role="tab"
+           aria-controls="aba-{{ item.aba.slug }}"
+           aria-selected="{% if item.ativa %}true{% else %}false{% endif %}">{{ item.aba.titulo }}</a>
+      </li>
+    {% endfor %}
+  </ul>
+  <div class="tab-content">
+    {% for item in abas %}
+      <div class="tab-pane{% if item.ativa %} show active{% endif %}"
+           id="aba-{{ item.aba.slug }}"
+           role="tabpanel"
+           aria-labelledby="aba-{{ item.aba.slug }}-tab">
+        <form method="post" action="?aba={{ item.aba.slug }}">
+          {% csrf_token %}
+          <input type="hidden" name="aba" value="{{ item.aba.slug }}" />
+          {% include item.aba.template_name with form=item.form %}
+          <button type="submit" class="btn btn-brand mt-3">{% translate "Salvar" %}</button>
+        </form>
+      </div>
+    {% endfor %}
+  </div>
+{% endblock content %}
