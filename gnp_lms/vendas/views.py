@@ -6,6 +6,7 @@ from django.shortcuts import get_object_or_404
 from django.shortcuts import redirect
 from django.shortcuts import render
 from django.urls import reverse_lazy
+from django.utils.decorators import method_decorator
 from django.utils.formats import number_format
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
@@ -14,10 +15,12 @@ from django.views.generic import DeleteView
 from django.views.generic import DetailView
 from django.views.generic import ListView
 from django.views.generic import UpdateView
+from django_ratelimit.decorators import ratelimit
 
 from gnp_lms.conteudos.models import Arquivo
 from gnp_lms.conteudos.models import Pacote
 from gnp_lms.conteudos.models import Modulo
+from gnp_lms.core.models import ConfiguracaoVendas
 from gnp_lms.pagamentos.models import Pagamento
 from gnp_lms.vendas.forms import CarrinhoCupomForm
 from gnp_lms.vendas.forms import CupomForm
@@ -36,7 +39,6 @@ from gnp_lms.vendas.models import PedidoHistorico
 from gnp_lms.vendas.models import PedidoItem
 from gnp_lms.vendas.models import PedidoItemAcrescimo
 from gnp_lms.vendas.models import PedidoItemDesconto
-from gnp_lms.vendas.models import VALOR_MINIMO_PEDIDO
 from gnp_lms.vendas.models import Promocao
 
 PRODUTO_MODELS = {"modulo": Modulo, "arquivo": Arquivo, "pacote": Pacote}
@@ -58,13 +60,38 @@ def _redirect_carrinho(request):
     return redirect("vendas:carrinho_detalhar")
 
 
+def _avisar_reprecificacao(request, reprecificacao):
+    """Transforma o resultado de Carrinho.reprecificar em mensagens."""
+    for produto, anterior, novo in reprecificacao.precos_alterados:
+        messages.warning(
+            request,
+            f"O preço de {produto} mudou de R$ {number_format(anterior, decimal_pos=2)} "
+            f"para R$ {number_format(novo, decimal_pos=2)}.",
+        )
+    for promocao in reprecificacao.promocoes_removidas:
+        messages.warning(request, f"A promoção {promocao.nome} não está mais vigente.")
+    for promocao in reprecificacao.promocoes_aplicadas:
+        messages.info(request, f"A promoção {promocao.nome} foi aplicada.")
+    if reprecificacao.total_mudou:
+        messages.warning(
+            request,
+            "O valor do carrinho foi atualizado de "
+            f"R$ {number_format(reprecificacao.preco_anterior, decimal_pos=2)} para "
+            f"R$ {number_format(reprecificacao.preco_novo, decimal_pos=2)}.",
+        )
+
+
 class CarrinhoDetalharView(CarrinhoMixin, DetailView):
     model = Carrinho
     template_name = "vendas/carrinho_detalhar.html"
     context_object_name = "carrinho"
 
     def get_object(self, queryset=None):
-        return self.get_carrinho()
+        carrinho = self.get_carrinho()
+        # Mostra sempre o valor atual (preço/promoção/cupom de agora), para
+        # o checkout raramente precisar devolver o usuário para cá.
+        _avisar_reprecificacao(self.request, carrinho.reprecificar())
+        return carrinho
 
 
 class CarrinhoItemAdicionarView(CarrinhoMixin, View):
@@ -72,14 +99,18 @@ class CarrinhoItemAdicionarView(CarrinhoMixin, View):
         carrinho = self.get_carrinho()
         produto_campo = self._produto_do_post(request)
         if produto_campo is None:
-            messages.error(request, "Informe um módulo, arquivo ou pacote para adicionar.")
+            messages.error(
+                request, "Informe um módulo, arquivo ou pacote para adicionar."
+            )
             return redirect("vendas:carrinho_detalhar")
 
         campo, produto_id = produto_campo
         produto = get_object_or_404(PRODUTO_MODELS[campo], pk=produto_id)
 
         with transaction.atomic():
-            item = CarrinhoItem(carrinho=carrinho, preco=produto.preco, **{campo: produto})
+            item = CarrinhoItem(
+                carrinho=carrinho, preco=produto.preco, **{campo: produto}
+            )
             item.full_clean()
             item.save()
             item.aplicar_promocao_vigente()
@@ -106,6 +137,17 @@ class CarrinhoItemRemoverView(CarrinhoMixin, View):
         return _redirect_carrinho(request)
 
 
+@method_decorator(
+    [
+        # Por IP: barra força bruta de códigos vinda de várias contas (ou
+        # anônima) atrás do mesmo IP.
+        ratelimit(key="ip", rate="10/m", method="POST", block=True),
+        # Por usuário (com fallback pra IP se anônimo): barra uma conta só
+        # tentando por vários IPs/proxies.
+        ratelimit(key="user_or_ip", rate="10/m", method="POST", block=True),
+    ],
+    name="post",
+)
 class CarrinhoCupomAplicarView(CarrinhoMixin, View):
     """Aplica um cupom ao carrinho. Regra: um cupom por carrinho — aplicar
     outro substitui o anterior; aplicar o mesmo de novo não faz nada. O
@@ -153,6 +195,9 @@ class CarrinhoCupomAplicarView(CarrinhoMixin, View):
         return _redirect_carrinho(request)
 
 
+@method_decorator(
+    ratelimit(key="user", rate="10/m", method="POST", block=True), name="post"
+)
 class PedidoCheckoutView(LoginRequiredMixin, CarrinhoMixin, View):
     """Converte o carrinho atual em um Pedido. O carrinho não é apagado
     (fica como snapshot/rastreabilidade), a sessão apenas passa a apontar
@@ -166,16 +211,25 @@ class PedidoCheckoutView(LoginRequiredMixin, CarrinhoMixin, View):
             return redirect("vendas:carrinho_detalhar")
 
         with transaction.atomic():
-            if not self._revalidar_promocoes(request, carrinho):
+            # O pedido nasce com os valores de agora, não com os snapshots
+            # do carrinho. Se o total mudou, o usuário confere antes de
+            # pagar (em vez de ser cobrado diferente sem aviso).
+            reprecificacao = carrinho.reprecificar()
+            _avisar_reprecificacao(request, reprecificacao)
+            if reprecificacao.total_mudou:
                 return redirect("vendas:carrinho_detalhar")
             if not self._revalidar_cupons(request, carrinho):
                 return redirect("vendas:carrinho_detalhar")
 
-            if carrinho.preco < VALOR_MINIMO_PEDIDO:
+            # Abaixo do mínimo da Stripe o pedido ficaria preso ou, em valor
+            # zero, poderia ser aprovado sem cobrança alguma. Checado de novo
+            # em PagamentoIniciarView, como defesa em profundidade.
+            valor_minimo = ConfiguracaoVendas.carregar().valor_minimo_pedido
+            if carrinho.preco < valor_minimo:
                 messages.error(
                     request,
                     "O valor mínimo para finalizar a compra é "
-                    f"R$ {number_format(VALOR_MINIMO_PEDIDO, decimal_pos=2)}.",
+                    f"R$ {number_format(valor_minimo, decimal_pos=2)}.",
                 )
                 return redirect("vendas:carrinho_detalhar")
 
@@ -219,22 +273,6 @@ class PedidoCheckoutView(LoginRequiredMixin, CarrinhoMixin, View):
         return redirect("vendas:pedido_detalhar", pk=pedido.pk)
 
     @staticmethod
-    def _revalidar_promocoes(request, carrinho):
-        """A promoção pode ter expirado enquanto o item esperava no carrinho.
-        Remove esses descontos e devolve o usuário ao carrinho para ver o
-        novo total antes de pagar (em vez de cobrar mais sem avisar)."""
-        removidas = carrinho.remover_promocoes_expiradas()
-        if not removidas:
-            return True
-        carrinho.recalcular_preco()
-        for promocao in removidas:
-            messages.warning(
-                request,
-                f"A promoção {promocao.nome} não está mais vigente; o valor do carrinho foi atualizado.",
-            )
-        return False
-
-    @staticmethod
     def _revalidar_cupons(request, carrinho):
         """Reconfere cada cupom do carrinho com a linha do Cupom travada
         (select_for_update): entre aplicar no carrinho e fechar o pedido o
@@ -248,7 +286,9 @@ class PedidoCheckoutView(LoginRequiredMixin, CarrinhoMixin, View):
         for desconto in descontos:
             cupom = Cupom.objects.select_for_update().get(pk=desconto.cupom_id)
             if not cupom.vigente or cupom.esgotado:
-                messages.error(request, f"O cupom {cupom.codigo} não está mais disponível.")
+                messages.error(
+                    request, f"O cupom {cupom.codigo} não está mais disponível."
+                )
                 desconto.delete()
                 carrinho.recalcular_preco()
                 return False
@@ -261,7 +301,9 @@ class PedidoUsuarioListarView(LoginRequiredMixin, ListView):
     context_object_name = "pedidos"
 
     def get_queryset(self):
-        return Pedido.objects.filter(usuario=self.request.user).order_by("-data_criacao")
+        return Pedido.objects.filter(usuario=self.request.user).order_by(
+            "-data_criacao"
+        )
 
 
 class PedidoDetalharView(LoginRequiredMixin, PedidoDoUsuarioMixin, DetailView):
@@ -274,6 +316,7 @@ class PedidoDetalharView(LoginRequiredMixin, PedidoDoUsuarioMixin, DetailView):
         context["tem_pagamento_aprovado"] = self.object.pagamentos.filter(
             status=Pagamento.Status.APROVADO,
         ).exists()
+        context["prazo_pagamento_vencido"] = self.object.prazo_pagamento_vencido
         return context
 
 
@@ -300,14 +343,18 @@ class PedidoAdminCriarView(PermissionRequiredMixin, View):
         formset = PedidoItemFormSet(request.POST, queryset=PedidoItem.objects.none())
 
         if not (form.is_valid() and formset.is_valid()):
-            return render(request, self.template_name, {"form": form, "formset": formset})
+            return render(
+                request, self.template_name, {"form": form, "formset": formset}
+            )
 
         itens_formulario = [
             item_form for item_form in formset if item_form.instance.produto is not None
         ]
         if not itens_formulario:
             messages.error(request, "Adicione ao menos um item ao pedido.")
-            return render(request, self.template_name, {"form": form, "formset": formset})
+            return render(
+                request, self.template_name, {"form": form, "formset": formset}
+            )
 
         with transaction.atomic():
             pedido = Pedido.objects.create(usuario=form.cleaned_data["usuario"])
@@ -319,12 +366,14 @@ class PedidoAdminCriarView(PermissionRequiredMixin, View):
             pedido.recalcular_preco()
 
             if form.cleaned_data["pular_pagamento"]:
-                Pagamento.objects.create(
+                pagamento = Pagamento(
                     pedido=pedido,
                     provedor=Pagamento.Provedor.MANUAL,
                     status=Pagamento.Status.APROVADO,
                     valor=pedido.preco,
                 )
+                pagamento.full_clean()
+                pagamento.save()
                 PedidoHistorico.objects.create(pedido=pedido, status_novo="pago")
                 pedido.conceder_acesso()
             else:

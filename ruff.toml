@@ -27,6 +27,7 @@ exclude = [
     "site-packages",
     "venv",
     ".env",
+    "migrations"
 ]
 
 # Same as Black.

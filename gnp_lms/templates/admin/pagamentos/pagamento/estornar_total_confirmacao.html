@@ -1,0 +1,54 @@
+{% extends "admin/base_site.html" %}
+
+{% load i18n admin_urls %}
+
+{% block breadcrumbs %}
+  <div class="breadcrumbs">
+    <a href="{% url 'admin:index' %}">{% translate 'Home' %}</a>
+    › <a href="{% url 'admin:app_list' app_label=opts.app_label %}">{{ opts.app_config.verbose_name }}</a>
+    › <a href="{% url opts|admin_urlname:'changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a>
+    › {{ title }}
+  </div>
+{% endblock breadcrumbs %}
+{% block content %}
+  <p>
+    Você está prestes a solicitar à Stripe o <strong>estorno total</strong> dos pagamentos abaixo.
+    <strong>Esta ação é irreversível</strong>: o valor integral será devolvido ao comprador e, quando a
+    Stripe confirmar o estorno, o acesso ao conteúdo comprado será revogado automaticamente.
+  </p>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Pagamento</th>
+        <th scope="col">Pedido</th>
+        <th scope="col">Usuário</th>
+        <th scope="col">Valor</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for pagamento in estornaveis %}
+        <tr>
+          <td>#{{ pagamento.pk }}</td>
+          <td>#{{ pagamento.pedido_id }}</td>
+          <td>{{ pagamento.pedido.usuario.email }}</td>
+          <td>R$ {{ pagamento.valor }}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <form method="post">
+    {% csrf_token %}
+    {% for pagamento in estornaveis %}
+      <input type="hidden"
+             name="{{ action_checkbox_name }}"
+             value="{{ pagamento.pk }}" />
+    {% endfor %}
+    <input type="hidden" name="action" value="estornar_total" />
+    <input type="hidden" name="confirmar" value="sim" />
+    <div class="submit-row">
+      <input type="submit" class="default" value="Sim, estornar totalmente" />
+      <a href="{% url opts|admin_urlname:'changelist' %}"
+         class="button cancel-link">{% translate 'No, take me back' %}</a>
+    </div>
+  </form>
+{% endblock content %}

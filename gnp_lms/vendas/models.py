@@ -1,3 +1,6 @@
+from dataclasses import dataclass
+from dataclasses import field
+from datetime import timedelta
 from decimal import ROUND_HALF_UP
 from decimal import Decimal
 
@@ -13,20 +16,13 @@ from gnp_lms.conteudos.models import Pacote
 from gnp_lms.conteudos.models import PacoteUsuario
 from gnp_lms.conteudos.models import Modulo
 from gnp_lms.conteudos.models import ModuloUsuario
+from gnp_lms.core.models import ConfiguracaoVendas
 from gnp_lms.usuarios.models import Usuario
 
 TIPO_DESCONTO_CHOICES = [
     ("percentual", "Percentual"),
     ("fixo", "Fixo"),
 ]
-
-# Menor valor que um Pedido pode ter para ser pago. A Stripe rejeita cobranças
-# abaixo de R$ 0,50 em BRL; um pedido abaixo disso ficaria preso (Pagamento
-# cancelado a cada tentativa) ou, pior, poderia ser aprovado sem cobrança
-# alguma (payment_status "no_payment_required" em valor zero). Checado no
-# checkout (PedidoCheckoutView) e de novo antes de chamar o gateway
-# (PagamentoIniciarView), como defesa em profundidade.
-VALOR_MINIMO_PEDIDO = Decimal("0.50")
 
 _CENTAVOS = Decimal("0.01")
 
@@ -153,7 +149,7 @@ class PedidoCarrinhoBase(models.Model):
         """Recalcula e persiste `preco` a partir dos itens/descontos/acréscimos
         atuais. O resultado nunca fica negativo: descontos que passem do
         subtotal são limitados a zerar o valor (e um valor zero é barrado no
-        checkout por VALOR_MINIMO_PEDIDO)."""
+        checkout por ConfiguracaoVendas.valor_minimo_pedido)."""
         itens = list(self.itens.all())
         subtotal = sum((item.preco for item in itens), Decimal("0.00"))
         desconto_itens = sum(
@@ -164,7 +160,9 @@ class PedidoCarrinhoBase(models.Model):
             (acrescimo.valor for item in itens for acrescimo in item.acrescimos.all()),
             Decimal("0.00"),
         )
-        desconto_pedido = sum((desconto.valor for desconto in self.descontos.all()), Decimal("0.00"))
+        desconto_pedido = sum(
+            (desconto.valor for desconto in self.descontos.all()), Decimal("0.00")
+        )
         preco = subtotal - desconto_itens + acrescimo_itens - desconto_pedido
         self.preco = max(preco, Decimal("0.00"))
         self.save(update_fields=["preco", "data_atualizacao"])
@@ -204,9 +202,13 @@ class Cupom(models.Model):
     codigo = models.CharField(max_length=50, unique=True, verbose_name="Código")
     tipo = models.CharField(max_length=10, choices=TIPO_DESCONTO_CHOICES)
     valor = models.DecimalField(max_digits=10, decimal_places=2)
-    data_inicio = models.DateTimeField(blank=True, null=True, verbose_name="Data início")
+    data_inicio = models.DateTimeField(
+        blank=True, null=True, verbose_name="Data início"
+    )
     data_fim = models.DateTimeField(blank=True, null=True)
-    uso_maximo = models.PositiveIntegerField(blank=True, null=True, verbose_name="Uso máximo")
+    uso_maximo = models.PositiveIntegerField(
+        blank=True, null=True, verbose_name="Uso máximo"
+    )
     ativo = models.BooleanField(default=True)
     data_criacao = models.DateTimeField(auto_now_add=True)
 
@@ -218,14 +220,62 @@ class Cupom(models.Model):
         """Ativo e dentro do período de validade (datas em aberto = sem limite)."""
         return _vigente(self)
 
-    @property
-    def usos(self):
-        """Quantas vezes o cupom já foi consumido (um uso = um PedidoDesconto)."""
-        return PedidoDesconto.objects.filter(cupom=self).count()
+    def usos_consumidos(self, excluir_pedido=None):
+        """Quantos pedidos consomem um uso deste cupom agora. Conta o pedido:
+
+        - com Pagamento APROVADO ou EM_DISPUTA (a disputa ainda pode voltar a
+          aprovado);
+        - com Pagamento PENDENTE criado dentro da janela de reserva
+          (boleto/pix aguardando compensação);
+        - recém-fechado, dentro da janela de reserva do checkout — ainda sem
+          Pagamento, mas o usuário está a caminho da tela de pagamento.
+
+        Pedido cancelado (`cancelado_em`) nunca conta. Pedido abandonado,
+        com pagamento cancelado, recusado, estornado ou com pendência antiga
+        libera o uso automaticamente, sem contador. As janelas vêm de
+        ConfiguracaoVendas (admin).
+        """
+        # Import tardio: pagamentos.models importa Pedido daqui, então um
+        # import no topo do módulo criaria um ciclo.
+        from gnp_lms.pagamentos.models import Pagamento
+
+        configuracao = ConfiguracaoVendas.carregar()
+        agora = timezone.now()
+        reserva_pendente = agora - timedelta(
+            hours=configuracao.cupom_reserva_pendente_horas
+        )
+        reserva_checkout = agora - timedelta(
+            minutes=configuracao.cupom_reserva_checkout_minutos
+        )
+        pedidos = Pedido.objects.filter(descontos__cupom=self).filter(
+            Q(
+                pagamentos__status__in=[
+                    Pagamento.Status.APROVADO,
+                    Pagamento.Status.EM_DISPUTA,
+                ]
+            )
+            | Q(
+                pagamentos__status=Pagamento.Status.PENDENTE,
+                pagamentos__data_criacao__gte=reserva_pendente,
+            )
+            | Q(data_criacao__gte=reserva_checkout)
+        )
+        pedidos = pedidos.filter(cancelado_em__isnull=True)
+        if excluir_pedido is not None:
+            pedidos = pedidos.exclude(pk=excluir_pedido.pk)
+        return pedidos.distinct().count()
+
+    def esgotado_para(self, pedido):
+        """Se `pedido` não pode mais usar este cupom: os usos consumidos
+        pelos *outros* pedidos já atingem o uso_maximo."""
+        return (
+            self.uso_maximo is not None
+            and self.usos_consumidos(excluir_pedido=pedido) >= self.uso_maximo
+        )
 
     @property
     def esgotado(self):
-        return self.uso_maximo is not None and self.usos >= self.uso_maximo
+        return self.uso_maximo is not None and self.usos_consumidos() >= self.uso_maximo
 
     def calcular_desconto(self, base):
         """Valor de desconto deste cupom sobre `base` (o valor restante do
@@ -271,7 +321,9 @@ class Promocao(models.Model):
     descricao = models.TextField(blank=True, verbose_name="Descrição")
     tipo = models.CharField(max_length=10, choices=TIPO_DESCONTO_CHOICES)
     valor = models.DecimalField(max_digits=10, decimal_places=2)
-    data_inicio = models.DateTimeField(blank=True, null=True, verbose_name="Data início")
+    data_inicio = models.DateTimeField(
+        blank=True, null=True, verbose_name="Data início"
+    )
     data_fim = models.DateTimeField(blank=True, null=True)
     ativo = models.BooleanField(default=True)
     data_criacao = models.DateTimeField(auto_now_add=True)
@@ -288,7 +340,10 @@ class Promocao(models.Model):
         Já quantizado em centavos (ROUND_HALF_UP): é o valor exibido na
         vitrine e o que o carrinho precisa cobrar, então o arredondamento
         acontece uma única vez, aqui."""
-        return max(quantizar_valor(Decimal(preco) - self.calcular_desconto(preco)), Decimal("0.00"))
+        return max(
+            quantizar_valor(Decimal(preco) - self.calcular_desconto(preco)),
+            Decimal("0.00"),
+        )
 
     def calcular_desconto(self, preco):
         """Valor de desconto desta promoção sobre `preco`, quantizado em
@@ -309,7 +364,9 @@ class Promocao(models.Model):
         campo = _campo_do_produto(produto)
         melhor = None
         menor_preco = Decimal(produto.preco)
-        itens = PromocaoItem.objects.filter(**{campo: produto}).select_related("promocao")
+        itens = PromocaoItem.objects.filter(**{campo: produto}).select_related(
+            "promocao"
+        )
         for item in itens:
             promocao = item.promocao
             if not promocao.vigente:
@@ -404,6 +461,10 @@ class Pedido(PedidoCarrinhoBase):
 
     Attributes:
         carrinho (Carrinho): Carrinho de origem, se houver (apenas rastreabilidade)
+        cancelado_em (datetime): Quando o pedido foi cancelado por vencer o
+            prazo de pagamento sem ser pago (ver
+            pagamentos.services.cancelar_pedidos_vencidos). Nulo enquanto
+            não cancelado.
     """
 
     carrinho = models.ForeignKey(
@@ -413,9 +474,25 @@ class Pedido(PedidoCarrinhoBase):
         blank=True,
         related_name="pedidos",
     )
+    cancelado_em = models.DateTimeField(null=True, blank=True, editable=False)
 
     def __str__(self):
         return f"Pedido #{self.pk}"
+
+    @property
+    def prazo_pagamento(self):
+        """Até quando o pedido pode ser pago com os preços gravados nele
+        (ConfiguracaoVendas.pedido_prazo_pagamento_horas, a partir do
+        checkout)."""
+        horas = ConfiguracaoVendas.carregar().pedido_prazo_pagamento_horas
+        return self.data_criacao + timedelta(hours=horas)
+
+    @property
+    def prazo_pagamento_vencido(self):
+        """Cancelado, ou fora do prazo mas ainda não cancelado pela task
+        periódica. Não diz nada sobre ter sido pago: quem usa checa isso
+        antes."""
+        return self.cancelado_em is not None or timezone.now() >= self.prazo_pagamento
 
     def conceder_acesso(self):
         """Concede ao usuário acesso aos módulos/arquivos comprados neste
@@ -433,17 +510,27 @@ class Pedido(PedidoCarrinhoBase):
 
         for item in self.itens.all():
             if item.modulo_id:
-                ModuloUsuario.objects.get_or_create(usuario=self.usuario, modulo=item.modulo)
+                ModuloUsuario.objects.get_or_create(
+                    usuario=self.usuario, modulo=item.modulo
+                )
                 self._conceder_acesso_aulas(item.modulo)
             elif item.arquivo_id:
-                ArquivoUsuario.objects.get_or_create(usuario=self.usuario, arquivo=item.arquivo)
+                ArquivoUsuario.objects.get_or_create(
+                    usuario=self.usuario, arquivo=item.arquivo
+                )
             elif item.pacote_id:
-                PacoteUsuario.objects.get_or_create(usuario=self.usuario, pacote=item.pacote)
+                PacoteUsuario.objects.get_or_create(
+                    usuario=self.usuario, pacote=item.pacote
+                )
                 for modulo in item.pacote.modulos.all():
-                    ModuloUsuario.objects.get_or_create(usuario=self.usuario, modulo=modulo)
+                    ModuloUsuario.objects.get_or_create(
+                        usuario=self.usuario, modulo=modulo
+                    )
                     self._conceder_acesso_aulas(modulo)
                 for arquivo in item.pacote.arquivos.all():
-                    ArquivoUsuario.objects.get_or_create(usuario=self.usuario, arquivo=arquivo)
+                    ArquivoUsuario.objects.get_or_create(
+                        usuario=self.usuario, arquivo=arquivo
+                    )
 
     def _conceder_acesso_aulas(self, modulo):
         """Libera todas as aulas do módulo para o usuário do pedido."""
@@ -499,9 +586,11 @@ class Pedido(PedidoCarrinhoBase):
         # import no topo do módulo criaria um ciclo.
         from gnp_lms.pagamentos.models import Pagamento
 
-        filtro_produto = Q(modulo=modulo) | Q(pacote__modulos=modulo) if modulo else Q(
-            arquivo=arquivo
-        ) | Q(pacote__arquivos=arquivo)
+        filtro_produto = (
+            Q(modulo=modulo) | Q(pacote__modulos=modulo)
+            if modulo
+            else Q(arquivo=arquivo) | Q(pacote__arquivos=arquivo)
+        )
         return (
             PedidoItem.objects.filter(
                 filtro_produto,
@@ -615,20 +704,95 @@ class Carrinho(PedidoCarrinhoBase):
     def __str__(self):
         return f"Carrinho #{self.pk}"
 
-    def remover_promocoes_expiradas(self):
-        """Remove os descontos de item cuja promoção deixou de valer entre a
-        adição ao carrinho e agora (checkout). Devolve as promoções removidas
-        para que a view avise o usuário; não recalcula o preço."""
-        descontos = CarrinhoItemDesconto.objects.filter(
-            carrinho_item__carrinho=self,
-            promocao__isnull=False,
-        ).select_related("promocao")
-        removidas = []
-        for desconto in descontos:
-            if not desconto.promocao.vigente:
-                removidas.append(desconto.promocao)
-                desconto.delete()
-        return removidas
+    def reprecificar(self):
+        """Traz o carrinho para os valores de agora. `CarrinhoItem.preco` e
+        os descontos são snapshots de quando o item/cupom entrou no
+        carrinho; entre isso e o checkout o preço do produto pode ter
+        mudado, a promoção pode ter expirado (ou outra melhor passado a
+        valer) e o valor do cupom percentual fica calculado sobre uma base
+        antiga.
+
+        Política de preço: o cliente paga o preço atual do produto, sem
+        janela de garantia do preço antigo. Quem chama decide o que fazer
+        com a mudança (o checkout devolve ao carrinho se o total mudou).
+
+        - `item.preco` passa a ser `produto.preco`;
+        - os descontos de item por promoção são refeitos com a promoção
+          vigente do produto (mesma regra da vitrine), só onde mudou;
+          descontos de item lançados à mão pelo admin (sem promoção) são
+          mantidos;
+        - o valor de cada cupom é recalculado sobre o novo valor restante.
+
+        Não revalida vigência/uso do cupom: isso exige o lock do checkout
+        (PedidoCheckoutView._revalidar_cupons). Persiste tudo e devolve uma
+        Reprecificacao descrevendo o que mudou.
+        """
+        resultado = Reprecificacao(preco_anterior=self.preco)
+        itens = self.itens.select_related("modulo", "arquivo", "pacote")
+        for item in itens:
+            produto = item.produto
+            if item.preco != produto.preco:
+                resultado.precos_alterados.append((produto, item.preco, produto.preco))
+                item.preco = produto.preco
+                item.save(update_fields=["preco", "data_atualizacao"])
+
+            descontos_promocao = item.descontos.filter(promocao__isnull=False)
+            atuais = [(d.promocao, d.valor) for d in descontos_promocao]
+            promocao = Promocao.vigente_para(produto)
+            esperados = (
+                [(promocao, promocao.calcular_desconto(item.preco))] if promocao else []
+            )
+            if atuais == esperados:
+                continue
+            descontos_promocao.delete()
+            if promocao:
+                CarrinhoItemDesconto.objects.create(
+                    carrinho_item=item, promocao=promocao, valor=esperados[0][1]
+                )
+            promocoes_antes = {p for p, _ in atuais}
+            promocoes_depois = {p for p, _ in esperados}
+            resultado.promocoes_removidas.extend(promocoes_antes - promocoes_depois)
+            resultado.promocoes_aplicadas.extend(promocoes_depois - promocoes_antes)
+
+        descontos_cupom = list(self.descontos.filter(cupom__isnull=False))
+        if descontos_cupom:
+            # Zera os cupons para achar a base (valor restante depois dos
+            # descontos de item), igual a CarrinhoCupomAplicarView.
+            self.descontos.filter(cupom__isnull=False).update(valor=Decimal("0.00"))
+            self.recalcular_preco()
+            for desconto in descontos_cupom:
+                desconto.valor = desconto.cupom.calcular_desconto(self.preco)
+                desconto.save(update_fields=["valor"])
+
+        self.recalcular_preco()
+        resultado.preco_novo = self.preco
+        return resultado
+
+
+@dataclass
+class Reprecificacao:
+    """O que `Carrinho.reprecificar` mudou.
+
+    Attributes:
+        preco_anterior (Decimal): Total do carrinho antes
+        preco_novo (Decimal): Total do carrinho depois
+        precos_alterados (list): (produto, preço antigo, preço novo) de cada
+            item cujo produto mudou de preço
+        promocoes_removidas (list): Promoções que deixaram de valer para
+            algum item (expiraram ou foram superadas por outra)
+        promocoes_aplicadas (list): Promoções que passaram a valer para
+            algum item
+    """
+
+    preco_anterior: Decimal
+    preco_novo: Decimal | None = None
+    precos_alterados: list = field(default_factory=list)
+    promocoes_removidas: list = field(default_factory=list)
+    promocoes_aplicadas: list = field(default_factory=list)
+
+    @property
+    def total_mudou(self):
+        return self.preco_novo != self.preco_anterior
 
 
 class CarrinhoItem(ItemBase):

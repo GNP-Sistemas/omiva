@@ -14,6 +14,12 @@ from django.core.checks import register
 
 _CHAVES_STRIPE = ("STRIPE_API_KEY", "STRIPE_PUBLIC_KEY", "STRIPE_WEBHOOK_SECRET")
 
+# Precisa ficar igual ao default de STRIPE_IDEMPOTENCY_PREFIX em
+# config/settings/base.py — em produção esse setting é obrigatório (sem
+# default), mas nada impede alguém de configurá-lo explicitamente com o
+# mesmo valor do default por engano.
+_PREFIXO_IDEMPOTENCIA_PADRAO = "gnp-lms"
+
 
 @register(Tags.security, deploy=False)
 def verificar_configuracao_stripe(app_configs, **kwargs):
@@ -23,6 +29,11 @@ def verificar_configuracao_stripe(app_configs, **kwargs):
 
     W002: chave de API de teste (sk_test_) fora de DEBUG — produção rodando
     em sandbox cobraria ninguém.
+
+    W003: STRIPE_IDEMPOTENCY_PREFIX ainda no valor default fora de DEBUG —
+    sinal de que o ambiente esqueceu de configurar um prefixo próprio (issue
+    #118); se outro ambiente também usar o default, os dois colidem nas
+    mesmas idempotency keys quando apontarem para o mesmo modo de chave.
     """
     erros = []
     if getattr(settings, "PAGAMENTOS_GATEWAY_PADRAO", "") != "stripe":
@@ -47,6 +58,18 @@ def verificar_configuracao_stripe(app_configs, **kwargs):
                 "STRIPE_API_KEY é uma chave de teste (sk_test_) com DEBUG=False: "
                 "as cobranças não serão reais.",
                 id="pagamentos.W002",
+            )
+        )
+
+    prefixo_idempotencia = getattr(settings, "STRIPE_IDEMPOTENCY_PREFIX", "") or ""
+    if not settings.DEBUG and prefixo_idempotencia == _PREFIXO_IDEMPOTENCIA_PADRAO:
+        erros.append(
+            Warning(
+                "STRIPE_IDEMPOTENCY_PREFIX está no valor default "
+                f"('{_PREFIXO_IDEMPOTENCIA_PADRAO}') com DEBUG=False: se outro "
+                "ambiente também usar o default, ambos colidem nas mesmas "
+                "idempotency keys da Stripe.",
+                id="pagamentos.W003",
             )
         )
     return erros

@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from django.http import HttpRequest
 
     from gnp_lms.pagamentos.models import Pagamento
@@ -22,6 +24,13 @@ class CobrancaFalhou(Exception):
     rede, autenticação, requisição inválida, rate limit, etc.). As views do
     app pagamentos só conhecem esta exceção, nunca as exceções específicas
     do SDK de cada provedor.
+    """
+
+
+class EstornoFalhou(Exception):
+    """Levantada quando o provedor não consegue criar o estorno (erro de
+    rede, autenticação, cobrança já estornada, etc.). O admin só conhece
+    esta exceção, nunca as exceções específicas do SDK de cada provedor.
     """
 
 
@@ -52,6 +61,38 @@ class CobrancaCriada:
 
 
 @dataclass(frozen=True)
+class ValorCobrado:
+    """O que o provedor diz ter cobrado numa cobrança, para conferir com o
+    Pagamento antes de aprová-lo (ver pagamentos.services.conferir_aprovacao).
+
+    Attributes:
+        centavos (int | None): Valor total cobrado, em centavos (Stripe:
+            `amount_total` da Checkout Session). None se o provedor não
+            informou.
+        moeda (str): Código ISO da moeda (Stripe: `currency`, minúsculo).
+        metadata (dict): Metadata da cobrança, como enviado em
+            `criar_cobranca` (`pagamento_id` e `pedido_id`, como strings).
+    """
+
+    centavos: int | None
+    moeda: str
+    metadata: dict
+
+
+@dataclass(frozen=True)
+class SituacaoCobranca:
+    """Resultado de `PagamentoGateway.consultar_status`.
+
+    Attributes:
+        status (str): Um dos valores de `Pagamento.Status`.
+        cobrado (ValorCobrado): O que o provedor diz ter cobrado.
+    """
+
+    status: str
+    cobrado: ValorCobrado
+
+
+@dataclass(frozen=True)
 class EventoWebhook:
     """Evento normalizado extraído do webhook de um provedor.
 
@@ -74,6 +115,15 @@ class EventoWebhook:
             (ex.: `evt_...` na Stripe). Usado para reconhecer reentregas do
             mesmo evento e não processá-las duas vezes. Vazio se o provedor
             não fornece um id por evento.
+        id_transacao_externo (str): Identificador da transação cobrada no
+            provedor (ex.: PaymentIntent `pi_...` na Stripe), quando o evento
+            o traz. Gravado em `Pagamento.id_transacao_externo` para que o
+            estorno pelo app seja possível depois. Vazio se o evento não o
+            informa.
+        cobrado (ValorCobrado | None): O que o provedor diz ter cobrado,
+            quando o evento é sobre a própria cobrança (ex.: checkout
+            session). None nos demais (estorno/disputa) — e, sem ele, um
+            Pagamento PENDENTE nunca é aprovado.
     """
 
     id_externo: str
@@ -83,6 +133,8 @@ class EventoWebhook:
     pagamento_id: int | None = None
     ignorar: bool = False
     id_evento_externo: str = ""
+    id_transacao_externo: str = ""
+    cobrado: ValorCobrado | None = None
 
 
 class PagamentoGateway(ABC):
@@ -98,7 +150,9 @@ class PagamentoGateway(ABC):
     provedor: str  # deve bater com um valor de Pagamento.Provedor
 
     @abstractmethod
-    def criar_cobranca(self, pagamento: "Pagamento", return_url: str) -> CobrancaCriada:
+    def criar_cobranca(
+        self, pagamento: "Pagamento", return_url: str, *, expira_em: "datetime"
+    ) -> CobrancaCriada:
         """Cria a cobrança no provedor para o Pagamento informado.
 
         Args:
@@ -106,6 +160,9 @@ class PagamentoGateway(ABC):
             return_url: URL para onde o provedor deve redirecionar o usuário
                 após a tentativa de pagamento (ex.: após 3D Secure, ou ao
                 confirmar um Payment Element embutido).
+            expira_em: Fim do prazo de pagamento do pedido. A cobrança não
+                deve continuar pagável depois disso; o provedor ajusta aos
+                próprios limites de validade, documentando a tolerância.
         """
 
     @abstractmethod
@@ -124,11 +181,66 @@ class PagamentoGateway(ABC):
         """
 
     @abstractmethod
-    def consultar_status(self, pagamento: "Pagamento") -> str:
+    def consultar_status(self, pagamento: "Pagamento") -> SituacaoCobranca:
         """Consulta ativamente no provedor a situação da cobrança deste
         Pagamento (`pagamento.id_externo`) e devolve o `Pagamento.Status`
-        correspondente. Usado pela reconciliação periódica quando o webhook
-        não chegou (endpoint fora do ar, segredo errado, evento desabilitado).
+        correspondente junto com o que foi cobrado. Usado pela reconciliação
+        periódica quando o webhook não chegou (endpoint fora do ar, segredo
+        errado, evento desabilitado).
+
+        Deve levantar `ConsultaFalhou` se não conseguir consultar o provedor.
+        """
+
+    @abstractmethod
+    def consultar_id_transacao(self, pagamento: "Pagamento") -> str:
+        """Consulta no provedor o identificador da transação cobrada para
+        este Pagamento (`pagamento.id_externo`) — na Stripe, o PaymentIntent
+        da Checkout Session — e o devolve; string vazia se a cobrança ainda
+        não gerou transação. Usado para preencher
+        `Pagamento.id_transacao_externo` quando o webhook não o trouxe
+        (reconciliação e pagamentos anteriores a esse campo).
+
+        Deve levantar `ConsultaFalhou` se não conseguir consultar o provedor.
+        """
+
+    @abstractmethod
+    def estornar(self, pagamento: "Pagamento") -> str:
+        """Solicita ao provedor o estorno total da transação deste Pagamento
+        (`pagamento.id_transacao_externo`) e devolve o identificador do
+        estorno no provedor.
+
+        Só solicita: o status do Pagamento continua sendo decidido pelos
+        webhooks de estorno do provedor (fonte da verdade). A chamada deve
+        ser idempotente por Pagamento, para que repetir a ação não gere um
+        segundo estorno.
+
+        Deve levantar `EstornoFalhou` se o provedor recusar/falhar.
+        """
+
+    @abstractmethod
+    def consultar_estorno_disputa(self, pagamento: "Pagamento") -> str:
+        """Consulta ativamente no provedor o estado mais recente de
+        estorno/disputa de um Pagamento APROVADO ou EM_DISPUTA (pelo
+        `pagamento.id_transacao_externo`) e devolve o `Pagamento.Status`
+        correspondente. Usado pela reconciliação periódica para pegar um
+        estorno ou disputa cujo webhook nunca chegou (ver
+        pagamentos.services.reconciliar_estornos_disputas).
+
+        Deve levantar `ConsultaFalhou` se não conseguir consultar o provedor.
+        """
+
+    @abstractmethod
+    def eventos_nao_entregues(
+        self, *, desde: "datetime", limite: int = 200
+    ) -> list[EventoWebhook]:
+        """Busca no provedor eventos de estorno/disputa que ele não
+        conseguiu entregar por webhook, criados desde `desde`, normalizados
+        como se tivessem chegado pelo webhook (mesmo `EventoWebhook` de
+        `processar_webhook`). Complementa `consultar_estorno_disputa`: mais
+        barato (uma consulta em lote em vez de uma por Pagamento), mas
+        tipicamente limitado a uma janela bem menor pelo próprio provedor —
+        não substitui a janela de chargeback completa (ver
+        pagamentos.services.reconciliar_eventos_nao_entregues).
 
         Deve levantar `ConsultaFalhou` se não conseguir consultar o provedor.
         """

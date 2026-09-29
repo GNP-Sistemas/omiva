@@ -26,7 +26,9 @@ def _mensagens(response):
 
 
 def _promocao(produto, *, tipo="percentual", valor=Decimal("20.00"), **kwargs):
-    promocao = Promocao.objects.create(nome=f"Promo {valor}", tipo=tipo, valor=valor, **kwargs)
+    promocao = Promocao.objects.create(
+        nome=f"Promo {valor}", tipo=tipo, valor=valor, **kwargs
+    )
     campo = "modulo" if produto.__class__.__name__ == "Modulo" else "arquivo"
     PromocaoItem.objects.create(promocao=promocao, **{campo: produto})
     return promocao
@@ -40,13 +42,17 @@ def _adicionar(client, produto):
 
 class TestPromocaoCalculo:
     def test_calcular_preco_e_quantizado_em_centavos(self):
-        promocao = Promocao.objects.create(nome="P", tipo="percentual", valor=Decimal("33.00"))
+        promocao = Promocao.objects.create(
+            nome="P", tipo="percentual", valor=Decimal("33.00")
+        )
 
         assert promocao.calcular_preco(Decimal("9.99")) == Decimal("6.69")
         assert promocao.calcular_desconto(Decimal("9.99")) == Decimal("3.30")
 
     def test_desconto_fixo_maior_que_o_preco_nao_negativa(self):
-        promocao = Promocao.objects.create(nome="P", tipo="fixo", valor=Decimal("50.00"))
+        promocao = Promocao.objects.create(
+            nome="P", tipo="fixo", valor=Decimal("50.00")
+        )
 
         assert promocao.calcular_preco(Decimal("30.00")) == Decimal("0.00")
         assert promocao.calcular_desconto(Decimal("30.00")) == Decimal("30.00")
@@ -144,9 +150,11 @@ class TestPromocaoNoCheckout:
 
         assert response.status_code == HTTPStatus.FOUND
         assert response.url == reverse("vendas:carrinho_detalhar")
+        mensagens = _mensagens(response)
+        assert f"A promoção {promocao.nome} não está mais vigente." in mensagens
         assert (
-            f"A promoção {promocao.nome} não está mais vigente; o valor do carrinho foi atualizado."
-            in _mensagens(response)
+            "O valor do carrinho foi atualizado de R$ 80,00 para R$ 100,00."
+            in mensagens
         )
         assert not Pedido.objects.exists()
         carrinho.refresh_from_db()

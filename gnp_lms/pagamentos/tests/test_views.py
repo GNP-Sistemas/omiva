@@ -1,24 +1,39 @@
 from __future__ import annotations
 
+import logging
+import threading
+from datetime import timedelta
 from decimal import Decimal
 from http import HTTPStatus
 from unittest.mock import patch
 
 import pytest
 from django.contrib.messages import get_messages
+from django.core.cache import cache
+from django.db import connection
+from django.test import Client
 from django.urls import reverse
+from django.utils import timezone
 
+from gnp_lms.conteudos.models import ArquivoUsuario
 from gnp_lms.conteudos.models import ModuloUsuario
+from gnp_lms.conteudos.tests.factories import ArquivoFactory
 from gnp_lms.conteudos.tests.factories import ModuloFactory
+from gnp_lms.core.models import ConfiguracaoVendas
 from gnp_lms.pagamentos.gateways import CobrancaCriada
 from gnp_lms.pagamentos.gateways import CobrancaFalhou
 from gnp_lms.pagamentos.gateways import EventoWebhook
 from gnp_lms.pagamentos.gateways import PagamentoGateway
 from gnp_lms.pagamentos.gateways import WebhookInvalido
 from gnp_lms.pagamentos.models import Pagamento
+from gnp_lms.pagamentos.models import PagamentoEvento
 from gnp_lms.pagamentos.tests.factories import PagamentoFactory
+from gnp_lms.pagamentos.tests.factories import valor_cobrado_de
 from gnp_lms.usuarios.tests.factories import UsuarioFactory
+from gnp_lms.vendas.models import Pedido
+from gnp_lms.vendas.models import PedidoDesconto
 from gnp_lms.vendas.models import PedidoItem
+from gnp_lms.vendas.tests.factories import CupomFactory
 from gnp_lms.vendas.tests.factories import PedidoFactory
 
 pytestmark = pytest.mark.django_db
@@ -45,15 +60,19 @@ class GatewayFake(PagamentoGateway):
     ):
         self.evento = evento
         self.invalido = invalido
-        self.cobranca = cobranca or CobrancaCriada(id_externo="cs_nova", client_secret="secret_nova")
+        self.cobranca = cobranca or CobrancaCriada(
+            id_externo="cs_nova", client_secret="secret_nova"
+        )
         self.recuperada = recuperada
         self.criar_falha = criar_falha
         self.recuperar_falha = recuperar_falha
         self.criadas = []
+        self.expiracoes = []
         self.recuperadas = []
 
-    def criar_cobranca(self, pagamento, return_url):
+    def criar_cobranca(self, pagamento, return_url, *, expira_em):
         self.criadas.append(pagamento)
+        self.expiracoes.append(expira_em)
         if self.criar_falha:
             raise CobrancaFalhou
         return self.cobranca
@@ -65,6 +84,18 @@ class GatewayFake(PagamentoGateway):
         return self.recuperada
 
     def consultar_status(self, pagamento):
+        raise NotImplementedError
+
+    def consultar_id_transacao(self, pagamento):
+        raise NotImplementedError
+
+    def estornar(self, pagamento):
+        raise NotImplementedError
+
+    def consultar_estorno_disputa(self, pagamento):
+        raise NotImplementedError
+
+    def eventos_nao_entregues(self, *, desde, limite=200):
         raise NotImplementedError
 
     def processar_webhook(self, request):
@@ -112,13 +143,33 @@ class TestPagamentoIniciarView:
         response = _post_iniciar(client, gateway, pedido)
 
         assert response.status_code == HTTPStatus.OK
-        assert "pagamentos/pagamento_checkout_stripe.html" in [t.name for t in response.templates]
-        assert response.context["client_secret"] == "secret_nova"
+        assert "pagamentos/pagamento_checkout_stripe.html" in [
+            t.name for t in response.templates
+        ]
+        assert response.context["stripe_config"]["clientSecret"] == "secret_nova"
         pagamento = Pagamento.objects.get()
         assert pagamento.status == Status.PENDENTE
         assert pagamento.id_externo == "cs_nova"
         assert pagamento.valor == Decimal("100.00")
         assert gateway.criadas == [pagamento]
+        assert gateway.expiracoes == [pedido.prazo_pagamento]
+
+    def test_checkout_passa_config_do_stripe_via_json_script(self, client, settings):
+        settings.STRIPE_PUBLIC_KEY = "pk_test_1"
+        pedido = PedidoFactory(preco=Decimal("100.00"))
+        client.force_login(pedido.usuario)
+        gateway = GatewayFake(
+            cobranca=CobrancaCriada(id_externo="cs_x", client_secret="s'</script>")
+        )
+
+        response = _post_iniciar(client, gateway, pedido)
+
+        html = response.content.decode()
+        assert (
+            '<script id="stripe-config" type="application/json">'
+            '{"publicKey": "pk_test_1", '
+            '"clientSecret": "s\'\\u003C/script\\u003E"}</script>'
+        ) in html
 
     def test_pedido_ja_pago_nao_cria_pagamento(self, client):
         pedido = PedidoFactory(preco=Decimal("100.00"))
@@ -129,7 +180,9 @@ class TestPagamentoIniciarView:
         response = _post_iniciar(client, gateway, pedido)
 
         assert response.status_code == HTTPStatus.FOUND
-        assert response.url == reverse("vendas:pedido_detalhar", kwargs={"pk": pedido.pk})
+        assert response.url == reverse(
+            "vendas:pedido_detalhar", kwargs={"pk": pedido.pk}
+        )
         assert "Este pedido já está pago." in _mensagens(response)
         assert pedido.pagamentos.count() == 1
         assert gateway.criadas == []
@@ -146,17 +199,32 @@ class TestPagamentoIniciarView:
         assert not Pagamento.objects.exists()
         assert gateway.criadas == []
 
+    def test_usa_o_valor_minimo_configurado_no_admin(self, client):
+        configuracao = ConfiguracaoVendas.carregar()
+        configuracao.valor_minimo_pedido = Decimal("20.00")
+        configuracao.save()
+        pedido = PedidoFactory(preco=Decimal("10.00"))
+        client.force_login(pedido.usuario)
+        gateway = GatewayFake()
+
+        response = _post_iniciar(client, gateway, pedido)
+
+        assert "O valor mínimo para pagamento é R$ 20,00." in _mensagens(response)
+        assert gateway.criadas == []
+
     def test_segundo_post_reutiliza_a_sessao_aberta(self, client):
         """Duplo clique/refresh/duas abas: uma única Checkout Session."""
         pedido = PedidoFactory(preco=Decimal("100.00"))
         client.force_login(pedido.usuario)
-        gateway = GatewayFake(recuperada=CobrancaCriada(id_externo="cs_nova", client_secret="secret_nova"))
+        gateway = GatewayFake(
+            recuperada=CobrancaCriada(id_externo="cs_nova", client_secret="secret_nova")
+        )
 
         primeira = _post_iniciar(client, gateway, pedido)
         segunda = _post_iniciar(client, gateway, pedido)
 
         assert primeira.status_code == segunda.status_code == HTTPStatus.OK
-        assert segunda.context["client_secret"] == "secret_nova"
+        assert segunda.context["stripe_config"]["clientSecret"] == "secret_nova"
         assert Pagamento.objects.count() == 1
         assert len(gateway.criadas) == 1
         assert gateway.recuperadas == [Pagamento.objects.get()]
@@ -179,20 +247,27 @@ class TestPagamentoIniciarView:
         assert novo.status == Status.PENDENTE
         assert novo.id_externo == "cs_nova"
 
-    def test_falha_ao_recuperar_a_sessao_nao_cria_outra(self, client):
+    def test_falha_ao_recuperar_a_sessao_nao_cria_outra(self, client, caplog):
         pedido = PedidoFactory(preco=Decimal("100.00"))
         antigo = PagamentoFactory(pedido=pedido, id_externo="cs_antiga")
         client.force_login(pedido.usuario)
         gateway = GatewayFake(recuperar_falha=True)
 
-        response = _post_iniciar(client, gateway, pedido)
+        with caplog.at_level(logging.ERROR, logger="gnp_lms.pagamentos.views"):
+            response = _post_iniciar(client, gateway, pedido)
 
         assert response.status_code == HTTPStatus.FOUND
-        assert "Não foi possível iniciar o pagamento agora. Tente novamente em instantes." in _mensagens(response)
+        assert (
+            "Não foi possível iniciar o pagamento agora. Tente novamente em instantes."
+            in _mensagens(response)
+        )
         antigo.refresh_from_db()
         assert antigo.status == Status.PENDENTE
         assert pedido.pagamentos.count() == 1
         assert gateway.criadas == []
+        assert "Falha ao recuperar a cobrança" in caplog.text
+        assert caplog.records[0].levelno == logging.ERROR
+        assert caplog.records[0].exc_info is not None
 
     def test_pendente_sem_id_externo_nao_e_reutilizado(self, client):
         pedido = PedidoFactory(preco=Decimal("100.00"))
@@ -206,22 +281,33 @@ class TestPagamentoIniciarView:
         assert gateway.recuperadas == []
         assert pedido.pagamentos.count() == 2
 
-    def test_falha_ao_criar_cobranca_cancela_o_pagamento(self, client):
+    def test_falha_ao_criar_cobranca_cancela_o_pagamento(self, client, caplog):
         pedido = PedidoFactory(preco=Decimal("100.00"))
         client.force_login(pedido.usuario)
 
-        response = _post_iniciar(client, GatewayFake(criar_falha=True), pedido)
+        with caplog.at_level(logging.ERROR, logger="gnp_lms.pagamentos.views"):
+            response = _post_iniciar(client, GatewayFake(criar_falha=True), pedido)
 
         assert response.status_code == HTTPStatus.FOUND
-        assert "Não foi possível iniciar o pagamento agora. Tente novamente em instantes." in _mensagens(response)
+        assert (
+            "Não foi possível iniciar o pagamento agora. Tente novamente em instantes."
+            in _mensagens(response)
+        )
         pagamento = Pagamento.objects.get()
         assert pagamento.status == Status.CANCELADO
         assert pagamento.eventos.get().tipo_evento == "cobranca_falhou"
+        assert "Falha ao criar cobrança" in caplog.text
+        assert caplog.records[0].levelno == logging.ERROR
+        assert caplog.records[0].exc_info is not None
 
     def test_provedor_com_url_de_pagamento_redireciona(self, client):
         pedido = PedidoFactory(preco=Decimal("100.00"))
         client.force_login(pedido.usuario)
-        gateway = GatewayFake(cobranca=CobrancaCriada(id_externo="x", url_pagamento="https://pagar.example.com/x"))
+        gateway = GatewayFake(
+            cobranca=CobrancaCriada(
+                id_externo="x", url_pagamento="https://pagar.example.com/x"
+            )
+        )
 
         response = _post_iniciar(client, gateway, pedido)
 
@@ -229,13 +315,246 @@ class TestPagamentoIniciarView:
         assert response.url == "https://pagar.example.com/x"
 
 
-def _evento(pagamento, status, *, tipo_evento="checkout.session.completed", id_evento="evt_1"):
+class TestPagamentoIniciarViewPrazo:
+    """Issue #155: o pedido guarda os preços do checkout só até o fim do
+    prazo de pagamento (ConfiguracaoVendas.pedido_prazo_pagamento_horas)."""
+
+    MENSAGEM = (
+        "O prazo para pagar este pedido terminou. Adicione os itens ao "
+        "carrinho e finalize a compra de novo, com os preços atuais."
+    )
+
+    @staticmethod
+    def _pedido_criado_ha(**delta):
+        pedido = PedidoFactory(preco=Decimal("80.00"))
+        Pedido.objects.filter(pk=pedido.pk).update(
+            data_criacao=timezone.now() - timedelta(**delta)
+        )
+        pedido.refresh_from_db()
+        return pedido
+
+    def test_pedido_vencido_nao_cria_cobranca(self, client):
+        pedido = self._pedido_criado_ha(hours=25)
+        client.force_login(pedido.usuario)
+        gateway = GatewayFake()
+
+        response = _post_iniciar(client, gateway, pedido)
+
+        assert response.url == reverse(
+            "vendas:pedido_detalhar", kwargs={"pk": pedido.pk}
+        )
+        assert self.MENSAGEM in _mensagens(response)
+        assert not pedido.pagamentos.exists()
+        assert gateway.criadas == []
+
+    def test_pedido_vencido_nao_retoma_sessao_aberta(self, client):
+        pedido = self._pedido_criado_ha(hours=25)
+        PagamentoFactory(pedido=pedido, id_externo="cs_aberta")
+        client.force_login(pedido.usuario)
+        gateway = GatewayFake(
+            recuperada=CobrancaCriada(id_externo="cs_aberta", client_secret="s")
+        )
+
+        response = _post_iniciar(client, gateway, pedido)
+
+        assert self.MENSAGEM in _mensagens(response)
+        assert gateway.recuperadas == []
+
+    def test_pedido_cancelado_nao_cria_cobranca_mesmo_no_prazo(self, client):
+        pedido = PedidoFactory(preco=Decimal("80.00"), cancelado_em=timezone.now())
+        client.force_login(pedido.usuario)
+        gateway = GatewayFake()
+
+        response = _post_iniciar(client, gateway, pedido)
+
+        assert self.MENSAGEM in _mensagens(response)
+        assert gateway.criadas == []
+
+    def test_prazo_alterado_no_admin_vale_sem_deploy(self, client):
+        configuracao = ConfiguracaoVendas.carregar()
+        configuracao.pedido_prazo_pagamento_horas = 48
+        configuracao.save()
+        pedido = self._pedido_criado_ha(hours=25)
+        client.force_login(pedido.usuario)
+        gateway = GatewayFake()
+
+        response = _post_iniciar(client, gateway, pedido)
+
+        assert response.status_code == HTTPStatus.OK
+        assert gateway.criadas == [pedido.pagamentos.get()]
+        assert gateway.expiracoes == [pedido.data_criacao + timedelta(hours=48)]
+
+
+class TestPagamentoIniciarViewCupomEsgotado:
+    """Issue #119: um pedido antigo deixa de reservar o uso do cupom; se
+    outros pedidos o esgotaram nesse meio-tempo, não abre nova cobrança."""
+
+    def _pedido_antigo_com_cupom(self, cupom):
+        pedido = PedidoFactory(preco=Decimal("90.00"))
+        PedidoDesconto.objects.create(pedido=pedido, cupom=cupom, valor=Decimal("10"))
+        Pedido.objects.filter(pk=pedido.pk).update(
+            data_criacao=timezone.now() - timedelta(hours=2)
+        )
+        return pedido
+
+    def test_cupom_esgotado_por_outro_pedido_bloqueia_nova_cobranca(self, client):
+        cupom = CupomFactory(uso_maximo=1)
+        pedido = self._pedido_antigo_com_cupom(cupom)
+        outro = PedidoFactory()
+        PedidoDesconto.objects.create(pedido=outro, cupom=cupom, valor=Decimal("10"))
+        PagamentoFactory(pedido=outro, status=Status.APROVADO)
+        client.force_login(pedido.usuario)
+        gateway = GatewayFake()
+
+        response = _post_iniciar(client, gateway, pedido)
+
+        assert response.url == reverse(
+            "vendas:pedido_detalhar", kwargs={"pk": pedido.pk}
+        )
+        assert (
+            f"O cupom {cupom.codigo} esgotou enquanto este pedido aguardava "
+            "pagamento. Faça um novo pedido."
+        ) in _mensagens(response)
+        assert not pedido.pagamentos.exists()
+        assert gateway.criadas == []
+
+    def test_cupom_com_uso_livre_permite_pagar_pedido_antigo(self, client):
+        cupom = CupomFactory(uso_maximo=1)
+        pedido = self._pedido_antigo_com_cupom(cupom)
+        client.force_login(pedido.usuario)
+        gateway = GatewayFake()
+
+        response = _post_iniciar(client, gateway, pedido)
+
+        assert response.status_code == HTTPStatus.OK
+        assert gateway.criadas == [pedido.pagamentos.get()]
+
+    def test_retomar_sessao_aberta_nao_revalida_o_cupom(self, client):
+        """A cobrança já existe: retomá-la não abre uma nova, então não há
+        uso a disputar."""
+        cupom = CupomFactory(uso_maximo=1)
+        pedido = self._pedido_antigo_com_cupom(cupom)
+        PagamentoFactory(pedido=pedido, id_externo="cs_aberta")
+        Pagamento.objects.filter(pedido=pedido).update(
+            data_criacao=timezone.now() - timedelta(hours=2)
+        )
+        outro = PedidoFactory()
+        PedidoDesconto.objects.create(pedido=outro, cupom=cupom, valor=Decimal("10"))
+        client.force_login(pedido.usuario)
+        gateway = GatewayFake(
+            recuperada=CobrancaCriada(id_externo="cs_aberta", client_secret="s")
+        )
+
+        response = _post_iniciar(client, gateway, pedido)
+
+        assert response.status_code == HTTPStatus.OK
+        assert gateway.criadas == []
+
+
+class TestPagamentoIniciarViewRateLimit:
+    @pytest.fixture(autouse=True)
+    def _ratelimit_ligado(self, settings):
+        # Desligado por padrão em config/settings/test.py; ligado aqui só
+        # para estes testes. O balde vive no cache, não no banco, então
+        # cache.clear() garante que um teste anterior não vaze pra este.
+        settings.RATELIMIT_ENABLE = True
+        cache.clear()
+
+    def test_decimo_primeiro_post_no_minuto_recebe_429(self, client):
+        pedido = PedidoFactory(preco=Decimal("100.00"))
+        client.force_login(pedido.usuario)
+        gateway = GatewayFake(
+            recuperada=CobrancaCriada(id_externo="cs_nova", client_secret="secret_nova")
+        )
+
+        for _ in range(10):
+            response = _post_iniciar(client, gateway, pedido)
+            assert response.status_code == HTTPStatus.OK
+
+        response = _post_iniciar(client, gateway, pedido)
+
+        assert response.status_code == HTTPStatus.TOO_MANY_REQUESTS
+
+    def test_usuarios_diferentes_nao_compartilham_o_balde(self, client):
+        pedido = PedidoFactory(preco=Decimal("100.00"))
+        client.force_login(pedido.usuario)
+        gateway = GatewayFake(
+            recuperada=CobrancaCriada(id_externo="cs_nova", client_secret="secret_nova")
+        )
+        for _ in range(10):
+            _post_iniciar(client, gateway, pedido)
+
+        outro_pedido = PedidoFactory(preco=Decimal("100.00"))
+        outro_client = Client()
+        outro_client.force_login(outro_pedido.usuario)
+        outro_gateway = GatewayFake(
+            cobranca=CobrancaCriada(id_externo="cs_outro", client_secret="secret_outro")
+        )
+
+        response = _post_iniciar(outro_client, outro_gateway, outro_pedido)
+
+        assert response.status_code == HTTPStatus.OK
+
+
+@pytest.mark.django_db(transaction=True)
+class TestConcorrenciaIniciarView:
+    """Duplo clique real: duas requisições concorrentes (threads separadas,
+    não duas chamadas sequenciais no mesmo teste) para o mesmo pedido. O
+    select_for_update no Pedido (ver PagamentoIniciarView) deve serializá-las
+    de forma que só uma cobrança seja criada no gateway."""
+
+    def test_dois_posts_simultaneos_resultam_em_uma_unica_sessao(self):
+        pedido = PedidoFactory(preco=Decimal("100.00"))
+        gateway = GatewayFake(
+            recuperada=CobrancaCriada(id_externo="cs_nova", client_secret="secret_nova")
+        )
+        clientes = []
+        for _ in range(2):
+            cliente = Client()
+            cliente.force_login(pedido.usuario)
+            clientes.append(cliente)
+
+        barreira = threading.Barrier(2)
+        respostas = []
+
+        def postar(cliente):
+            try:
+                barreira.wait()
+                respostas.append(cliente.post(_url_iniciar(pedido)))
+            finally:
+                connection.close()
+
+        with patch("gnp_lms.pagamentos.views.obter_gateway", return_value=gateway):
+            threads = [
+                threading.Thread(target=postar, args=(cliente,)) for cliente in clientes
+            ]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+
+        assert len(respostas) == 2
+        assert all(r.status_code == HTTPStatus.OK for r in respostas)
+        assert Pagamento.objects.count() == 1
+        assert len(gateway.criadas) == 1
+        assert len(gateway.recuperadas) == 1
+
+
+def _evento(
+    pagamento,
+    status,
+    *,
+    tipo_evento="checkout.session.completed",
+    id_evento="evt_1",
+    cobrado=None,
+):
     return EventoWebhook(
         id_externo=pagamento.id_externo,
         status=status,
         tipo_evento=tipo_evento,
         payload={"id": id_evento},
         id_evento_externo=id_evento,
+        cobrado=cobrado or valor_cobrado_de(pagamento),
     )
 
 
@@ -245,38 +564,171 @@ def _post_webhook(client, gateway):
 
 
 class TestPagamentoWebhookView:
-    def test_assinatura_invalida_retorna_400(self, client):
-        response = _post_webhook(client, GatewayFake(invalido=True))
+    def test_assinatura_invalida_retorna_400(self, client, caplog):
+        with caplog.at_level(logging.WARNING, logger="gnp_lms.pagamentos.views"):
+            response = _post_webhook(client, GatewayFake(invalido=True))
 
         assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert "assinatura ou payload inválido" in caplog.text.lower()
+        assert caplog.records[0].levelno == logging.WARNING
+        assert not Pagamento.objects.exists()
+        assert not PagamentoEvento.objects.exists()
 
     def test_provedor_desconhecido_retorna_400(self, client):
-        url = reverse("pagamentos:pagamento_webhook", kwargs={"provedor": "inexistente"})
+        url = reverse(
+            "pagamentos:pagamento_webhook", kwargs={"provedor": "inexistente"}
+        )
 
         response = client.post(url, data="{}", content_type="application/json")
 
         assert response.status_code == HTTPStatus.BAD_REQUEST
 
-    def test_evento_ignorado_retorna_200_sem_tocar_no_banco(self, client):
-        evento = EventoWebhook(id_externo="", status=Status.PENDENTE, tipo_evento="x", payload={}, ignorar=True)
+    def test_evento_ignorado_retorna_200_sem_tocar_no_banco(self, client, caplog):
+        evento = EventoWebhook(
+            id_externo="",
+            status=Status.PENDENTE,
+            tipo_evento="x",
+            payload={},
+            ignorar=True,
+        )
 
-        response = _post_webhook(client, GatewayFake(evento))
+        with caplog.at_level(logging.INFO, logger="gnp_lms.pagamentos.views"):
+            response = _post_webhook(client, GatewayFake(evento))
 
         assert response.status_code == HTTPStatus.OK
         assert not Pagamento.objects.exists()
+        assert "ignorado" in caplog.text.lower()
+        assert caplog.records[0].levelno == logging.INFO
 
     def test_aprovado_concede_acesso(self, client):
         pagamento = PagamentoFactory()
         modulo = ModuloFactory()
-        PedidoItem.objects.create(pedido=pagamento.pedido, modulo=modulo, preco=modulo.preco)
+        PedidoItem.objects.create(
+            pedido=pagamento.pedido, modulo=modulo, preco=modulo.preco
+        )
 
-        response = _post_webhook(client, GatewayFake(_evento(pagamento, Status.APROVADO)))
+        response = _post_webhook(
+            client, GatewayFake(_evento(pagamento, Status.APROVADO))
+        )
 
         assert response.status_code == HTTPStatus.OK
         pagamento.refresh_from_db()
         assert pagamento.status == Status.APROVADO
-        assert ModuloUsuario.objects.filter(usuario=pagamento.pedido.usuario, modulo=modulo).exists()
+        assert ModuloUsuario.objects.filter(
+            usuario=pagamento.pedido.usuario, modulo=modulo
+        ).exists()
         assert pagamento.eventos.get().id_evento_externo == "evt_1"
+
+    def test_valor_cobrado_divergente_nao_aprova_e_responde_200(self, client, caplog):
+        pagamento = PagamentoFactory()
+        modulo = ModuloFactory()
+        PedidoItem.objects.create(
+            pedido=pagamento.pedido, modulo=modulo, preco=modulo.preco
+        )
+        evento = _evento(
+            pagamento,
+            Status.APROVADO,
+            cobrado=valor_cobrado_de(pagamento, centavos=1),
+        )
+
+        with caplog.at_level(logging.ERROR, logger="gnp_lms.pagamentos.services"):
+            response = _post_webhook(client, GatewayFake(evento))
+
+        assert response.status_code == HTTPStatus.OK
+        pagamento.refresh_from_db()
+        assert pagamento.status == Status.PENDENTE
+        assert pagamento.eventos.get().id_evento_externo == "evt_1"
+        assert not ModuloUsuario.objects.filter(
+            usuario=pagamento.pedido.usuario, modulo=modulo
+        ).exists()
+        assert "NÃO aprovado" in caplog.text
+        assert caplog.records[0].levelno == logging.ERROR
+
+    def test_async_payment_succeeded_tambem_e_conferido(self, client):
+        pagamento = PagamentoFactory()
+        evento = _evento(
+            pagamento,
+            Status.APROVADO,
+            tipo_evento="checkout.session.async_payment_succeeded",
+            cobrado=valor_cobrado_de(pagamento, moeda="usd"),
+        )
+
+        _post_webhook(client, GatewayFake(evento))
+
+        pagamento.refresh_from_db()
+        assert pagamento.status == Status.PENDENTE
+
+    def test_aprovado_concede_acesso_a_arquivo_avulso(self, client):
+        pagamento = PagamentoFactory()
+        arquivo = ArquivoFactory()
+        PedidoItem.objects.create(
+            pedido=pagamento.pedido, arquivo=arquivo, preco=arquivo.preco
+        )
+
+        response = _post_webhook(
+            client, GatewayFake(_evento(pagamento, Status.APROVADO))
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        pagamento.refresh_from_db()
+        assert pagamento.status == Status.APROVADO
+        assert ArquivoUsuario.objects.filter(
+            usuario=pagamento.pedido.usuario, arquivo=arquivo
+        ).exists()
+
+    def test_aprovado_grava_o_id_da_transacao(self, client):
+        pagamento = PagamentoFactory()
+        evento = EventoWebhook(
+            id_externo=pagamento.id_externo,
+            status=Status.APROVADO,
+            tipo_evento="checkout.session.completed",
+            payload={},
+            id_evento_externo="evt_pi",
+            id_transacao_externo="pi_123",
+        )
+
+        _post_webhook(client, GatewayFake(evento))
+
+        pagamento.refresh_from_db()
+        assert pagamento.id_transacao_externo == "pi_123"
+
+    def test_resend_do_completed_preenche_o_id_da_transacao_sem_regredir(self, client):
+        """Um pagamento aprovado antes de o campo existir ganha o
+        PaymentIntent por um "resend" do evento, mesmo estando ESTORNADO
+        (a transição é recusada, mas o id é gravado)."""
+        pagamento = PagamentoFactory(status=Status.ESTORNADO)
+        evento = EventoWebhook(
+            id_externo=pagamento.id_externo,
+            status=Status.APROVADO,
+            tipo_evento="checkout.session.completed",
+            payload={},
+            id_evento_externo="evt_resend",
+            id_transacao_externo="pi_resend",
+        )
+
+        _post_webhook(client, GatewayFake(evento))
+
+        pagamento.refresh_from_db()
+        assert pagamento.status == Status.ESTORNADO
+        assert pagamento.id_transacao_externo == "pi_resend"
+
+    def test_id_da_transacao_nao_e_sobrescrito(self, client):
+        pagamento = PagamentoFactory(
+            status=Status.APROVADO, id_transacao_externo="pi_original"
+        )
+        evento = EventoWebhook(
+            id_externo=pagamento.id_externo,
+            status=Status.APROVADO,
+            tipo_evento="checkout.session.completed",
+            payload={},
+            id_evento_externo="evt_outro",
+            id_transacao_externo="pi_outro",
+        )
+
+        _post_webhook(client, GatewayFake(evento))
+
+        pagamento.refresh_from_db()
+        assert pagamento.id_transacao_externo == "pi_original"
 
     def test_evento_localizado_por_pagamento_id(self, client):
         pagamento = PagamentoFactory(status=Status.APROVADO)
@@ -295,12 +747,24 @@ class TestPagamentoWebhookView:
         pagamento.refresh_from_db()
         assert pagamento.status == Status.ESTORNADO
 
-    def test_pagamento_desconhecido_retorna_404(self, client):
-        evento = EventoWebhook(id_externo="cs_nao_existe", status=Status.APROVADO, tipo_evento="x", payload={})
+    def test_pagamento_desconhecido_retorna_200_e_loga(self, client, caplog):
+        """200, não 404: a Stripe reentregaria por até 3 dias um evento cujo
+        Pagamento não existe (ambiente errado, registro perdido) e isso não
+        se resolve com reentrega."""
+        evento = EventoWebhook(
+            id_externo="cs_nao_existe",
+            status=Status.APROVADO,
+            tipo_evento="x",
+            payload={},
+        )
 
-        response = _post_webhook(client, GatewayFake(evento))
+        with caplog.at_level(logging.WARNING, logger="gnp_lms.pagamentos.views"):
+            response = _post_webhook(client, GatewayFake(evento))
 
-        assert response.status_code == HTTPStatus.NOT_FOUND
+        assert response.status_code == HTTPStatus.OK
+        assert "pagamento não encontrado" in caplog.text.lower()
+        assert caplog.records[0].levelno == logging.WARNING
+        assert not Pagamento.objects.exists()
 
     def test_reentrega_do_mesmo_evento_e_ignorada(self, client):
         pagamento = PagamentoFactory()
@@ -320,7 +784,10 @@ class TestPagamentoWebhookView:
         Stripe não deve reenviar o evento."""
         pagamento = PagamentoFactory(status=Status.ESTORNADO)
 
-        response = _post_webhook(client, GatewayFake(_evento(pagamento, Status.APROVADO, id_evento="evt_resend")))
+        response = _post_webhook(
+            client,
+            GatewayFake(_evento(pagamento, Status.APROVADO, id_evento="evt_resend")),
+        )
 
         assert response.status_code == HTTPStatus.OK
         pagamento.refresh_from_db()
@@ -330,12 +797,77 @@ class TestPagamentoWebhookView:
     def test_eventos_de_estorno_fora_de_ordem_nao_reconcedem_acesso(self, client):
         pagamento = PagamentoFactory(status=Status.APROVADO)
         modulo = ModuloFactory()
-        PedidoItem.objects.create(pedido=pagamento.pedido, modulo=modulo, preco=modulo.preco)
+        PedidoItem.objects.create(
+            pedido=pagamento.pedido, modulo=modulo, preco=modulo.preco
+        )
         pagamento.pedido.conceder_acesso()
 
-        _post_webhook(client, GatewayFake(_evento(pagamento, Status.ESTORNADO, tipo_evento="refund.created", id_evento="evt_a")))
-        _post_webhook(client, GatewayFake(_evento(pagamento, Status.APROVADO, tipo_evento="refund.updated", id_evento="evt_b")))
+        _post_webhook(
+            client,
+            GatewayFake(
+                _evento(
+                    pagamento,
+                    Status.ESTORNADO,
+                    tipo_evento="refund.created",
+                    id_evento="evt_a",
+                )
+            ),
+        )
+        _post_webhook(
+            client,
+            GatewayFake(
+                _evento(
+                    pagamento,
+                    Status.APROVADO,
+                    tipo_evento="refund.updated",
+                    id_evento="evt_b",
+                )
+            ),
+        )
 
         pagamento.refresh_from_db()
         assert pagamento.status == Status.ESTORNADO
-        assert not ModuloUsuario.objects.filter(usuario=pagamento.pedido.usuario, modulo=modulo).exists()
+        assert not ModuloUsuario.objects.filter(
+            usuario=pagamento.pedido.usuario, modulo=modulo
+        ).exists()
+
+    def test_estorno_preserva_acesso_se_outro_pedido_aprovado_da_o_mesmo_modulo(
+        self, client
+    ):
+        """O estorno de um Pagamento não deve tirar o acesso concedido por
+        outro Pagamento aprovado do mesmo usuário para o mesmo módulo."""
+        usuario = UsuarioFactory()
+        modulo = ModuloFactory()
+
+        pagamento_1 = PagamentoFactory(status=Status.APROVADO)
+        pagamento_1.pedido.usuario = usuario
+        pagamento_1.pedido.save()
+        PedidoItem.objects.create(
+            pedido=pagamento_1.pedido, modulo=modulo, preco=modulo.preco
+        )
+        pagamento_1.pedido.conceder_acesso()
+
+        pagamento_2 = PagamentoFactory(status=Status.APROVADO)
+        pagamento_2.pedido.usuario = usuario
+        pagamento_2.pedido.save()
+        PedidoItem.objects.create(
+            pedido=pagamento_2.pedido, modulo=modulo, preco=modulo.preco
+        )
+        pagamento_2.pedido.conceder_acesso()
+
+        response = _post_webhook(
+            client,
+            GatewayFake(
+                _evento(
+                    pagamento_1,
+                    Status.ESTORNADO,
+                    tipo_evento="refund.created",
+                    id_evento="evt_estorno_1",
+                )
+            ),
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        pagamento_1.refresh_from_db()
+        assert pagamento_1.status == Status.ESTORNADO
+        assert ModuloUsuario.objects.filter(usuario=usuario, modulo=modulo).exists()

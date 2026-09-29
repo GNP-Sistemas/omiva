@@ -6,6 +6,7 @@ from .base import *  # noqa: F403
 from .base import BASE_DIR
 from .base import DATABASES
 from .base import INSTALLED_APPS
+from .base import MIDDLEWARE
 from .base import REDIS_URL
 from .base import env
 
@@ -35,6 +36,18 @@ CACHES = {
     },
 }
 
+# MIDDLEWARE
+# ------------------------------------------------------------------------------
+# O serviço django não publica porta nenhuma no host nesta stack (ver
+# docker-compose.production.yml): o Traefik é o único caminho até ele, então
+# X-Forwarded-For pode ser confiado sem checagem extra de IP de origem — ver
+# gnp_lms/core/middleware.py. Precisa rodar antes de qualquer coisa que leia
+# REMOTE_ADDR (ex.: as views com @ratelimit(key="ip", ...)).
+MIDDLEWARE = [
+    "gnp_lms.core.middleware.TrustTraefikXForwardedForMiddleware",
+    *MIDDLEWARE,
+]
+
 # SECURITY
 # ------------------------------------------------------------------------------
 # https://docs.djangoproject.com/en/dev/ref/settings/#secure-proxy-ssl-header
@@ -51,15 +64,18 @@ CSRF_COOKIE_SECURE = True
 CSRF_COOKIE_NAME = "__Secure-csrftoken"
 # https://docs.djangoproject.com/en/dev/topics/security/#ssl-https
 # https://docs.djangoproject.com/en/dev/ref/settings/#secure-hsts-seconds
-# TODO: set this to 60 seconds first and then to 518400 once you prove the former works
-SECURE_HSTS_SECONDS = 60
+# 1 ano. Vem de env var para poder baixar numa emergência sem deploy de código
+# (navegadores que já receberam o valor alto continuam presos até expirar).
+SECURE_HSTS_SECONDS = env.int("DJANGO_SECURE_HSTS_SECONDS", default=31536000)
 # https://docs.djangoproject.com/en/dev/ref/settings/#secure-hsts-include-subdomains
 SECURE_HSTS_INCLUDE_SUBDOMAINS = env.bool(
     "DJANGO_SECURE_HSTS_INCLUDE_SUBDOMAINS",
     default=True,
 )
 # https://docs.djangoproject.com/en/dev/ref/settings/#secure-hsts-preload
-SECURE_HSTS_PRELOAD = env.bool("DJANGO_SECURE_HSTS_PRELOAD", default=True)
+# Desligado: o app roda no www do domínio do cliente, e entrar na preload list
+# (hstspreload.org) vale para o domínio inteiro dele — decisão do cliente.
+SECURE_HSTS_PRELOAD = env.bool("DJANGO_SECURE_HSTS_PRELOAD", default=False)
 # https://docs.djangoproject.com/en/dev/ref/middleware/#x-content-type-options-nosniff
 SECURE_CONTENT_TYPE_NOSNIFF = env.bool(
     "DJANGO_SECURE_CONTENT_TYPE_NOSNIFF",
@@ -166,6 +182,11 @@ LOGGING = {
             "handlers": ["console", "mail_admins"],
             "propagate": True,
         },
+        "gnp_lms.pagamentos": {
+            "handlers": ["mail_admins"],
+            "level": "ERROR",
+            "propagate": True,
+        },
     },
 }
 
@@ -184,3 +205,8 @@ LOGGING = {
 STRIPE_API_KEY = env("STRIPE_API_KEY")
 STRIPE_PUBLIC_KEY = env("STRIPE_PUBLIC_KEY")
 STRIPE_WEBHOOK_SECRET = env("STRIPE_WEBHOOK_SECRET")
+# Também sem default aqui, ao contrário de base.py: um valor esquecido cairia
+# no mesmo "gnp-lms" de todo mundo, e é exatamente essa colisão entre
+# ambientes que a issue #118 pede para evitar — cada deploy real precisa
+# escolher o seu (ex.: "producao", "homologacao").
+STRIPE_IDEMPOTENCY_PREFIX = env("STRIPE_IDEMPOTENCY_PREFIX")

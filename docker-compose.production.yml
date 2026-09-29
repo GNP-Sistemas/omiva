@@ -1,12 +1,25 @@
 volumes:
   production_postgres_data: {}
   production_postgres_data_backups: {}
-  production_traefik: {}
   production_django_media: {}
 
-
+networks:
+  traefik-public:
+    external: true
 
 services:
+  migrate:
+    build:
+      context: .
+      dockerfile: ./compose/production/django/Dockerfile
+    command: python manage.py migrate
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - ./.envs/.production/.django
+      - ./.envs/.production/.postgres
+
   django: &django
     build:
       context: .
@@ -16,12 +29,40 @@ services:
     volumes:
       - production_django_media:/app/gnp_lms/media
     depends_on:
-      - postgres
-      - redis
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
     env_file:
       - ./.envs/.production/.django
       - ./.envs/.production/.postgres
     command: /start
+    networks:
+      - default
+      - traefik-public
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.gnp-lms.rule=Host(`gnpsistemas.com.br`)
+      - traefik.http.routers.gnp-lms.entrypoints=websecure
+      - traefik.http.routers.gnp-lms.tls=true
+      - traefik.http.routers.gnp-lms.tls.certresolver=letsencrypt
+      - traefik.http.routers.gnp-lms.service=gnp-lms-django
+      # Issue #109: limite generoso e só aqui — a Stripe reenvia webhook em
+      # caso de falha e desativa o endpoint sozinha se ele começar a levar
+      # 4xx/5xx, então não pode cair no rate limit por usuário/IP das views
+      # normais (esse fica só no Django, ver gnp_lms/pagamentos/views.py).
+      # Regra mais específica que a do router acima (Host + PathPrefix vs.
+      # só Host), então o Traefik já prioriza esta automaticamente.
+      - traefik.http.middlewares.gnp-lms-webhook-ratelimit.ratelimit.average=300
+      - traefik.http.middlewares.gnp-lms-webhook-ratelimit.ratelimit.period=1m
+      - traefik.http.middlewares.gnp-lms-webhook-ratelimit.ratelimit.burst=100
+      - traefik.http.routers.gnp-lms-webhook.rule=Host(`gnpsistemas.com.br`) && PathPrefix(`/pagamentos/webhook/`)
+      - traefik.http.routers.gnp-lms-webhook.entrypoints=websecure
+      - traefik.http.routers.gnp-lms-webhook.tls=true
+      - traefik.http.routers.gnp-lms-webhook.tls.certresolver=letsencrypt
+      - traefik.http.routers.gnp-lms-webhook.middlewares=gnp-lms-webhook-ratelimit
+      - traefik.http.routers.gnp-lms-webhook.service=gnp-lms-django
+      - traefik.http.services.gnp-lms-django.loadbalancer.server.port=5000
 
   postgres:
     build:
@@ -29,10 +70,21 @@ services:
       dockerfile: ./compose/production/postgres/Dockerfile
     image: gnp_lms_production_postgres
     volumes:
-      - production_postgres_data:/var/lib/postgresql/data
+      # Ver comentário equivalente em docker-compose.local.yml: a partir da
+      # 18 a imagem espera o volume em /var/lib/postgresql (sem "/data").
+      - production_postgres_data:/var/lib/postgresql
       - production_postgres_data_backups:/backups
     env_file:
       - ./.envs/.production/.postgres
+    healthcheck:
+      # Mesmo motivo do docker-compose.local.yml: sem isso, migrate/django
+      # só tinham o wait-for-it de 30s do entrypoint como rede de segurança
+      # contra o Postgres ainda estar em initdb num volume novo (deploy
+      # inicial) ou reiniciando.
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
 
   redis:
     image: docker.io/redis:8.10
@@ -41,6 +93,9 @@ services:
     <<: *django
     image: gnp_lms_production_celeryworker
     command: /start-celeryworker
+    networks:
+      - default
+    labels: []
 
   # Não escalar: uma única instância de beat por stack, senão cada task
   # periódica é agendada em dobro.
@@ -48,6 +103,9 @@ services:
     <<: *django
     image: gnp_lms_production_celerybeat
     command: /start-celerybeat
+    networks:
+      - default
+    labels: []
 
 
   nginx:
@@ -59,3 +117,14 @@ services:
       - django
     volumes:
       - production_django_media:/usr/share/nginx/media:ro
+    networks:
+      - default
+      - traefik-public
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.gnp-lms-media.rule=Host(`gnpsistemas.com.br`) && PathPrefix(`/media/`)
+      - traefik.http.routers.gnp-lms-media.entrypoints=websecure
+      - traefik.http.routers.gnp-lms-media.tls=true
+      - traefik.http.routers.gnp-lms-media.tls.certresolver=letsencrypt
+      - traefik.http.routers.gnp-lms-media.service=gnp-lms-media
+      - traefik.http.services.gnp-lms-media.loadbalancer.server.port=80

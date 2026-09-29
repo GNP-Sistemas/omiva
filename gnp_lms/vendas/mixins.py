@@ -14,7 +14,9 @@ class CarrinhoMixin:
     def get_carrinho(self):
         request = self.request
         carrinho_id = request.session.get("carrinho_id")
-        carrinho = Carrinho.objects.filter(pk=carrinho_id).first() if carrinho_id else None
+        carrinho = (
+            Carrinho.objects.filter(pk=carrinho_id).first() if carrinho_id else None
+        )
 
         if carrinho is None:
             carrinho = Carrinho.objects.create(

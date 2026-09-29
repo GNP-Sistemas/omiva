@@ -4,6 +4,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import transaction
+from django.http import Http404
 from django.http import HttpResponse
 from django.http import HttpResponseBadRequest
 from django.shortcuts import get_object_or_404
@@ -14,19 +15,26 @@ from django.utils.decorators import method_decorator
 from django.utils.formats import number_format
 from django.views import View
 from django.views.decorators.csrf import csrf_exempt
+from django_ratelimit.decorators import ratelimit
 
+from gnp_lms.core.models import ConfiguracaoVendas
 from gnp_lms.pagamentos.gateways import CobrancaFalhou
 from gnp_lms.pagamentos.gateways import WebhookInvalido
 from gnp_lms.pagamentos.gateways import obter_gateway
 from gnp_lms.pagamentos.models import Pagamento
 from gnp_lms.pagamentos.models import PagamentoEvento
 from gnp_lms.pagamentos.services import aplicar_status
-from gnp_lms.vendas.models import VALOR_MINIMO_PEDIDO
+from gnp_lms.pagamentos.services import conferir_aprovacao
+from gnp_lms.pagamentos.services import registrar_id_transacao
+from gnp_lms.vendas.models import Cupom
 from gnp_lms.vendas.models import Pedido
 
 logger = logging.getLogger(__name__)
 
 
+@method_decorator(
+    ratelimit(key="user", rate="10/m", method="POST", block=True), name="post"
+)
 class PagamentoIniciarView(LoginRequiredMixin, View):
     """Cria um Pagamento para o Pedido informado e inicia a cobrança no
     gateway configurado (settings.PAGAMENTOS_GATEWAY_PADRAO).
@@ -41,9 +49,9 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
     Nunca há mais de uma cobrança pagável por pedido: o Pedido é travado
     (select_for_update) durante a requisição — ATOMIC_REQUESTS=True já
     fornece a transação — então POSTs simultâneos (duplo clique, refresh,
-    duas abas) são serializados; um pedido já pago é recusado; e um
-    Pagamento PENDENTE com cobrança ainda aberta no provedor é retomado em
-    vez de gerar uma segunda cobrança.
+    duas abas) são serializados; um pedido já pago ou fora do prazo de
+    pagamento é recusado; e um Pagamento PENDENTE com cobrança ainda aberta
+    no provedor é retomado em vez de gerar uma segunda cobrança.
     """
 
     def post(self, request, *args, **kwargs):
@@ -56,18 +64,32 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
             messages.info(request, "Este pedido já está pago.")
             return redirect("vendas:pedido_detalhar", pk=pedido.pk)
 
-        if pedido.preco < VALOR_MINIMO_PEDIDO:
+        # Antes de retomar ou criar cobrança: o pedido guarda os preços do
+        # checkout e só vale até o fim do prazo, mesmo que a task que cancela
+        # os vencidos ainda não tenha passado por ele.
+        if pedido.prazo_pagamento_vencido:
+            messages.error(
+                request,
+                "O prazo para pagar este pedido terminou. Adicione os itens ao "
+                "carrinho e finalize a compra de novo, com os preços atuais.",
+            )
+            return redirect("vendas:pedido_detalhar", pk=pedido.pk)
+
+        valor_minimo = ConfiguracaoVendas.carregar().valor_minimo_pedido
+        if pedido.preco < valor_minimo:
             messages.error(
                 request,
                 "O valor mínimo para pagamento é "
-                f"R$ {number_format(VALOR_MINIMO_PEDIDO, decimal_pos=2)}.",
+                f"R$ {number_format(valor_minimo, decimal_pos=2)}.",
             )
             return redirect("vendas:pedido_detalhar", pk=pedido.pk)
 
         gateway = obter_gateway()
 
         pendente = (
-            pedido.pagamentos.filter(provedor=gateway.provedor, status=Pagamento.Status.PENDENTE)
+            pedido.pagamentos.filter(
+                provedor=gateway.provedor, status=Pagamento.Status.PENDENTE
+            )
             .exclude(id_externo="")
             .order_by("-pk")
             .first()
@@ -76,7 +98,11 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
             try:
                 cobranca = gateway.recuperar_cobranca(pendente)
             except CobrancaFalhou:
-                logger.warning("Falha ao recuperar a cobrança do pagamento #%s.", pendente.pk)
+                logger.error(
+                    "Falha ao recuperar a cobrança do pagamento #%s.",
+                    pendente.pk,
+                    exc_info=True,
+                )
                 return self._falha(request, pedido)
             if cobranca is not None:
                 return self._responder(request, gateway, pedido, pendente, cobranca)
@@ -89,18 +115,41 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
                 tipo_evento="cobranca_encerrada",
             )
 
-        pagamento = Pagamento.objects.create(
+        cupom_esgotado = self._cupom_esgotado(pedido)
+        if cupom_esgotado is not None:
+            messages.error(
+                request,
+                f"O cupom {cupom_esgotado.codigo} esgotou enquanto este pedido "
+                "aguardava pagamento. Faça um novo pedido.",
+            )
+            return redirect("vendas:pedido_detalhar", pk=pedido.pk)
+
+        pagamento = Pagamento(
             pedido=pedido,
             provedor=gateway.provedor,
             valor=pedido.preco,
         )
+        # full_clean() antes de salvar: um DecimalField grava truncando
+        # silenciosamente um valor com mais de 2 casas decimais, então sem
+        # isso um bug de arredondamento em pedido.preco só apareceria como
+        # divergência de centavos na Stripe, nunca como erro aqui.
+        pagamento.full_clean()
+        pagamento.save()
         try:
-            cobranca = gateway.criar_cobranca(pagamento, self._return_url(request, pagamento))
+            cobranca = gateway.criar_cobranca(
+                pagamento,
+                self._return_url(request, pagamento),
+                expira_em=pedido.prazo_pagamento,
+            )
         except CobrancaFalhou:
             # A cobrança nunca chegou a existir no provedor: este Pagamento
             # não tem mais como avançar, então é marcado como cancelado em
             # vez de ficar "pendente" para sempre.
-            logger.warning("Falha ao criar cobrança para o pagamento #%s.", pagamento.pk)
+            logger.error(
+                "Falha ao criar cobrança para o pagamento #%s.",
+                pagamento.pk,
+                exc_info=True,
+            )
             aplicar_status(
                 pagamento,
                 Pagamento.Status.CANCELADO,
@@ -114,9 +163,28 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
         return self._responder(request, gateway, pedido, pagamento, cobranca)
 
     @staticmethod
+    def _cupom_esgotado(pedido):
+        """Um pedido antigo pode ter deixado de reservar o uso do cupom
+        (ver Cupom.usos_consumidos) e, enquanto isso, outros pedidos o
+        esgotaram. Antes de abrir uma nova cobrança, reconfere cada cupom com
+        a linha travada (select_for_update) — serializa dois pedidos antigos
+        disputando o último uso, como no checkout — e devolve o primeiro que
+        não puder mais ser usado por este pedido (ou None).
+        """
+        cupons = Cupom.objects.select_for_update().filter(
+            pk__in=pedido.descontos.filter(cupom__isnull=False).values("cupom_id")
+        )
+        for cupom in cupons.order_by("pk"):
+            if cupom.esgotado_para(pedido):
+                return cupom
+        return None
+
+    @staticmethod
     def _return_url(request, pagamento):
         return request.build_absolute_uri(
-            reverse("pagamentos:pagamento_retorno", kwargs={"pagamento_pk": pagamento.pk}),
+            reverse(
+                "pagamentos:pagamento_retorno", kwargs={"pagamento_pk": pagamento.pk}
+            ),
         )
 
     @staticmethod
@@ -137,8 +205,11 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
             {
                 "pedido": pedido,
                 "pagamento": pagamento,
-                "client_secret": cobranca.client_secret,
-                "stripe_public_key": settings.STRIPE_PUBLIC_KEY,
+                # Vai para o JS via json_script, nunca interpolado numa string JS.
+                "stripe_config": {
+                    "publicKey": settings.STRIPE_PUBLIC_KEY,
+                    "clientSecret": cobranca.client_secret,
+                },
                 "return_url": self._return_url(request, pagamento),
             },
         )
@@ -160,7 +231,9 @@ class PagamentoRetornoView(LoginRequiredMixin, View):
             pk=kwargs["pagamento_pk"],
             pedido__usuario=request.user,
         )
-        return render(request, "pagamentos/pagamento_retorno.html", {"pagamento": pagamento})
+        return render(
+            request, "pagamentos/pagamento_retorno.html", {"pagamento": pagamento}
+        )
 
 
 @method_decorator(csrf_exempt, name="dispatch")
@@ -179,9 +252,20 @@ class PagamentoWebhookView(View):
         try:
             evento = gateway.processar_webhook(request)
         except WebhookInvalido:
+            logger.warning(
+                "Webhook %s: assinatura ou payload inválido.",
+                gateway.provedor,
+                exc_info=True,
+            )
             return HttpResponseBadRequest("Webhook inválido.")
 
         if evento.ignorar:
+            logger.info(
+                "Webhook %s: evento %s (%s) ignorado pelo gateway.",
+                gateway.provedor,
+                evento.id_evento_externo,
+                evento.tipo_evento,
+            )
             return HttpResponse(status=200)
 
         # select_for_update + atomic: a Stripe reentrega webhooks (timeout,
@@ -192,22 +276,41 @@ class PagamentoWebhookView(View):
         # tabela de transições em aplicar_status cuida do resto (eventos
         # fora de ordem, "resend" pelo Dashboard, etc.).
         with transaction.atomic():
-            if evento.pagamento_id is not None:
-                pagamento = get_object_or_404(
-                    Pagamento.objects.select_for_update(),
-                    provedor=gateway.provedor,
-                    pk=evento.pagamento_id,
+            try:
+                if evento.pagamento_id is not None:
+                    pagamento = get_object_or_404(
+                        Pagamento.objects.select_for_update(),
+                        provedor=gateway.provedor,
+                        pk=evento.pagamento_id,
+                    )
+                else:
+                    pagamento = get_object_or_404(
+                        Pagamento.objects.select_for_update(),
+                        provedor=gateway.provedor,
+                        id_externo=evento.id_externo,
+                    )
+            except Http404:
+                # Responde 200: para a Stripe, 404 é falha e ela reentrega o
+                # mesmo evento por até 3 dias, contaminando as métricas de
+                # saúde do endpoint. Um Pagamento não encontrado (ambiente
+                # errado, registro perdido) não vai se resolver com
+                # reentrega — só fica registrado no log para investigação.
+                logger.warning(
+                    "Webhook %s: pagamento não encontrado (pagamento_id=%s, id_externo=%r, "
+                    "tipo_evento=%s, id_evento_externo=%s).",
+                    gateway.provedor,
+                    evento.pagamento_id,
+                    evento.id_externo,
+                    evento.tipo_evento,
+                    evento.id_evento_externo,
                 )
-            else:
-                pagamento = get_object_or_404(
-                    Pagamento.objects.select_for_update(),
-                    provedor=gateway.provedor,
-                    id_externo=evento.id_externo,
-                )
+                return HttpResponse(status=200)
 
             if (
                 evento.id_evento_externo
-                and pagamento.eventos.filter(id_evento_externo=evento.id_evento_externo).exists()
+                and pagamento.eventos.filter(
+                    id_evento_externo=evento.id_evento_externo
+                ).exists()
             ):
                 logger.info(
                     "Webhook %s (%s) já processado para o pagamento #%s; ignorando reentrega.",
@@ -217,9 +320,18 @@ class PagamentoWebhookView(View):
                 )
                 return HttpResponse(status=200)
 
+            # Antes de aplicar o status, para que o id da transação fique
+            # gravado mesmo quando a transição é recusada (ex.: "resend" de
+            # checkout.session.completed de um pagamento aprovado antes de
+            # o campo existir).
+            registrar_id_transacao(pagamento, evento.id_transacao_externo)
+
+            # Uma divergência mantém o Pagamento PENDENTE, mas o evento é
+            # gravado e a resposta continua 200: reentregar o mesmo evento
+            # não mudaria o que a Stripe cobrou.
             aplicar_status(
                 pagamento,
-                evento.status,
+                conferir_aprovacao(pagamento, evento.status, evento.cobrado),
                 origem=PagamentoEvento.Origem.WEBHOOK,
                 tipo_evento=evento.tipo_evento,
                 payload=evento.payload,

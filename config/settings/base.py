@@ -80,9 +80,11 @@ THIRD_PARTY_APPS = [
     "allauth.account",
     "allauth.mfa",
     "allauth.socialaccount",
+    "django_celery_beat",
 ]
 
 LOCAL_APPS = [
+    "gnp_lms.core",
     "gnp_lms.usuarios",
     "gnp_lms.conteudos",
     "gnp_lms.vendas",
@@ -145,6 +147,7 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "allauth.account.middleware.AccountMiddleware",
+    "gnp_lms.core.middleware.RatelimitedMiddleware",
 ]
 
 # STATIC
@@ -192,6 +195,7 @@ TEMPLATES = [
                 "django.contrib.messages.context_processors.messages",
                 "gnp_lms.usuarios.context_processors.allauth_settings",
                 "gnp_lms.vendas.context_processors.carrinho",
+                "gnp_lms.core.context_processors.sistema",
             ],
         },
     },
@@ -299,18 +303,12 @@ CELERY_WORKER_SEND_TASK_EVENTS = True
 CELERY_TASK_SEND_SENT_EVENT = True
 # https://docs.celeryq.dev/en/stable/userguide/configuration.html#broker-connection-retry-on-startup
 CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
-# Agenda do beat (scheduler padrão, em arquivo). django-celery-beat não é
-# usado porque sua versão atual declara django<6.1. Cada app registra suas
-# entradas aqui (ver pagamentos.tasks).
-# https://docs.celeryq.dev/en/stable/userguide/periodic-tasks.html
-CELERY_BEAT_SCHEDULE = {
-    # Pagamentos PENDENTE cujo webhook não chegou: consulta o provedor e
-    # corrige o status (ver pagamentos/services.py). Intervalo em segundos.
-    "pagamentos-reconciliar-pendentes": {
-        "task": "gnp_lms.pagamentos.tasks.reconciliar_pagamentos_pendentes",
-        "schedule": env.int("PAGAMENTOS_RECONCILIAR_PENDENTES_INTERVALO", default=10) * 60,
-    },
-}
+# Agenda do beat no banco (django-celery-beat), editável pelo admin em
+# "Periodic tasks"; o beat percebe mudanças sem reiniciar. As entradas de
+# cada app são criadas por data migration (ver
+# pagamentos/migrations/0006_agendar_reconciliacoes.py).
+# https://django-celery-beat.readthedocs.io/
+CELERY_BEAT_SCHEDULER = "django_celery_beat.schedulers:DatabaseScheduler"
 
 
 # django-allauth
@@ -345,3 +343,11 @@ PAGAMENTOS_GATEWAY_PADRAO = env("PAGAMENTOS_GATEWAY_PADRAO", default="stripe")
 STRIPE_API_KEY = env("STRIPE_API_KEY", default="")
 STRIPE_PUBLIC_KEY = env("STRIPE_PUBLIC_KEY", default="")
 STRIPE_WEBHOOK_SECRET = env("STRIPE_WEBHOOK_SECRET", default="")
+# Prefixo somado ao pk do Pagamento nas idempotency keys enviadas à Stripe
+# (ver gnp_lms.pagamentos.services.chave_idempotencia) — evita que dois
+# ambientes usando o mesmo modo (test/live) de chave colidam nas mesmas
+# chaves (pk 42 de um pisando no pk 42 do outro). Aqui tem default para
+# desenvolvimento/testes não exigirem configuração; em produção
+# (config/settings/production.py) é obrigatório, para forçar um valor
+# distinto por ambiente real — ver também pagamentos.W003 em checks.py.
+STRIPE_IDEMPOTENCY_PREFIX = env("STRIPE_IDEMPOTENCY_PREFIX", default="gnp-lms")

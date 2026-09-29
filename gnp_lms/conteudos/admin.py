@@ -87,6 +87,7 @@ class ModuloArquivoAdmin(admin.ModelAdmin):
     search_fields = ["modulo__nome", "arquivo__nome"]
     ordering = ["data_atualizacao"]
 
+
 @admin.register(AulaUsuario)
 class AulaUsuarioAdmin(admin.ModelAdmin):
     list_display = ["usuario", "aula", "data_criacao", "data_atualizacao"]

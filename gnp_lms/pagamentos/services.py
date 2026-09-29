@@ -11,19 +11,107 @@ pagamento ESTORNADO para APROVADO e liberar o conteúdo de novo.
 
 import logging
 from datetime import timedelta
+from decimal import ROUND_HALF_UP
+from decimal import Decimal
 
+from django.conf import settings
 from django.db import transaction
+from django.db.models import Exists
+from django.db.models import OuterRef
 from django.utils import timezone
 
+from gnp_lms.core.models import ConfiguracaoVendas
 from gnp_lms.pagamentos.gateways import GATEWAYS
+from gnp_lms.pagamentos.gateways import ConsultaFalhou
+from gnp_lms.pagamentos.gateways import ValorCobrado
 from gnp_lms.pagamentos.gateways import obter_gateway
 from gnp_lms.pagamentos.models import Pagamento
 from gnp_lms.pagamentos.models import PagamentoEvento
+from gnp_lms.vendas.models import Pedido
 from gnp_lms.vendas.models import PedidoHistorico
 
 logger = logging.getLogger(__name__)
 
 Status = Pagamento.Status
+
+_CENTAVOS = Decimal("0.01")
+
+# Moeda de toda cobrança do app (código ISO em minúsculas, como a Stripe usa).
+MOEDA = "brl"
+
+
+def para_centavos(valor) -> int:
+    """Converte um valor monetário em reais para a quantidade inteira de
+    centavos que os gateways de pagamento esperam (ex.: `unit_amount` da
+    Stripe).
+
+    Quantiza para 2 casas com ROUND_HALF_UP antes de multiplicar por 100:
+    um `int()` direto sobre `valor * 100` trunca em vez de arredondar
+    (`int(Decimal("12.345") * 100) == 1234`, quando o correto são 1235
+    centavos), e nada garante que um Decimal calculado em memória (ex.:
+    percentual de desconto) já chegue aqui com exatamente 2 casas."""
+    return int(Decimal(valor).quantize(_CENTAVOS, rounding=ROUND_HALF_UP) * 100)
+
+
+def conferir_aprovacao(
+    pagamento: Pagamento, novo_status: str, cobrado: ValorCobrado | None
+) -> str:
+    """Confere, antes de aprovar um Pagamento PENDENTE, se o que o provedor
+    diz ter cobrado é esta cobrança: valor, moeda e metadata (`pagamento_id`
+    e `pedido_id` enviados em `criar_cobranca`). O valor é definido
+    server-side, então uma divergência só aparece por bug nosso (sessão de
+    outro pedido, conversão de centavos, metadata trocado) — e aprovar nesse
+    caso liberaria acesso por um valor que não foi pago.
+
+    Só a aprovação inicial (PENDENTE -> APROVADO) é conferida: as demais
+    transições para APROVADO (ex.: disputa ganha) não trazem a cobrança.
+
+    Returns:
+        `novo_status`, ou PENDENTE se houver divergência (logada em ERROR a
+        cada vez que for detectada: o cliente pagou e está sem acesso até
+        alguém resolver manualmente).
+    """
+    if novo_status != Status.APROVADO or pagamento.status != Status.PENDENTE:
+        return novo_status
+
+    if cobrado is None:
+        divergencias = ["o provedor não informou o que foi cobrado"]
+    else:
+        comparacoes = {
+            "valor em centavos": (para_centavos(pagamento.valor), cobrado.centavos),
+            "moeda": (MOEDA, cobrado.moeda),
+            "pagamento_id": (str(pagamento.pk), cobrado.metadata.get("pagamento_id")),
+            "pedido_id": (str(pagamento.pedido_id), cobrado.metadata.get("pedido_id")),
+        }
+        divergencias = [
+            f"{campo}: esperado {valor_esperado!r}, recebido {recebido!r}"
+            for campo, (valor_esperado, recebido) in comparacoes.items()
+            if recebido != valor_esperado
+        ]
+
+    if not divergencias:
+        return novo_status
+
+    logger.error(
+        "Pagamento #%s NÃO aprovado: cobrança no provedor diverge do pagamento (%s). "
+        "O cliente pode ter pago; verifique no provedor e resolva manualmente.",
+        pagamento.pk,
+        "; ".join(divergencias),
+    )
+    return Status.PENDENTE
+
+
+def chave_idempotencia(pagamento: Pagamento, operacao: str) -> str:
+    """Monta a idempotency key enviada ao gateway de pagamento para uma
+    operação de escrita sobre `pagamento` (ex.: "checkout-session",
+    "refund-total") — ver issue #118.
+
+    O prefixo de `STRIPE_IDEMPOTENCY_PREFIX` isola os ambientes: sem ele,
+    dois ambientes usando chaves do mesmo modo (test/live) da Stripe fariam
+    o pk 42 de um colidir com o pk 42 do outro nas mesmas chaves.
+    """
+    return f"{settings.STRIPE_IDEMPOTENCY_PREFIX}-pagamento-{pagamento.pk}-{operacao}"
+
 
 # Transições permitidas: status atual -> conjunto de status de destino.
 # RECUSADO, CANCELADO e ESTORNADO são terminais: nada os tira de lá. Uma nova
@@ -51,6 +139,21 @@ _STATUS_PEDIDO = {
 
 def transicao_permitida(status_atual: str, novo_status: str) -> bool:
     return novo_status in TRANSICOES.get(status_atual, frozenset())
+
+
+def registrar_id_transacao(pagamento: Pagamento, id_transacao_externo: str) -> bool:
+    """Grava `Pagamento.id_transacao_externo` (o PaymentIntent, na Stripe)
+    se ainda não conhecido. Uma vez gravado não muda: a transação cobrada
+    de um Pagamento é uma só.
+
+    Returns:
+        True se gravou; False se veio vazio ou já estava preenchido.
+    """
+    if not id_transacao_externo or pagamento.id_transacao_externo:
+        return False
+    pagamento.id_transacao_externo = id_transacao_externo
+    pagamento.save(update_fields=["id_transacao_externo"])
+    return True
 
 
 def aplicar_status(
@@ -120,9 +223,25 @@ def aplicar_status(
         )
 
     if novo_status == Status.APROVADO:
+        pedido = pagamento.pedido
+        if pedido.cancelado_em is not None:
+            # Não deveria acontecer: o pedido só é cancelado sem cobrança
+            # aberta (ver cancelar_pedidos_vencidos). Se o cliente pagou
+            # mesmo assim, o pagamento vale e o pedido deixa de estar
+            # cancelado.
+            logger.error(
+                "Pagamento #%s aprovado para o pedido #%s, cancelado em %s por "
+                "vencer o prazo de pagamento. O pedido foi reaberto como pago; "
+                "confira a cobrança no provedor.",
+                pagamento.pk,
+                pedido.pk,
+                pedido.cancelado_em,
+            )
+            pedido.cancelado_em = None
+            pedido.save(update_fields=["cancelado_em", "data_atualizacao"])
         # Idempotente: também cobre EM_DISPUTA -> APROVADO (disputa ganha),
         # caso em que o acesso nunca chegou a ser revogado.
-        pagamento.pedido.conceder_acesso()
+        pedido.conceder_acesso()
     elif novo_status == Status.ESTORNADO:
         pagamento.pedido.revogar_acesso()
 
@@ -158,7 +277,9 @@ def reconciliar_pagamento(pagamento_id: int) -> bool:
     with transaction.atomic():
         pagamento = (
             Pagamento.objects.select_for_update(skip_locked=True)
-            .filter(pk=pagamento_id, status=Status.PENDENTE, provedor__in=list(GATEWAYS))
+            .filter(
+                pk=pagamento_id, status=Status.PENDENTE, provedor__in=list(GATEWAYS)
+            )
             .exclude(id_externo="")
             .first()
         )
@@ -166,11 +287,30 @@ def reconciliar_pagamento(pagamento_id: int) -> bool:
             return False
 
         gateway = obter_gateway(pagamento.provedor)
-        status_consultado = gateway.consultar_status(pagamento)
+        situacao = gateway.consultar_status(pagamento)
+        status_consultado = conferir_aprovacao(
+            pagamento, situacao.status, situacao.cobrado
+        )
         if status_consultado == pagamento.status:
             # Nada a corrigir: não gera PagamentoEvento (a cada 10 min isso
             # encheria a tabela para um boleto legitimamente em aberto).
             return False
+
+        if status_consultado == Status.APROVADO:
+            # O webhook de checkout.session.completed traria o PaymentIntent;
+            # como ele não chegou, buscamos aqui para o estorno pelo app
+            # continuar possível. Falhar nesta consulta não impede a
+            # aprovação (o command preencher_id_transacao_externo cobre).
+            try:
+                registrar_id_transacao(
+                    pagamento, gateway.consultar_id_transacao(pagamento)
+                )
+            except ConsultaFalhou:
+                logger.warning(
+                    "Reconciliação: não foi possível obter o id da transação do pagamento #%s.",
+                    pagamento.pk,
+                    exc_info=True,
+                )
 
         aplicado = aplicar_status(
             pagamento,
@@ -192,16 +332,14 @@ def reconciliar_pagamento(pagamento_id: int) -> bool:
         return aplicado
 
 
-def reconciliar_pagamentos_pendentes(*, limite: int = 100, minutos: int = 15) -> dict[str, int]:
+def reconciliar_pagamentos_pendentes(
+    *, limite: int = 100, minutos: int = 15
+) -> dict[str, int]:
     """Reconcilia, do mais antigo para o mais novo, até `limite` Pagamentos
     PENDENTE com cobrança no provedor e sem atualização há mais de
     `minutos` (dá tempo de o webhook normal chegar antes de consultarmos).
     Falha ao consultar uma linha não aborta o lote.
     """
-    # Import tardio para não acoplar o módulo ao pacote de gateways além
-    # do necessário e evitar ciclos em testes que fazem patch.
-    from gnp_lms.pagamentos.gateways import ConsultaFalhou
-
     corte = timezone.now() - timedelta(minutes=minutos)
     ids = list(
         Pagamento.objects.filter(
@@ -236,7 +374,9 @@ def cancelar_pagamentos_sem_cobranca(*, horas: int = 24, limite: int = 100) -> i
     """
     corte = timezone.now() - timedelta(hours=horas)
     ids = list(
-        Pagamento.objects.filter(status=Status.PENDENTE, id_externo="", data_criacao__lt=corte)
+        Pagamento.objects.filter(
+            status=Status.PENDENTE, id_externo="", data_criacao__lt=corte
+        )
         .order_by("data_criacao")
         .values_list("pk", flat=True)[:limite]
     )
@@ -258,3 +398,398 @@ def cancelar_pagamentos_sem_cobranca(*, horas: int = 24, limite: int = 100) -> i
             ):
                 cancelados += 1
     return cancelados
+
+
+# Prazo de pagamento do pedido
+# ------------------------------------------------------------------------------
+# O pedido guarda os preços do checkout; sem prazo, um pedido pendente
+# seguraria o preço para sempre (issue #155). O prazo vem de
+# ConfiguracaoVendas.pedido_prazo_pagamento_horas e é imposto em três
+# pontos: a cobrança nasce expirando no fim do prazo (`expira_em` de
+# PagamentoGateway.criar_cobranca), PagamentoIniciarView recusa pedido
+# vencido e a task abaixo cancela o que venceu.
+
+
+def _pedidos_vencidos(corte):
+    """Pedidos não cancelados, criados antes de `corte`, que nunca foram
+    pagos e sem cobrança em andamento no provedor.
+
+    Um Pagamento PENDENTE com `id_externo` é uma cobrança aberta (a própria
+    Stripe a expira no fim do prazo) ou um meio assíncrono (boleto/pix)
+    aguardando compensação: o pedido espera ela se resolver e é cancelado
+    numa execução seguinte, se não for pago. Um PENDENTE sem `id_externo`
+    nunca chegou ao provedor e não impede o cancelamento.
+    """
+    pagamentos = Pagamento.objects.filter(pedido=OuterRef("pk"))
+    ja_pago = pagamentos.filter(
+        status__in=(Status.APROVADO, Status.EM_DISPUTA, Status.ESTORNADO)
+    )
+    cobranca_em_andamento = pagamentos.filter(status=Status.PENDENTE).exclude(
+        id_externo=""
+    )
+    return Pedido.objects.filter(
+        cancelado_em__isnull=True, data_criacao__lt=corte
+    ).exclude(Exists(ja_pago) | Exists(cobranca_em_andamento))
+
+
+def cancelar_pedidos_vencidos(*, limite: int = 100) -> int:
+    """Cancela, do mais antigo para o mais novo, até `limite` pedidos que
+    venceram o prazo de pagamento sem serem pagos (ver `_pedidos_vencidos`):
+    marca `cancelado_em`, registra "cancelado" no histórico e cancela os
+    Pagamentos PENDENTE que nunca chegaram ao provedor.
+
+    O Pedido é travado com `skip_locked=True` e revalidado sob o lock:
+    PagamentoIniciarView trava a mesma linha, então um pagamento sendo
+    iniciado agora vence e o pedido fica para a próxima execução.
+
+    Returns:
+        Quantos pedidos foram cancelados.
+    """
+    horas = ConfiguracaoVendas.carregar().pedido_prazo_pagamento_horas
+    corte = timezone.now() - timedelta(hours=horas)
+    ids = list(
+        _pedidos_vencidos(corte)
+        .order_by("data_criacao")
+        .values_list("pk", flat=True)[:limite]
+    )
+    cancelados = 0
+    for pk in ids:
+        with transaction.atomic():
+            pedido = (
+                _pedidos_vencidos(corte)
+                .select_for_update(skip_locked=True)
+                .filter(pk=pk)
+                .first()
+            )
+            if pedido is None:
+                continue
+            sem_cobranca = pedido.pagamentos.select_for_update().filter(
+                status=Status.PENDENTE, id_externo=""
+            )
+            for pagamento in sem_cobranca:
+                aplicar_status(
+                    pagamento,
+                    Status.CANCELADO,
+                    origem=PagamentoEvento.Origem.RECONCILIACAO,
+                    tipo_evento="pedido_vencido",
+                )
+            pedido.cancelado_em = timezone.now()
+            pedido.save(update_fields=["cancelado_em", "data_atualizacao"])
+            PedidoHistorico.objects.create(
+                pedido=pedido, status_anterior="criado", status_novo="cancelado"
+            )
+            cancelados += 1
+    if cancelados:
+        logger.info(
+            "Pedidos cancelados por vencer o prazo de pagamento: %s.", cancelados
+        )
+    return cancelados
+
+
+# Reconciliação de estornos/disputas em pagamentos já aprovados
+# ------------------------------------------------------------------------------
+# A reconciliação acima cobre o Pagamento nunca ter sido confirmado. Esta
+# cobre o caso inverso: o Pagamento já está APROVADO (ou EM_DISPUTA) e um
+# webhook de estorno/disputa (refund.*, charge.dispute.*) se perdeu, deixando
+# o acesso liberado indefinidamente mesmo depois de a Stripe já ter revertido
+# o dinheiro. Duas rotinas complementares (ver pagamentos.tasks e a issue
+# #117):
+#
+# - reconciliar_estornos_disputas: consulta a Stripe por Pagamento
+#   (refunds.list/disputes.list), 1x/dia, numa janela de `dias` (padrão 120,
+#   prazo típico de chargeback) — a rede de segurança completa, sem limite de
+#   quão antigo pode ser o webhook perdido dentro da janela.
+# - reconciliar_eventos_nao_entregues: consulta a Stripe por evento
+#   (events.list com delivery_success=False), com mais frequência e mais
+#   barata (uma consulta em lote em vez de uma por Pagamento), mas limitada
+#   aos últimos 30 dias pela própria API de eventos da Stripe — complementa a
+#   primeira para pegar webhooks recém-perdidos sem esperar o ciclo diário.
+
+
+def reconciliar_estorno_disputa(pagamento_id: int) -> bool:
+    """Consulta a Stripe (refunds.list/disputes.list) sobre um Pagamento
+    APROVADO/EM_DISPUTA e corrige o status pela máquina de estados.
+
+    Mesma semântica de `reconciliar_pagamento`: lock com `skip_locked=True`
+    (um webhook processando a mesma linha vence, a reconciliação só pula) e
+    nenhum PagamentoEvento é gravado quando o status consultado não muda
+    (evita encher a tabela todo dia para a maioria dos pagamentos, que nunca
+    são estornados).
+
+    Returns:
+        True se o status foi corrigido.
+
+    Raises:
+        ConsultaFalhou: o provedor não respondeu; quem chama decide se
+            aborta ou segue para o próximo.
+    """
+    with transaction.atomic():
+        pagamento = (
+            Pagamento.objects.select_for_update(skip_locked=True)
+            .filter(
+                pk=pagamento_id,
+                status__in=(Status.APROVADO, Status.EM_DISPUTA),
+                provedor__in=list(GATEWAYS),
+            )
+            .exclude(id_transacao_externo="")
+            .first()
+        )
+        if pagamento is None:
+            return False
+
+        gateway = obter_gateway(pagamento.provedor)
+        status_consultado = gateway.consultar_estorno_disputa(pagamento)
+        if status_consultado == pagamento.status:
+            return False
+
+        status_anterior = pagamento.status
+        aplicado = aplicar_status(
+            pagamento,
+            status_consultado,
+            origem=PagamentoEvento.Origem.RECONCILIACAO,
+            tipo_evento="reconciliacao_estorno_disputa",
+            payload={"status_consultado": status_consultado},
+        )
+        if aplicado:
+            # WARNING de propósito: se isso se repete, o webhook de
+            # estorno/disputa não está chegando.
+            logger.warning(
+                "Reconciliação corrigiu o pagamento #%s (%s): %s -> %s. "
+                "Se isso se repete, o webhook de estorno/disputa do provedor não está chegando.",
+                pagamento.pk,
+                pagamento.provedor,
+                status_anterior,
+                status_consultado,
+            )
+        return aplicado
+
+
+def reconciliar_estornos_disputas(
+    *, limite: int = 100, dias: int = 120
+) -> dict[str, int]:
+    """Reconcilia, do mais antigo para o mais novo, até `limite` Pagamentos
+    APROVADO/EM_DISPUTA com transação conhecida (`id_transacao_externo`),
+    atualizados nos últimos `dias` (prazo típico de chargeback, para não
+    varrer o histórico inteiro todo dia). Falha ao consultar uma linha não
+    aborta o lote.
+    """
+    corte = timezone.now() - timedelta(days=dias)
+    ids = list(
+        Pagamento.objects.filter(
+            status__in=(Status.APROVADO, Status.EM_DISPUTA),
+            provedor__in=list(GATEWAYS),
+            data_atualizacao__gte=corte,
+        )
+        .exclude(id_transacao_externo="")
+        .order_by("data_atualizacao")
+        .values_list("pk", flat=True)[:limite]
+    )
+    resultado = {"verificados": len(ids), "corrigidos": 0, "falhas": 0}
+    for pk in ids:
+        try:
+            if reconciliar_estorno_disputa(pk):
+                resultado["corrigidos"] += 1
+        except ConsultaFalhou:
+            resultado["falhas"] += 1
+            logger.warning(
+                "Reconciliação de estorno/disputa: falha ao consultar o pagamento #%s no provedor; seguindo.",
+                pk,
+                exc_info=True,
+            )
+    return resultado
+
+
+def reconciliar_eventos_nao_entregues(
+    *, limite: int = 200, dias: int = 3
+) -> dict[str, int]:
+    """Busca na Stripe eventos de estorno/disputa que ela não conseguiu
+    entregar por webhook (`delivery_success=False`) nos últimos `dias` e
+    reprocessa cada um pelo mesmo caminho do webhook, deduplicando por
+    `id_evento_externo`.
+
+    Mais barata que `reconciliar_estornos_disputas` (uma consulta em lote em
+    vez de uma por Pagamento) e pensada para rodar com mais frequência — mas
+    a API de eventos da Stripe só cobre os últimos 30 dias, por isso não
+    substitui a janela de chargeback completa de `reconciliar_estornos_disputas`,
+    que continua sendo a rede de segurança para webhooks perdidos há mais
+    tempo. Falha ao listar eventos de um provedor não aborta os demais.
+    """
+    desde = timezone.now() - timedelta(days=dias)
+    resultado = {"verificados": 0, "corrigidos": 0, "falhas": 0}
+    for provedor in GATEWAYS:
+        gateway = obter_gateway(provedor)
+        try:
+            eventos = gateway.eventos_nao_entregues(desde=desde, limite=limite)
+        except ConsultaFalhou:
+            resultado["falhas"] += 1
+            logger.warning(
+                "Reconciliação de eventos não entregues: falha ao listar eventos na Stripe (%s).",
+                provedor,
+                exc_info=True,
+            )
+            continue
+
+        resultado["verificados"] += len(eventos)
+        for evento in eventos:
+            if _aplicar_evento_nao_entregue(provedor, evento):
+                resultado["corrigidos"] += 1
+    return resultado
+
+
+def _aplicar_evento_nao_entregue(provedor: str, evento) -> bool:
+    """Localiza o Pagamento de um EventoWebhook buscado por
+    `eventos_nao_entregues`, trava a linha, deduplica por `id_evento_externo`
+    (mesma checagem de `PagamentoWebhookView.post`) e aplica o status pela
+    máquina de estados.
+
+    Lock com `skip_locked=True`: se um webhook estiver processando a mesma
+    linha neste instante, esta reconciliação pula em vez de esperar — o
+    webhook, ou a próxima execução desta task, resolve.
+    """
+    if evento.ignorar:
+        return False
+
+    with transaction.atomic():
+        pagamentos = Pagamento.objects.select_for_update(skip_locked=True).filter(
+            provedor=provedor
+        )
+        if evento.pagamento_id is not None:
+            pagamento = pagamentos.filter(pk=evento.pagamento_id).first()
+        else:
+            pagamento = pagamentos.filter(id_externo=evento.id_externo).first()
+
+        if pagamento is None:
+            logger.warning(
+                "Reconciliação de eventos não entregues: pagamento não encontrado "
+                "(provedor=%s, pagamento_id=%s, id_externo=%r, tipo_evento=%s, id_evento_externo=%s).",
+                provedor,
+                evento.pagamento_id,
+                evento.id_externo,
+                evento.tipo_evento,
+                evento.id_evento_externo,
+            )
+            return False
+
+        if (
+            evento.id_evento_externo
+            and pagamento.eventos.filter(
+                id_evento_externo=evento.id_evento_externo
+            ).exists()
+        ):
+            return False
+
+        registrar_id_transacao(pagamento, evento.id_transacao_externo)
+        return aplicar_status(
+            pagamento,
+            conferir_aprovacao(pagamento, evento.status, evento.cobrado),
+            origem=PagamentoEvento.Origem.RECONCILIACAO,
+            tipo_evento=evento.tipo_evento,
+            payload=evento.payload,
+            id_evento_externo=evento.id_evento_externo,
+        )
+
+
+def preencher_ids_transacao(*, limite: int = 100) -> dict[str, int]:
+    """Consulta o provedor para preencher `id_transacao_externo` dos
+    Pagamentos APROVADO anteriores à existência desse campo (ou cujo webhook
+    de aprovação não o trouxe). Sem ele o estorno pelo app não é possível.
+    Falha ao consultar uma linha não aborta o lote.
+    """
+    ids = list(
+        Pagamento.objects.filter(
+            status=Status.APROVADO,
+            provedor__in=list(GATEWAYS),
+            id_transacao_externo="",
+        )
+        .exclude(id_externo="")
+        .order_by("pk")
+        .values_list("pk", flat=True)[:limite]
+    )
+    resultado = {"verificados": len(ids), "preenchidos": 0, "falhas": 0}
+    for pk in ids:
+        with transaction.atomic():
+            pagamento = (
+                Pagamento.objects.select_for_update(skip_locked=True)
+                .filter(pk=pk, id_transacao_externo="")
+                .first()
+            )
+            if pagamento is None:
+                continue
+            gateway = obter_gateway(pagamento.provedor)
+            try:
+                id_transacao = gateway.consultar_id_transacao(pagamento)
+            except ConsultaFalhou:
+                resultado["falhas"] += 1
+                logger.warning(
+                    "Falha ao consultar o id da transação do pagamento #%s no provedor; seguindo.",
+                    pk,
+                    exc_info=True,
+                )
+                continue
+            if registrar_id_transacao(pagamento, id_transacao):
+                resultado["preenchidos"] += 1
+    return resultado
+
+
+# Estorno pelo app
+# ------------------------------------------------------------------------------
+
+
+class EstornoNaoPermitido(Exception):
+    """O Pagamento não está em condição de ser estornado pelo app (não está
+    APROVADO, ou a transação no provedor não é conhecida)."""
+
+
+def solicitar_estorno_total(pagamento_id: int, *, usuario_id: int) -> str:
+    """Dispara no provedor o estorno total de um Pagamento APROVADO e
+    registra a solicitação em PagamentoEvento ("app.estorno_solicitado").
+
+    Não muda o status do Pagamento: o webhook de estorno do provedor
+    (refund.created/refund.updated na Stripe) continua sendo a fonte da
+    verdade — é ele que marca ESTORNADO e revoga o acesso, pela máquina de
+    estados de `aplicar_status`.
+
+    A linha é travada durante a chamada ao provedor para serializar dois
+    operadores disparando ao mesmo tempo e um webhook de estorno chegando
+    no meio; a idempotência do estorno em si fica a cargo do gateway.
+
+    Returns:
+        O identificador do estorno no provedor.
+
+    Raises:
+        EstornoNaoPermitido: o Pagamento não é APROVADO ou não tem
+            `id_transacao_externo` (checado sob lock, então vale mesmo que a
+            tela do operador estivesse desatualizada).
+        EstornoFalhou: o provedor recusou/falhou.
+    """
+    with transaction.atomic():
+        pagamento = Pagamento.objects.select_for_update().get(pk=pagamento_id)
+        if not pagamento.pode_ser_estornado:
+            msg = (
+                f"Pagamento #{pagamento.pk} não pode ser estornado: "
+                f"status {pagamento.get_status_display()!r}"
+                + (
+                    ""
+                    if pagamento.id_transacao_externo
+                    else ", transação no provedor desconhecida"
+                )
+                + "."
+            )
+            raise EstornoNaoPermitido(msg)
+
+        gateway = obter_gateway(pagamento.provedor)
+        refund_id = gateway.estornar(pagamento)
+
+        PagamentoEvento.objects.create(
+            pagamento=pagamento,
+            origem=PagamentoEvento.Origem.ADMIN,
+            tipo_evento="app.estorno_solicitado",
+            payload={"refund_id": refund_id, "usuario_id": usuario_id},
+        )
+        logger.info(
+            "Pagamento #%s: estorno total solicitado ao provedor (refund=%s, usuario=%s).",
+            pagamento.pk,
+            refund_id,
+            usuario_id,
+        )
+        return refund_id

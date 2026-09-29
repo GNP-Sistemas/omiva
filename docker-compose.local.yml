@@ -1,4 +1,43 @@
+volumes:
+  local_postgres_data: {}
+
 services:
+  postgres:
+    image: docker.io/postgres:18
+    container_name: gnp_lms_local_postgres
+    volumes:
+      # A partir da 18, a imagem espera o volume montado em
+      # /var/lib/postgresql (sem "/data") e gerencia sozinha a subpasta
+      # versionada (/var/lib/postgresql/18/docker) — monta no caminho
+      # antigo e o entrypoint recusa iniciar. Ver
+      # https://github.com/docker-library/docs/blob/master/postgres/README.md
+      # ("PostgreSQL 18+ Data Directory Changes").
+      - local_postgres_data:/var/lib/postgresql
+    env_file:
+      - ./.envs/.local/.postgres
+    healthcheck:
+      # Num volume novo, o Postgres roda initdb e reinicia internamente
+      # antes de aceitar conexões — "container Started" não significa
+      # "pronto". Sem isso, os serviços dependentes só tinham o
+      # wait-for-it de 30s do entrypoint como rede de segurança, e em
+      # runners mais lentos (ex.: CI) isso não é tempo suficiente.
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  migrate:
+    build:
+      context: .
+      dockerfile: ./compose/local/django/Dockerfile
+    command: python manage.py migrate
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - ./.envs/.local/.django
+      - ./.envs/.local/.postgres
+
   django: &django
     build:
       context: .
@@ -6,8 +45,14 @@ services:
     image: gnp_lms_local_django
     container_name: gnp_lms_local_django
     depends_on:
-      - mailpit
-      - redis
+      mailpit:
+        condition: service_started
+      redis:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     volumes:
       - /app/.venv
       - .:/app:z
@@ -27,7 +72,10 @@ services:
     image: gnp_lms_local_celeryworker
     container_name: gnp_lms_local_celeryworker
     depends_on:
-      - redis
+      redis:
+        condition: service_started
+      postgres:
+        condition: service_healthy
     ports: []
     command: /start-celeryworker
 
@@ -36,7 +84,10 @@ services:
     image: gnp_lms_local_celerybeat
     container_name: gnp_lms_local_celerybeat
     depends_on:
-      - redis
+      redis:
+        condition: service_started
+      postgres:
+        condition: service_healthy
     ports: []
     command: /start-celerybeat
 

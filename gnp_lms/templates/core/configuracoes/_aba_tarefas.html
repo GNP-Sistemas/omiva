@@ -1,0 +1,74 @@
+{% load i18n %}
+
+{{ form.management_form }}
+{% if form.non_form_errors %}<div class="alert alert-danger">{{ form.non_form_errors }}</div>{% endif %}
+<div class="table-responsive">
+  <table class="table align-middle">
+    <thead>
+      <tr>
+        <th scope="col">{% translate "Tarefa" %}</th>
+        <th scope="col">{% translate "Intervalo" %}</th>
+        <th scope="col">{% translate "Ativa" %}</th>
+        <th scope="col">{% translate "Último disparo" %}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for tarefa_form in form %}
+        <tr>
+          <td>
+            {{ tarefa_form.id }}
+            <div class="fw-semibold">{{ tarefa_form.tarefa.titulo }}</div>
+            <div class="small text-muted">{{ tarefa_form.tarefa.descricao }}</div>
+          </td>
+          <td>
+            <div class="input-group input-group-sm flex-nowrap">
+              <span class="input-group-text">{{ tarefa_form.intervalo.label }}</span>
+              <input type="number"
+                     name="{{ tarefa_form.intervalo.html_name }}"
+                     id="{{ tarefa_form.intervalo.auto_id }}"
+                     value="{{ tarefa_form.intervalo.value|default_if_none:'' }}"
+                     min="1"
+                     required
+                     class="form-control{% if tarefa_form.intervalo.errors %} is-invalid{% endif %}"
+                     aria-label="{% translate 'Intervalo' %}" />
+              <select name="{{ tarefa_form.unidade.html_name }}"
+                      id="{{ tarefa_form.unidade.auto_id }}"
+                      class="form-select"
+                      aria-label="{{ tarefa_form.unidade.label }}">
+                {% for valor, rotulo in tarefa_form.fields.unidade.choices %}
+                  <option value="{{ valor }}"
+                          {% if tarefa_form.unidade.value == valor %}selected{% endif %}>{{ rotulo }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            {% for erro in tarefa_form.intervalo.errors %}<div class="small text-danger">{{ erro }}</div>{% endfor %}
+            {% for erro in tarefa_form.unidade.errors %}<div class="small text-danger">{{ erro }}</div>{% endfor %}
+            {% for erro in tarefa_form.non_field_errors %}<div class="small text-danger">{{ erro }}</div>{% endfor %}
+          </td>
+          <td>
+            <div class="form-check form-switch">
+              <input type="checkbox"
+                     class="form-check-input"
+                     role="switch"
+                     name="{{ tarefa_form.enabled.html_name }}"
+                     id="{{ tarefa_form.enabled.auto_id }}"
+                     {% if tarefa_form.enabled.value %}checked{% endif %}
+                     aria-label="{{ tarefa_form.enabled.label }}" />
+            </div>
+          </td>
+          <td class="small">
+            {% if tarefa_form.instance.last_run_at %}
+              {{ tarefa_form.instance.last_run_at|date:"d/m/Y H:i" }}
+            {% else %}
+              <span class="text-muted">{% translate "Nunca" %}</span>
+            {% endif %}
+          </td>
+        </tr>
+      {% empty %}
+        <tr>
+          <td colspan="4" class="text-muted">{% translate "Nenhuma tarefa agendada." %}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

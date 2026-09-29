@@ -22,19 +22,40 @@ class HistoricoReadOnlyMixin:
     não deve ser criado nem editado manualmente pelo admin.
     """
 
-    def has_add_permission(self, request):
+    def has_add_permission(self, request, obj=None):
         return False
 
     def has_change_permission(self, request, obj=None):
         return False
 
 
-class PedidoItemInline(admin.TabularInline):
+class BloqueadoAposPagamentoMixin:
+    """Itens e descontos são a base do preço cobrado; depois de um pagamento
+    aprovado não podem mais ser alterados pelo admin."""
+
+    def _pedido_pago(self, obj):
+        return obj is not None and obj.pagamentos.filter(status="aprovado").exists()
+
+    def has_add_permission(self, request, obj=None):
+        return not self._pedido_pago(obj) and super().has_add_permission(request, obj)
+
+    def has_change_permission(self, request, obj=None):
+        return not self._pedido_pago(obj) and super().has_change_permission(
+            request, obj
+        )
+
+    def has_delete_permission(self, request, obj=None):
+        return not self._pedido_pago(obj) and super().has_delete_permission(
+            request, obj
+        )
+
+
+class PedidoItemInline(BloqueadoAposPagamentoMixin, admin.TabularInline):
     model = PedidoItem
     extra = 0
 
 
-class PedidoDescontoInline(admin.TabularInline):
+class PedidoDescontoInline(BloqueadoAposPagamentoMixin, admin.TabularInline):
     model = PedidoDesconto
     extra = 0
 
@@ -98,9 +119,18 @@ class PromocaoItemAdmin(admin.ModelAdmin):
 
 @admin.register(Pedido)
 class PedidoAdmin(admin.ModelAdmin):
-    list_display = ["id", "usuario", "carrinho", "preco", "data_criacao", "data_atualizacao"]
+    list_display = [
+        "id",
+        "usuario",
+        "carrinho",
+        "preco",
+        "data_criacao",
+        "data_atualizacao",
+        "cancelado_em",
+    ]
     search_fields = ["usuario__nome", "usuario__email"]
     ordering = ["-data_criacao"]
+    readonly_fields = ["preco", "cancelado_em"]
     inlines = [PedidoItemInline, PedidoDescontoInline, PedidoHistoricoInline]
 
 

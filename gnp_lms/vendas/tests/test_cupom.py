@@ -6,11 +6,15 @@ from http import HTTPStatus
 
 import pytest
 from django.contrib.messages import get_messages
+from django.core.cache import cache
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
 from gnp_lms.conteudos.tests.factories import ModuloFactory
+from gnp_lms.core.models import ConfiguracaoVendas
+from gnp_lms.pagamentos.models import Pagamento
+from gnp_lms.pagamentos.tests.factories import PagamentoFactory
 from gnp_lms.usuarios.tests.factories import UsuarioFactory
 from gnp_lms.vendas.forms import CupomForm
 from gnp_lms.vendas.models import Carrinho
@@ -19,6 +23,7 @@ from gnp_lms.vendas.models import Cupom
 from gnp_lms.vendas.models import Pedido
 from gnp_lms.vendas.models import PedidoDesconto
 from gnp_lms.vendas.tests.factories import CupomFactory
+from gnp_lms.vendas.tests.factories import PedidoFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -246,7 +251,9 @@ class TestCarrinhoCupomAplicarView:
         cupom = CupomFactory(uso_maximo=2)
         for _i in range(2):
             pedido = Pedido.objects.create(usuario=UsuarioFactory())
-            PedidoDesconto.objects.create(pedido=pedido, cupom=cupom, valor=Decimal("1.00"))
+            PedidoDesconto.objects.create(
+                pedido=pedido, cupom=cupom, valor=Decimal("1.00")
+            )
 
         response = _aplicar_cupom(client, cupom.codigo)
 
@@ -268,7 +275,9 @@ class TestCarrinhoCupomAplicarView:
         cupom = CupomFactory(uso_maximo=None)
         for _i in range(50):
             pedido = Pedido.objects.create(usuario=UsuarioFactory())
-            PedidoDesconto.objects.create(pedido=pedido, cupom=cupom, valor=Decimal("1.00"))
+            PedidoDesconto.objects.create(
+                pedido=pedido, cupom=cupom, valor=Decimal("1.00")
+            )
 
         response = _aplicar_cupom(client, cupom.codigo)
 
@@ -343,10 +352,14 @@ class TestCupomUnicoPorCarrinho:
 
         carrinho = _adicionar_modulo_ao_carrinho(client)
         cupom = CupomFactory()
-        CarrinhoDesconto.objects.create(carrinho=carrinho, cupom=cupom, valor=Decimal("1.00"))
+        CarrinhoDesconto.objects.create(
+            carrinho=carrinho, cupom=cupom, valor=Decimal("1.00")
+        )
 
         with pytest.raises(IntegrityError):
-            CarrinhoDesconto.objects.create(carrinho=carrinho, cupom=cupom, valor=Decimal("1.00"))
+            CarrinhoDesconto.objects.create(
+                carrinho=carrinho, cupom=cupom, valor=Decimal("1.00")
+            )
 
     def test_constraint_no_banco_impede_cupom_duplicado_no_pedido(self):
         from django.db import IntegrityError
@@ -356,7 +369,9 @@ class TestCupomUnicoPorCarrinho:
         PedidoDesconto.objects.create(pedido=pedido, cupom=cupom, valor=Decimal("1.00"))
 
         with pytest.raises(IntegrityError):
-            PedidoDesconto.objects.create(pedido=pedido, cupom=cupom, valor=Decimal("1.00"))
+            PedidoDesconto.objects.create(
+                pedido=pedido, cupom=cupom, valor=Decimal("1.00")
+            )
 
 
 class TestDescontoLimitadoAoSubtotal:
@@ -390,7 +405,9 @@ class TestDescontoLimitadoAoSubtotal:
 
         assert response.status_code == HTTPStatus.FOUND
         assert response.url == reverse("vendas:carrinho_detalhar")
-        assert "O valor mínimo para finalizar a compra é R$ 0,50." in _mensagens(response)
+        assert "O valor mínimo para finalizar a compra é R$ 0,50." in _mensagens(
+            response
+        )
         assert not Pedido.objects.exists()
         assert client.session["carrinho_id"] == carrinho.pk
 
@@ -402,6 +419,21 @@ class TestDescontoLimitadoAoSubtotal:
 
         assert response.status_code == HTTPStatus.FOUND
         assert Pedido.objects.get().preco == Decimal("0.50")
+
+    def test_checkout_usa_o_valor_minimo_configurado_no_admin(self, client):
+        configuracao = ConfiguracaoVendas.carregar()
+        configuracao.valor_minimo_pedido = Decimal("20.00")
+        configuracao.save()
+        client.force_login(UsuarioFactory())
+        _adicionar_modulo_ao_carrinho(client, preco=Decimal("10.00"))
+
+        response = client.post(reverse("vendas:pedido_checkout"))
+
+        assert response.url == reverse("vendas:carrinho_detalhar")
+        assert "O valor mínimo para finalizar a compra é R$ 20,00." in _mensagens(
+            response
+        )
+        assert not Pedido.objects.exists()
 
 
 class TestRevalidacaoDoCupomNoCheckout:
@@ -418,12 +450,16 @@ class TestRevalidacaoDoCupomNoCheckout:
         client = self._carrinho_com_cupom(cupom)
         # Outro pedido consome a única vaga enquanto o carrinho esperava.
         outro_pedido = Pedido.objects.create(usuario=UsuarioFactory())
-        PedidoDesconto.objects.create(pedido=outro_pedido, cupom=cupom, valor=Decimal("1.00"))
+        PedidoDesconto.objects.create(
+            pedido=outro_pedido, cupom=cupom, valor=Decimal("1.00")
+        )
 
         response = client.post(reverse("vendas:pedido_checkout"))
 
         assert response.url == reverse("vendas:carrinho_detalhar")
-        assert f"O cupom {cupom.codigo} não está mais disponível." in _mensagens(response)
+        assert f"O cupom {cupom.codigo} não está mais disponível." in _mensagens(
+            response
+        )
         assert Pedido.objects.count() == 1  # só o "outro pedido"
         carrinho = Carrinho.objects.get(pk=client.session["carrinho_id"])
         assert not carrinho.descontos.exists()
@@ -437,7 +473,9 @@ class TestRevalidacaoDoCupomNoCheckout:
 
         response = client.post(reverse("vendas:pedido_checkout"))
 
-        assert f"O cupom {cupom.codigo} não está mais disponível." in _mensagens(response)
+        assert f"O cupom {cupom.codigo} não está mais disponível." in _mensagens(
+            response
+        )
         assert not Pedido.objects.exists()
 
     def test_cupom_valido_no_checkout_gera_pedido_com_desconto(self):
@@ -447,7 +485,9 @@ class TestRevalidacaoDoCupomNoCheckout:
         response = client.post(reverse("vendas:pedido_checkout"))
 
         pedido = Pedido.objects.get()
-        assert response.url == reverse("vendas:pedido_detalhar", kwargs={"pk": pedido.pk})
+        assert response.url == reverse(
+            "vendas:pedido_detalhar", kwargs={"pk": pedido.pk}
+        )
         assert pedido.descontos.get().cupom == cupom
         assert pedido.preco == Decimal("90.00")
 
@@ -481,7 +521,9 @@ class TestConcorrenciaDoUsoMaximo:
             finally:
                 connection.close()
 
-        threads = [threading.Thread(target=checkout, args=(client,)) for client in clientes]
+        threads = [
+            threading.Thread(target=checkout, args=(client,)) for client in clientes
+        ]
         for thread in threads:
             thread.start()
         for thread in threads:
@@ -492,3 +534,207 @@ class TestConcorrenciaDoUsoMaximo:
         assert Pedido.objects.count() == 1
         mensagens = [m for r in respostas for m in _mensagens(r)]
         assert f"O cupom {cupom.codigo} não está mais disponível." in mensagens
+
+
+# ---------------------------------------------------------------------------
+# 5b) Usos consumidos (issue #119): só pedidos pagos, pendentes recentes ou
+#     recém-fechados reservam um uso do cupom.
+# ---------------------------------------------------------------------------
+class TestUsosConsumidos:
+    """Janelas padrão de ConfiguracaoVendas: 30 min após o checkout e 24 h
+    com pagamento PENDENTE."""
+
+    def _pedido_com_cupom(self, cupom, *, criado_ha=timedelta(0)):
+        pedido = PedidoFactory()
+        PedidoDesconto.objects.create(pedido=pedido, cupom=cupom, valor=Decimal("1.00"))
+        # data_criacao é auto_now_add: só dá para envelhecer via update().
+        Pedido.objects.filter(pk=pedido.pk).update(
+            data_criacao=timezone.now() - criado_ha
+        )
+        return pedido
+
+    def _pagamento(self, pedido, status, *, criado_ha=timedelta(0)):
+        pagamento = PagamentoFactory(pedido=pedido, status=status)
+        Pagamento.objects.filter(pk=pagamento.pk).update(
+            data_criacao=timezone.now() - criado_ha
+        )
+        return pagamento
+
+    def test_pedido_recem_fechado_sem_pagamento_conta(self):
+        cupom = CupomFactory()
+        self._pedido_com_cupom(cupom, criado_ha=timedelta(minutes=29))
+
+        assert cupom.usos_consumidos() == 1
+
+    def test_pedido_abandonado_sem_pagamento_nao_conta(self):
+        cupom = CupomFactory()
+        self._pedido_com_cupom(cupom, criado_ha=timedelta(minutes=31))
+
+        assert cupom.usos_consumidos() == 0
+
+    @pytest.mark.parametrize(
+        "status", [Pagamento.Status.APROVADO, Pagamento.Status.EM_DISPUTA]
+    )
+    def test_pagamento_aprovado_ou_em_disputa_conta_para_sempre(self, status):
+        cupom = CupomFactory()
+        pedido = self._pedido_com_cupom(cupom, criado_ha=timedelta(days=90))
+        self._pagamento(pedido, status, criado_ha=timedelta(days=90))
+
+        assert cupom.usos_consumidos() == 1
+
+    def test_pedido_cancelado_libera_o_uso_na_hora(self):
+        """Issue #155: o pedido cancelado por vencer o prazo não espera as
+        janelas de reserva para liberar o cupom."""
+        cupom = CupomFactory()
+        pedido = self._pedido_com_cupom(cupom, criado_ha=timedelta(minutes=5))
+        Pedido.objects.filter(pk=pedido.pk).update(cancelado_em=timezone.now())
+
+        assert cupom.usos_consumidos() == 0
+
+    def test_pagamento_pendente_recente_conta(self):
+        cupom = CupomFactory()
+        pedido = self._pedido_com_cupom(cupom, criado_ha=timedelta(hours=23))
+        self._pagamento(
+            pedido, Pagamento.Status.PENDENTE, criado_ha=timedelta(hours=23)
+        )
+
+        assert cupom.usos_consumidos() == 1
+
+    def test_pagamento_pendente_antigo_nao_conta(self):
+        cupom = CupomFactory()
+        pedido = self._pedido_com_cupom(cupom, criado_ha=timedelta(hours=25))
+        self._pagamento(
+            pedido, Pagamento.Status.PENDENTE, criado_ha=timedelta(hours=25)
+        )
+
+        assert cupom.usos_consumidos() == 0
+
+    @pytest.mark.parametrize(
+        "status",
+        [
+            Pagamento.Status.RECUSADO,
+            Pagamento.Status.CANCELADO,
+            Pagamento.Status.ESTORNADO,
+        ],
+    )
+    def test_pagamento_recusado_cancelado_ou_estornado_libera_o_uso(self, status):
+        cupom = CupomFactory()
+        pedido = self._pedido_com_cupom(cupom, criado_ha=timedelta(hours=1))
+        self._pagamento(pedido, status, criado_ha=timedelta(hours=1))
+
+        assert cupom.usos_consumidos() == 0
+
+    def test_varias_tentativas_de_pagamento_contam_um_uso_so(self):
+        cupom = CupomFactory()
+        pedido = self._pedido_com_cupom(cupom)
+        self._pagamento(pedido, Pagamento.Status.RECUSADO)
+        self._pagamento(pedido, Pagamento.Status.PENDENTE)
+        self._pagamento(pedido, Pagamento.Status.APROVADO)
+
+        assert cupom.usos_consumidos() == 1
+
+    def test_janelas_vem_da_configuracao_de_vendas(self):
+        configuracao = ConfiguracaoVendas.carregar()
+        configuracao.cupom_reserva_checkout_minutos = 5
+        configuracao.cupom_reserva_pendente_horas = 72
+        configuracao.save()
+        cupom = CupomFactory()
+        self._pedido_com_cupom(cupom, criado_ha=timedelta(minutes=10))
+        boleto = self._pedido_com_cupom(cupom, criado_ha=timedelta(hours=48))
+        self._pagamento(
+            boleto, Pagamento.Status.PENDENTE, criado_ha=timedelta(hours=48)
+        )
+
+        assert cupom.usos_consumidos() == 1
+
+    def test_esgotado_para_desconsidera_o_proprio_pedido(self):
+        cupom = CupomFactory(uso_maximo=1)
+        pedido = self._pedido_com_cupom(cupom)
+
+        assert cupom.esgotado
+        assert not cupom.esgotado_para(pedido)
+
+    def test_pedido_abandonado_nao_esgota_o_cupom_para_outro_cliente(self, client):
+        cupom = CupomFactory(uso_maximo=1)
+        self._pedido_com_cupom(cupom, criado_ha=timedelta(hours=2))
+        _adicionar_modulo_ao_carrinho(client)
+
+        response = _aplicar_cupom(client, cupom.codigo)
+
+        assert f"Cupom {cupom.codigo} aplicado." in _mensagens(response)
+
+
+# ---------------------------------------------------------------------------
+# 6) Rate limiting (issue #109): CarrinhoCupomAplicarView e PedidoCheckoutView
+# ---------------------------------------------------------------------------
+class TestCarrinhoCupomAplicarViewRateLimit:
+    @pytest.fixture(autouse=True)
+    def _ratelimit_ligado(self, settings):
+        settings.RATELIMIT_ENABLE = True
+        cache.clear()
+
+    def test_decimo_primeiro_post_no_minuto_recebe_429(self, client):
+        _adicionar_modulo_ao_carrinho(client)
+
+        for _ in range(10):
+            response = _aplicar_cupom(client, "INEXISTENTE")
+            assert response.status_code == HTTPStatus.FOUND
+
+        response = _aplicar_cupom(client, "INEXISTENTE")
+
+        assert response.status_code == HTTPStatus.TOO_MANY_REQUESTS
+
+    def test_usuarios_em_ips_diferentes_nao_compartilham_o_balde(self, client):
+        """key="ip" e key="user_or_ip" são independentes: o teste varia os
+        dois ao mesmo tempo (usuário e IP) pra provar que nenhum dos dois
+        baldes é compartilhado."""
+        client.force_login(UsuarioFactory())
+        _adicionar_modulo_ao_carrinho(client)
+        for _ in range(10):
+            client.post(
+                reverse("vendas:carrinho_cupom_aplicar"),
+                {"codigo": "INEXISTENTE"},
+                REMOTE_ADDR="10.0.0.1",
+            )
+
+        outro_client = Client()
+        outro_client.force_login(UsuarioFactory())
+        _adicionar_modulo_ao_carrinho(outro_client)
+
+        response = outro_client.post(
+            reverse("vendas:carrinho_cupom_aplicar"),
+            {"codigo": "INEXISTENTE"},
+            REMOTE_ADDR="10.0.0.2",
+        )
+
+        assert response.status_code == HTTPStatus.FOUND
+
+
+class TestPedidoCheckoutViewRateLimit:
+    @pytest.fixture(autouse=True)
+    def _ratelimit_ligado(self, settings):
+        settings.RATELIMIT_ENABLE = True
+        cache.clear()
+
+    def test_decimo_primeiro_post_no_minuto_recebe_429(self, client):
+        client.force_login(UsuarioFactory())
+
+        for _ in range(10):
+            response = client.post(reverse("vendas:pedido_checkout"))
+            assert response.status_code == HTTPStatus.FOUND
+
+        response = client.post(reverse("vendas:pedido_checkout"))
+
+        assert response.status_code == HTTPStatus.TOO_MANY_REQUESTS
+
+    def test_usuarios_diferentes_nao_compartilham_o_balde(self, client):
+        client.force_login(UsuarioFactory())
+        for _ in range(10):
+            client.post(reverse("vendas:pedido_checkout"))
+
+        outro_client = Client()
+        outro_client.force_login(UsuarioFactory())
+
+        response = outro_client.post(reverse("vendas:pedido_checkout"))
+
+        assert response.status_code == HTTPStatus.FOUND

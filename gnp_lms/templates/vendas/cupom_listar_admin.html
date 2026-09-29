@@ -31,9 +31,7 @@
               <td>{{ cupom.codigo }}</td>
               <td>{{ cupom.get_tipo_display }}</td>
               <td>{{ cupom.valor }}</td>
-              <td>
-                {{ cupom.data_inicio|default:"—" }} – {{ cupom.data_fim|default:"—" }}
-              </td>
+              <td>{{ cupom.data_inicio|default:"—" }} – {{ cupom.data_fim|default:"—" }}</td>
               <td>
                 {% if cupom.ativo %}
                   <span class="badge bg-success">{% translate "Sim" %}</span>

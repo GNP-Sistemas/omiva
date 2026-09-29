@@ -7,11 +7,11 @@ env:
 
 on:
   pull_request:
-    branches: ['main']
+    branches: ['main', 'develop']
     paths-ignore: ['docs/**']
 
   push:
-    branches: ['main']
+    branches: ['main', 'develop']
     paths-ignore: ['docs/**']
 
 concurrency:
@@ -40,12 +40,38 @@ jobs:
       - name: Checkout Code Repository
         uses: actions/checkout@v7
 
+      - name: Create env files for tests
+        env:
+          STRIPE_API_KEY: ${{ secrets.CI_STRIPE_API_KEY }}
+          STRIPE_PUBLIC_KEY: ${{ secrets.CI_STRIPE_PUBLIC_KEY }}
+          STRIPE_WEBHOOK_SECRET: ${{ secrets.CI_STRIPE_WEBHOOK_SECRET }}
+        run: |
+          mkdir -p .envs/.local
+          cat > .envs/.local/.django <<EOF
+          USE_DOCKER=yes
+          IPYTHONDIR=/app/.ipython
+          DJANGO_SETTINGS_MODULE=config.settings.local
+          MIDIA_PROTEGIDA_ROOT=midia_protegida
+          DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1
+          STRIPE_WEBHOOK_SECRET=${STRIPE_WEBHOOK_SECRET}
+          STRIPE_API_KEY=${STRIPE_API_KEY}
+          STRIPE_PUBLIC_KEY=${STRIPE_PUBLIC_KEY}
+          EOF
+          cat > .envs/.local/.postgres <<EOF
+          POSTGRES_DB=gnp_lms_test
+          POSTGRES_USER=gnp_lms
+          POSTGRES_PASSWORD=gnp_lms_ci
+          POSTGRES_HOST=postgres
+          POSTGRES_PORT=5432
+          EOF
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
       - name: Build and cache local backend
         uses: docker/bake-action@v7
         with:
+          source: .
           push: false
           load: true
           files: docker-compose.local.yml
@@ -53,12 +79,11 @@ jobs:
           set: |
             django.cache-from=type=gha,scope=django-cached-tests
             django.cache-to=type=gha,scope=django-cached-tests,mode=max
-            postgres.cache-from=type=gha,scope=postgres-cached-tests
-            postgres.cache-to=type=gha,scope=postgres-cached-tests,mode=max
 
       - name: Build and cache docs
         uses: docker/bake-action@v7
         with:
+          source: .
           push: false
           load: true
           files: docker-compose.docs.yml

@@ -29,7 +29,9 @@ class TestHomePageView:
 
     def test_home_exibe_preco_promocional_do_arquivo(self, client):
         arquivo = ArquivoFactory(disponivel_avulso=True, preco=100)
-        promocao = Promocao.objects.create(nome="Promo", ativo=True, tipo="percentual", valor=10)
+        promocao = Promocao.objects.create(
+            nome="Promo", ativo=True, tipo="percentual", valor=10
+        )
         PromocaoItem.objects.create(promocao=promocao, arquivo=arquivo)
 
         response = client.get(reverse("paginas:home"))

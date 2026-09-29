@@ -97,9 +97,7 @@ class TestAulaUsuarioEstudarView:
         client.force_login(posse_de_outra_aula.usuario)
 
         response = client.get(
-            reverse(
-                "conteudos:aula_usuario_estudar", kwargs={"pk": aula_sem_posse.pk}
-            )
+            reverse("conteudos:aula_usuario_estudar", kwargs={"pk": aula_sem_posse.pk})
         )
 
         assert response.status_code == HTTPStatus.NOT_FOUND
@@ -231,7 +229,8 @@ class TestModuloDetalharView:
         assert "Adicionar ao carrinho".encode() in response.content
 
     def test_materiais_aparecem_sem_link_de_download_para_quem_nao_possui(
-        self, client,
+        self,
+        client,
     ):
         modulo = ModuloFactory()
         arquivo = ArquivoFactory()
@@ -266,7 +265,10 @@ class TestModuloDetalharView:
         )
 
         assert response.status_code == HTTPStatus.OK
-        assert "Nenhum material cadastrado para este módulo ainda.".encode() in response.content
+        assert (
+            "Nenhum material cadastrado para este módulo ainda.".encode()
+            in response.content
+        )
 
 
 class TestModuloAtualizarView:
@@ -274,7 +276,9 @@ class TestModuloAtualizarView:
         modulo = ModuloFactory()
         client.force_login(UsuarioFactory(is_superuser=True))
         arquivo = SimpleUploadedFile(
-            "material.pdf", b"conteudo", content_type="application/pdf",
+            "material.pdf",
+            b"conteudo",
+            content_type="application/pdf",
         )
 
         response = client.post(
@@ -297,7 +301,9 @@ class TestModuloAtualizarView:
 
         for _ in range(2):
             arquivo = SimpleUploadedFile(
-                "material.pdf", b"conteudo", content_type="application/pdf",
+                "material.pdf",
+                b"conteudo",
+                content_type="application/pdf",
             )
             response = client.post(
                 reverse("conteudos:modulo_atualizar", kwargs={"pk": modulo.pk}),
@@ -363,7 +369,9 @@ class TestAulaUpdateView:
 
         for _ in range(2):
             arquivo = SimpleUploadedFile(
-                "material.pdf", b"conteudo", content_type="application/pdf",
+                "material.pdf",
+                b"conteudo",
+                content_type="application/pdf",
             )
             response = client.post(
                 reverse("conteudos:aula_atualizar", kwargs={"pk": aula.pk}),
@@ -489,7 +497,9 @@ class TestArquivoCriarView:
         aula = AulaFactory()
         client.force_login(UsuarioFactory(is_superuser=True))
         arquivo_upload = SimpleUploadedFile(
-            "material.pdf", b"conteudo", content_type="application/pdf",
+            "material.pdf",
+            b"conteudo",
+            content_type="application/pdf",
         )
 
         response = client.post(
@@ -555,7 +565,9 @@ class TestArquivoExcluirView:
         arquivo = ArquivoFactory()
         client.force_login(UsuarioFactory(is_superuser=True))
 
-        response = client.post(reverse("conteudos:arquivo_excluir", kwargs={"pk": arquivo.pk}))
+        response = client.post(
+            reverse("conteudos:arquivo_excluir", kwargs={"pk": arquivo.pk})
+        )
 
         assert response.status_code == HTTPStatus.FOUND
         assert not Arquivo.objects.filter(pk=arquivo.pk).exists()

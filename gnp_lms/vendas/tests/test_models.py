@@ -89,7 +89,9 @@ class TestPedidoRevogarAcesso:
 
         pedido.revogar_acesso()
 
-        assert not ArquivoUsuario.objects.filter(usuario=usuario, arquivo=arquivo).exists()
+        assert not ArquivoUsuario.objects.filter(
+            usuario=usuario, arquivo=arquivo
+        ).exists()
 
     def test_idempotente_nao_falha_ao_chamar_duas_vezes(self):
         usuario = UsuarioFactory()

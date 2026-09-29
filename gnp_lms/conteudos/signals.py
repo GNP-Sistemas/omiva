@@ -21,6 +21,9 @@ def conceder_acesso_aula_aos_donos_do_modulo(sender, instance, created, **kwargs
         "usuario_id", flat=True
     )
     AulaUsuario.objects.bulk_create(
-        [AulaUsuario(usuario_id=usuario_id, aula=instance) for usuario_id in usuarios_ids],
+        [
+            AulaUsuario(usuario_id=usuario_id, aula=instance)
+            for usuario_id in usuarios_ids
+        ],
         ignore_conflicts=True,
     )

@@ -99,7 +99,9 @@ class Modulo(models.Model):
 
     @property
     def preco_promocional(self):
-        return _menor_preco_promocional(self.preco, self.vendas_promocaoitem_modulo.all())
+        return _menor_preco_promocional(
+            self.preco, self.vendas_promocaoitem_modulo.all()
+        )
 
     @property
     def em_promocao(self):
@@ -124,7 +126,9 @@ class Arquivo(models.Model):
     preco = models.DecimalField(
         max_digits=10, decimal_places=2, default=0.00, verbose_name="Preço"
     )
-    disponivel_avulso = models.BooleanField(default=False, verbose_name="Disponível avulso")
+    disponivel_avulso = models.BooleanField(
+        default=False, verbose_name="Disponível avulso"
+    )
     data_criacao = models.DateTimeField(auto_now_add=True)
     data_atualizacao = models.DateTimeField(auto_now=True)
 
@@ -138,7 +142,9 @@ class Arquivo(models.Model):
 
     @property
     def preco_promocional(self):
-        return _menor_preco_promocional(self.preco, self.vendas_promocaoitem_arquivo.all())
+        return _menor_preco_promocional(
+            self.preco, self.vendas_promocaoitem_arquivo.all()
+        )
 
     @property
     def em_promocao(self):
@@ -216,7 +222,9 @@ class Pacote(models.Model):
 
     @property
     def preco_promocional(self):
-        return _menor_preco_promocional(self.preco, self.vendas_promocaoitem_pacote.all())
+        return _menor_preco_promocional(
+            self.preco, self.vendas_promocaoitem_pacote.all()
+        )
 
     @property
     def em_promocao(self):
@@ -323,6 +331,7 @@ class AulaArquivo(models.Model):
     def __str__(self):
         return f"{self.aula} - {self.arquivo}"
 
+
 class AulaUsuario(models.Model):
     aula = models.ForeignKey(
         Aula,
@@ -344,6 +353,7 @@ class AulaUsuario(models.Model):
 
     def __str__(self):
         return f"{self.aula} - {self.usuario}"
+
 
 class Video(models.Model):
     """Representa um vídeo de arquivo de aula

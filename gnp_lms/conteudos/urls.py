@@ -5,7 +5,6 @@ from gnp_lms.conteudos.views import ArquivoCriarView
 from gnp_lms.conteudos.views import ArquivoExcluirView
 from gnp_lms.conteudos.views import ArquivoListarAdminView
 from gnp_lms.conteudos.views import AulaCriarView
-from gnp_lms.conteudos.views import AulaDetalharView
 from gnp_lms.conteudos.views import AulaExcluirView
 from gnp_lms.conteudos.views import AulaListarAdminView
 from gnp_lms.conteudos.views import AulaUsuarioListarView
@@ -40,15 +39,27 @@ urlpatterns = [
         name="modulo_excluir",
     ),
     path(
-        "modulos/meus-modulos/", ModuloUsuarioListarView.as_view(), name="modulo_usuario_listar"
+        "modulos/meus-modulos/",
+        ModuloUsuarioListarView.as_view(),
+        name="modulo_usuario_listar",
     ),
     path("aulas/listar/", AulaListarAdminView.as_view(), name="aula_listar_admin"),
     path("aulas/criar/", AulaCriarView.as_view(), name="aula_criar"),
     path("aulas/<int:pk>/editar/", AulaUpdateView.as_view(), name="aula_atualizar"),
     path("aulas/<int:pk>/excluir/", AulaExcluirView.as_view(), name="aula_excluir"),
-    path("aulas/minhas-aulas/", AulaUsuarioListarView.as_view(), name="aula_usuario_listar"),
-    path("aulas/<int:pk>/", AulaUsuarioEstudarView.as_view(), name="aula_usuario_estudar"),
-    path("arquivos/listar/", ArquivoListarAdminView.as_view(), name="arquivo_listar_admin"),
+    path(
+        "aulas/minhas-aulas/",
+        AulaUsuarioListarView.as_view(),
+        name="aula_usuario_listar",
+    ),
+    path(
+        "aulas/<int:pk>/", AulaUsuarioEstudarView.as_view(), name="aula_usuario_estudar"
+    ),
+    path(
+        "arquivos/listar/",
+        ArquivoListarAdminView.as_view(),
+        name="arquivo_listar_admin",
+    ),
     path("arquivos/criar/", ArquivoCriarView.as_view(), name="arquivo_criar"),
     path(
         "arquivos/<int:pk>/editar/",
