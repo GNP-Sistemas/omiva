@@ -79,6 +79,8 @@
    href="{% url 'conteudos:modulo_listar_admin' %}">{% translate 'Módulos' %}</a></li>
                         <li><a class="dropdown-item"
    href="{% url 'conteudos:arquivo_listar_admin' %}">{% translate 'Arquivos' %}</a></li>
+                        <li><a class="dropdown-item"
+   href="{% url 'conteudos:pacote_listar_admin' %}">{% translate 'Pacotes' %}</a></li>
                         <li>
                           <hr class="dropdown-divider" />
                         </li>
@@ -169,7 +171,7 @@
         <div class="container">
           <div class="row gy-4">
             <div class="col-md-4">
-              <h5 class="fw-bold"><i class="bi bi-mortarboard-fill me-1"></i>JM Cursos</h5>
+              <h5 class="fw-bold"><i class="bi bi-mortarboard-fill me-1"></i>{{ nome_sistema }}</h5>
               <p class="text-secondary">
                 {% translate 'Cursos online com aulas em vídeo, materiais de apoio e acompanhamento do seu progresso.' %}
               </p>
@@ -196,7 +198,7 @@
           </div>
           <hr class="border-secondary" />
           <p class="text-center text-secondary small mb-0">
-            © 2026 GNP Sistemas {% now 'Y' %}JM Cursos.{% translate 'Todos os direitos reservados.' %}
+            © {% now 'Y' %} {{ nome_sistema }}. {% translate 'Todos os direitos reservados.' %}
           </p>
         </div>
       </footer>

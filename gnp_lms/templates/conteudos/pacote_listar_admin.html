@@ -1,0 +1,56 @@
+{% extends "base/base.html" %}
+
+{% load static i18n %}
+
+{% block title %}
+  {% translate "Pacotes" %}
+{% endblock title %}
+{% block content %}
+  <div class="d-flex justify-content-between align-items-center mb-4">
+    <h1 class="h3 mb-0">{% translate "Pacotes" %}</h1>
+    <a class="btn btn-brand" href="{% url 'conteudos:pacote_criar' %}">
+      <i class="bi bi-plus-lg me-1"></i>{% translate "Novo pacote" %}
+    </a>
+  </div>
+  {% if pacotes %}
+    <div class="row g-4">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>{% translate "Nome" %}</th>
+            <th>{% translate "Preço" %}</th>
+            <th>{% translate "Ativo" %}</th>
+            <th>{% translate "Módulos" %}</th>
+            <th>{% translate "Arquivos" %}</th>
+            <th>{% translate "Ações" %}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for pacote in pacotes %}
+            <tr>
+              <td>{{ pacote.nome }}</td>
+              <td>R$ {{ pacote.preco|floatformat:2 }}</td>
+              <td>
+                {% if pacote.ativo %}
+                  <i class="bi bi-check-circle-fill text-success"></i>
+                {% else %}
+                  <i class="bi bi-x-circle text-muted"></i>
+                {% endif %}
+              </td>
+              <td>{{ pacote.modulos.all|length }}</td>
+              <td>{{ pacote.arquivos.all|length }}</td>
+              <td>
+                <a class="btn btn-warning btn-sm"
+                   href="{% url 'conteudos:pacote_atualizar' pacote.pk %}">{% translate "Atualizar" %}</a>
+                <a class="btn btn-danger btn-sm"
+                   href="{% url 'conteudos:pacote_excluir' pacote.pk %}">{% translate "Excluir" %}</a>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="text-muted">{% translate "Nenhum pacote cadastrado ainda." %}</p>
+  {% endif %}
+{% endblock content %}

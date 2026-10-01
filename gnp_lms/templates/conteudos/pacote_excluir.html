@@ -1,0 +1,31 @@
+{% extends "base/base.html" %}
+
+{% load i18n %}
+
+{% block title %}
+  {% translate "Excluir pacote" %}
+{% endblock title %}
+{% block content %}
+  <div class="row justify-content-center">
+    <div class="col-lg-6">
+      <div class="card border-danger">
+        <div class="card-body">
+          <h1 class="h4 text-danger">
+            <i class="bi bi-exclamation-triangle-fill me-1"></i>{% translate "Excluir pacote" %}
+          </h1>
+          <p class="mt-3">
+            {% blocktranslate with nome=pacote.nome %}Tem certeza que deseja excluir o pacote "{{ nome }}"? Os módulos e arquivos incluídos não serão excluídos.{% endblocktranslate %}
+          </p>
+          <form method="post">
+            {% csrf_token %}
+            <div class="d-flex gap-2">
+              <button type="submit" class="btn btn-danger">{% translate "Sim, excluir" %}</button>
+              <a class="btn btn-outline-secondary"
+                 href="{% url 'conteudos:pacote_listar_admin' %}">{% translate "Cancelar" %}</a>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+{% endblock content %}
