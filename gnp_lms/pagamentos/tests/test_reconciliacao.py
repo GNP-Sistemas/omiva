@@ -526,6 +526,29 @@ class TestReconciliarEstornoDisputa:
         pagamento.refresh_from_db()
         assert pagamento.status == Status.APROVADO
 
+    @pytest.mark.parametrize("status_local", [Status.APROVADO, Status.EM_DISPUTA])
+    def test_disputa_perdida_vira_chargeback_e_revoga_acesso(self, status_local):
+        """APROVADO cobre a disputa perdida cujo charge.dispute.created se
+        perdeu ou chegou depois do closed."""
+        pagamento = PagamentoFactory(
+            status=status_local, id_transacao_externo="pi_perdeu"
+        )
+        modulo = ModuloFactory()
+        PedidoItem.objects.create(
+            pedido=pagamento.pedido, modulo=modulo, preco=modulo.preco
+        )
+        pagamento.pedido.conceder_acesso()
+        gateway = GatewayConsultaFake(estorno_disputa={"pi_perdeu": Status.CHARGEBACK})
+
+        with _com_gateway(gateway):
+            assert services.reconciliar_estorno_disputa(pagamento.pk)
+
+        pagamento.refresh_from_db()
+        assert pagamento.status == Status.CHARGEBACK
+        assert not ModuloUsuario.objects.filter(
+            usuario=pagamento.pedido.usuario, modulo=modulo
+        ).exists()
+
     def test_ainda_aprovado_no_provedor_nao_gera_evento(self):
         pagamento = PagamentoFactory(
             status=Status.APROVADO, id_transacao_externo="pi_ok"

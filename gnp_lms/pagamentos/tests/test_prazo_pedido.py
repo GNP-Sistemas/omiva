@@ -60,7 +60,8 @@ class TestCancelarPedidosVencidos:
         assert pedido.cancelado_em is None
 
     @pytest.mark.parametrize(
-        "status", [Status.APROVADO, Status.EM_DISPUTA, Status.ESTORNADO]
+        "status",
+        [Status.APROVADO, Status.EM_DISPUTA, Status.ESTORNADO, Status.CHARGEBACK],
     )
     def test_pedido_pago_nao_e_cancelado(self, status):
         pedido = _pedido_criado_ha(days=10)

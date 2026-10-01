@@ -615,6 +615,7 @@ class TestUsosConsumidos:
             Pagamento.Status.RECUSADO,
             Pagamento.Status.CANCELADO,
             Pagamento.Status.ESTORNADO,
+            Pagamento.Status.CHARGEBACK,
         ],
     )
     def test_pagamento_recusado_cancelado_ou_estornado_libera_o_uso(self, status):

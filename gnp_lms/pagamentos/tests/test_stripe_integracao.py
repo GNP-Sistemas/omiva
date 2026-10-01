@@ -122,7 +122,7 @@ def test_disputa_aberta_reconciliada():
     ("evidencia", "status_final"),
     [
         ("winning_evidence", Pagamento.Status.APROVADO),
-        ("losing_evidence", Pagamento.Status.ESTORNADO),
+        ("losing_evidence", Pagamento.Status.CHARGEBACK),
     ],
 )
 def test_disputa_decidida_reconciliada(evidencia, status_final):

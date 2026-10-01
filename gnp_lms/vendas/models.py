@@ -231,9 +231,9 @@ class Cupom(models.Model):
           Pagamento, mas o usuário está a caminho da tela de pagamento.
 
         Pedido cancelado (`cancelado_em`) nunca conta. Pedido abandonado,
-        com pagamento cancelado, recusado, estornado ou com pendência antiga
-        libera o uso automaticamente, sem contador. As janelas vêm de
-        ConfiguracaoVendas (admin).
+        com pagamento cancelado, recusado, estornado, contestado (chargeback)
+        ou com pendência antiga libera o uso automaticamente, sem contador. As
+        janelas vêm de ConfiguracaoVendas (admin).
         """
         # Import tardio: pagamentos.models importa Pedido daqui, então um
         # import no topo do módulo criaria um ciclo.

@@ -6,7 +6,8 @@ A peça central é `aplicar_status`: a única função que deve mudar o status
 de um Pagamento depois de criado. Ela concentra a tabela de transições
 permitidas e os efeitos colaterais (histórico do pedido, concessão/revogação
 de acesso), para que nenhum caminho consiga, por exemplo, voltar um
-pagamento ESTORNADO para APROVADO e liberar o conteúdo de novo.
+pagamento ESTORNADO (ou CHARGEBACK) para APROVADO e liberar o conteúdo de
+novo.
 """
 
 import logging
@@ -114,16 +115,26 @@ def chave_idempotencia(pagamento: Pagamento, operacao: str) -> str:
 
 
 # Transições permitidas: status atual -> conjunto de status de destino.
-# RECUSADO, CANCELADO e ESTORNADO são terminais: nada os tira de lá. Uma nova
-# tentativa de pagamento é sempre um Pagamento novo, nunca a reabertura de um
-# antigo.
+# RECUSADO, CANCELADO, ESTORNADO e CHARGEBACK são terminais: nada os tira de
+# lá. Uma nova tentativa de pagamento é sempre um Pagamento novo, nunca a
+# reabertura de um antigo.
+#
+# ESTORNADO é só o estorno feito pelo lojista; a disputa perdida
+# (chargeback) é CHARGEBACK — ver issue #165. Uma cobrança em disputa não
+# pode ser estornada na Stripe, por isso EM_DISPUTA não vai para ESTORNADO.
+# APROVADO -> CHARGEBACK é permitido porque o "charge.dispute.created" pode
+# se perder ou chegar depois do "charge.dispute.closed" (a Stripe não
+# garante ordem), e a reconciliação pode encontrar a disputa já perdida.
 TRANSICOES: dict[str, frozenset[str]] = {
     Status.PENDENTE: frozenset({Status.APROVADO, Status.RECUSADO, Status.CANCELADO}),
-    Status.APROVADO: frozenset({Status.ESTORNADO, Status.EM_DISPUTA}),
-    Status.EM_DISPUTA: frozenset({Status.APROVADO, Status.ESTORNADO}),
+    Status.APROVADO: frozenset(
+        {Status.ESTORNADO, Status.EM_DISPUTA, Status.CHARGEBACK}
+    ),
+    Status.EM_DISPUTA: frozenset({Status.APROVADO, Status.CHARGEBACK}),
     Status.RECUSADO: frozenset(),
     Status.CANCELADO: frozenset(),
     Status.ESTORNADO: frozenset(),
+    Status.CHARGEBACK: frozenset(),
 }
 
 # Como cada status de Pagamento aparece no histórico do Pedido
@@ -134,6 +145,7 @@ _STATUS_PEDIDO = {
     Status.APROVADO: "pago",
     Status.EM_DISPUTA: "em_disputa",
     Status.ESTORNADO: "estornado",
+    Status.CHARGEBACK: "contestado",
 }
 
 
@@ -242,7 +254,7 @@ def aplicar_status(
         # Idempotente: também cobre EM_DISPUTA -> APROVADO (disputa ganha),
         # caso em que o acesso nunca chegou a ser revogado.
         pedido.conceder_acesso()
-    elif novo_status == Status.ESTORNADO:
+    elif novo_status in (Status.ESTORNADO, Status.CHARGEBACK):
         pagamento.pedido.revogar_acesso()
 
     return True
@@ -422,7 +434,12 @@ def _pedidos_vencidos(corte):
     """
     pagamentos = Pagamento.objects.filter(pedido=OuterRef("pk"))
     ja_pago = pagamentos.filter(
-        status__in=(Status.APROVADO, Status.EM_DISPUTA, Status.ESTORNADO)
+        status__in=(
+            Status.APROVADO,
+            Status.EM_DISPUTA,
+            Status.ESTORNADO,
+            Status.CHARGEBACK,
+        )
     )
     cobranca_em_andamento = pagamentos.filter(status=Status.PENDENTE).exclude(
         id_externo=""
