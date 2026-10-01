@@ -74,21 +74,19 @@
                          data-bs-toggle="dropdown"
                          aria-expanded="false">Cadastros</a>
                       <ul class="dropdown-menu">
-                        <li><a class="dropdown-item" href="{% url 'conteudos:aula_criar' %}">{% translate 'Criar aula' %}</a></li>
-                        <li><a class="dropdown-item" href="{% url 'conteudos:aula_listar_admin' %}">{% translate 'Listar aulas' %}</a></li>
-                        <li><a class="dropdown-item" href="{% url 'conteudos:modulo_criar' %}">{% translate 'Criar módulo' %}</a></li>
+                        <li><a class="dropdown-item" href="{% url 'conteudos:aula_listar_admin' %}">{% translate 'Aulas' %}</a></li>
                         <li><a class="dropdown-item"
-   href="{% url 'conteudos:modulo_listar_admin' %}">{% translate 'Listar módulos' %}</a></li>
-                        <li><a class="dropdown-item" href="{% url 'conteudos:arquivo_criar' %}">{% translate 'Criar arquivo' %}</a></li>
+   href="{% url 'conteudos:modulo_listar_admin' %}">{% translate 'Módulos' %}</a></li>
                         <li><a class="dropdown-item"
-   href="{% url 'conteudos:arquivo_listar_admin' %}">{% translate 'Listar arquivos' %}</a></li>
+   href="{% url 'conteudos:arquivo_listar_admin' %}">{% translate 'Arquivos' %}</a></li>
                         <li>
                           <hr class="dropdown-divider" />
                         </li>
-                        <li><a class="dropdown-item" href="{% url 'vendas:cupom_criar' %}">{% translate 'Criar cupom' %}</a></li>
-                        <li><a class="dropdown-item" href="{% url 'vendas:cupom_listar_admin' %}">{% translate 'Listar cupons' %}</a></li>
-                        <li><a class="dropdown-item" href="{% url 'vendas:promocao_criar' %}">{% translate 'Criar promoção' %}</a></li>
-                        <li><a class="dropdown-item" href="{% url 'vendas:promocao_listar_admin' %}">{% translate 'Listar promoções' %}</a></li>
+                        <li><a class="dropdown-item" href="{% url 'vendas:cupom_listar_admin' %}">{% translate 'Cupons' %}</a></li>
+                        <li><a class="dropdown-item" href="{% url 'vendas:promocao_listar_admin' %}">{% translate 'Promoções' %}</a></li>
+                        <li>
+                          <hr class="dropdown-divider" />
+                        </li>
                         <li><a class="dropdown-item" href="{% url 'vendas:pedido_admin_criar' %}">{% translate 'Criar pedido (admin)' %}</a></li>
                       </ul>
                     </li>
