@@ -31,8 +31,9 @@ TRANSICOES_PERMITIDAS = [
     (Status.PENDENTE, Status.CANCELADO),
     (Status.APROVADO, Status.ESTORNADO),
     (Status.APROVADO, Status.EM_DISPUTA),
+    (Status.APROVADO, Status.CHARGEBACK),
     (Status.EM_DISPUTA, Status.APROVADO),
-    (Status.EM_DISPUTA, Status.ESTORNADO),
+    (Status.EM_DISPUTA, Status.CHARGEBACK),
 ]
 
 TRANSICOES_BLOQUEADAS = [
@@ -65,7 +66,12 @@ class TestTabelaDeTransicoes:
         assert not transicao_permitida(atual, novo)
 
     def test_status_terminais_nao_saem_de_la(self):
-        for terminal in (Status.RECUSADO, Status.CANCELADO, Status.ESTORNADO):
+        for terminal in (
+            Status.RECUSADO,
+            Status.CANCELADO,
+            Status.ESTORNADO,
+            Status.CHARGEBACK,
+        ):
             assert TRANSICOES[terminal] == frozenset()
 
 
@@ -173,6 +179,22 @@ class TestAplicarStatus:
             "em_disputa",
             "pago",
         ]
+
+    def test_disputa_perdida_revoga_acesso_e_registra_contestado(self):
+        pagamento, modulo = _pagamento_com_modulo(Status.PENDENTE)
+        aplicar_status(pagamento, Status.APROVADO, origem="webhook")
+        aplicar_status(pagamento, Status.EM_DISPUTA, origem="webhook")
+
+        aplicar_status(pagamento, Status.CHARGEBACK, origem="webhook")
+
+        pagamento.refresh_from_db()
+        assert pagamento.status == Status.CHARGEBACK
+        assert not ModuloUsuario.objects.filter(
+            usuario=pagamento.pedido.usuario, modulo=modulo
+        ).exists()
+        assert list(
+            pagamento.pedido.historico.values_list("status_novo", flat=True)
+        ) == ["pago", "em_disputa", "contestado"]
 
     def test_recusado_e_cancelado_nao_geram_historico_do_pedido(self):
         for novo in (Status.RECUSADO, Status.CANCELADO):

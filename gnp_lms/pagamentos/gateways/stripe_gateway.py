@@ -530,7 +530,7 @@ class StripeGateway(PagamentoGateway):
         if status in _STATUS_DISPUTA_A_FAVOR_DO_LOJISTA:
             return Pagamento.Status.APROVADO
         if status == "lost":
-            return Pagamento.Status.ESTORNADO
+            return Pagamento.Status.CHARGEBACK
         return Pagamento.Status.EM_DISPUTA
 
     @staticmethod

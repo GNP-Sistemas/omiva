@@ -67,7 +67,7 @@
       {{ form.arquivos | as_crispy_field }}
       {{ form.video | as_crispy_field }}
       <button type="submit" class="btn btn-primary">{% translate "Salvar" %}</button>
-      <a class="btn btn-link" href="{% url 'conteudos:modulo_listar' %}">{% translate "Cancelar" %}</a>
+      <a class="btn btn-link" href="{% url 'conteudos:aula_listar_admin' %}">{% translate "Cancelar" %}</a>
     </form>
   </div>
 {% endblock content %}
