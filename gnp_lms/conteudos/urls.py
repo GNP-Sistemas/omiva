@@ -17,6 +17,10 @@ from gnp_lms.conteudos.views import ModuloExcluirView
 from gnp_lms.conteudos.views import ModuloListarView
 from gnp_lms.conteudos.views import ModuloListarAdminView
 from gnp_lms.conteudos.views import ModuloUsuarioListarView
+from gnp_lms.conteudos.views import PacoteAtualizarView
+from gnp_lms.conteudos.views import PacoteCriarView
+from gnp_lms.conteudos.views import PacoteExcluirView
+from gnp_lms.conteudos.views import PacoteListarAdminView
 
 app_name = "conteudos"
 urlpatterns = [
@@ -70,5 +74,21 @@ urlpatterns = [
         "arquivos/<int:pk>/excluir/",
         ArquivoExcluirView.as_view(),
         name="arquivo_excluir",
+    ),
+    path(
+        "pacotes/listar/",
+        PacoteListarAdminView.as_view(),
+        name="pacote_listar_admin",
+    ),
+    path("pacotes/criar/", PacoteCriarView.as_view(), name="pacote_criar"),
+    path(
+        "pacotes/<int:pk>/editar/",
+        PacoteAtualizarView.as_view(),
+        name="pacote_atualizar",
+    ),
+    path(
+        "pacotes/<int:pk>/excluir/",
+        PacoteExcluirView.as_view(),
+        name="pacote_excluir",
     ),
 ]

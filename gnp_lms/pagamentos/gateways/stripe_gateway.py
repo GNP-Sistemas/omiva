@@ -327,6 +327,7 @@ class StripeGateway(PagamentoGateway):
             for evento in pagina.auto_paging_iter():
                 if len(eventos) >= limite:
                     break
+                evento_dict = evento.to_dict()
                 # Isolado por evento: a normalização de um único evento pode
                 # levantar StripeError ao buscar o Charge/PaymentIntent
                 # associado (_carregar_charge_do_refund/_resolver_pagamento_id
@@ -335,15 +336,13 @@ class StripeGateway(PagamentoGateway):
                 # problemático não pode derrubar o lote inteiro — pula só
                 # ele e tenta de novo na próxima execução.
                 try:
-                    eventos.append(
-                        self._normalizar_evento_estorno_disputa(evento.to_dict())
-                    )
+                    eventos.append(self._normalizar_evento_estorno_disputa(evento_dict))
                 except stripe.StripeError:
                     logger.warning(
                         "Reconciliação de eventos não entregues: falha ao normalizar "
                         "o evento %s (%s); pulando.",
-                        evento.get("id"),
-                        evento.get("type"),
+                        evento_dict.get("id"),
+                        evento_dict.get("type"),
                         exc_info=True,
                     )
         except stripe.StripeError as exc:
@@ -390,16 +389,20 @@ class StripeGateway(PagamentoGateway):
             msg = "Assinatura ou payload do webhook Stripe inválido."
             raise WebhookInvalido(msg) from exc
 
-        tipo_evento = evento["type"]
-        id_evento = evento.get("id", "") or ""
-        objeto = evento["data"]["object"].to_dict()
+        # Desde o stripe-python 15 os objetos do SDK não são mais dict
+        # (.get() levanta AttributeError): convertemos uma vez aqui e daqui
+        # em diante só lidamos com dicts.
+        evento_dict = evento.to_dict()
+        tipo_evento = evento_dict["type"]
+        id_evento = evento_dict.get("id", "") or ""
+        objeto = evento_dict["data"]["object"]
 
         if tipo_evento.startswith("checkout.session."):
             return EventoWebhook(
                 id_externo=objeto["id"],
                 status=self._status_da_sessao(tipo_evento, objeto),
                 tipo_evento=tipo_evento,
-                payload=evento.to_dict(),
+                payload=evento_dict,
                 id_evento_externo=id_evento,
                 # O PaymentIntent só existe depois que o cliente confirma o
                 # pagamento (completed/async_*); em "expired" vem nulo.
@@ -408,7 +411,7 @@ class StripeGateway(PagamentoGateway):
             )
 
         if tipo_evento in _EVENTOS_ESTORNO_DISPUTA:
-            return self._normalizar_evento_estorno_disputa(evento.to_dict())
+            return self._normalizar_evento_estorno_disputa(evento_dict)
 
         # O endpoint deve ser configurado na Stripe para enviar apenas os
         # tipos de evento tratados acima. Ignoramos qualquer outro tipo
@@ -606,6 +609,7 @@ class StripeGateway(PagamentoGateway):
                         payment_intent_id,
                     )
                     raise
-                pagamento_id = (payment_intent.metadata or {}).get("pagamento_id")
+                metadata = payment_intent.to_dict().get("metadata") or {}
+                pagamento_id = metadata.get("pagamento_id")
 
         return int(pagamento_id) if pagamento_id is not None else None

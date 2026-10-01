@@ -4,6 +4,7 @@ from django.views.generic import TemplateView
 
 from gnp_lms.conteudos.models import Arquivo
 from gnp_lms.conteudos.models import Modulo
+from gnp_lms.conteudos.models import Pacote
 
 
 class HomePageView(TemplateView):
@@ -33,6 +34,11 @@ class HomePageView(TemplateView):
                 "arquivos_disponiveis": Arquivo.objects.filter(
                     disponivel_avulso=True,
                 ).prefetch_related("vendas_promocaoitem_arquivo__promocao"),
+                "pacotes_disponiveis": Pacote.objects.filter(ativo=True)
+                .order_by("nome")
+                .prefetch_related(
+                    "modulos", "arquivos", "vendas_promocaoitem_pacote__promocao"
+                ),
             }
         )
         return context

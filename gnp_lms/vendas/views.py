@@ -427,7 +427,17 @@ class PromocaoDetalharView(PermissionRequiredMixin, DetailView):
     permission_required = ["vendas.view_promocao"]
 
 
-class PromocaoCriarView(PermissionRequiredMixin, CreateView):
+class PromocaoItensMixin:
+    """Salva a promoção e seus produtos (PromocaoItem) na mesma transação."""
+
+    def form_valid(self, form):
+        with transaction.atomic():
+            response = super().form_valid(form)
+            form.salvar_itens()
+        return response
+
+
+class PromocaoCriarView(PermissionRequiredMixin, PromocaoItensMixin, CreateView):
     model = Promocao
     template_name = "vendas/promocao_form.html"
     form_class = PromocaoForm
@@ -435,7 +445,7 @@ class PromocaoCriarView(PermissionRequiredMixin, CreateView):
     permission_required = ["vendas.add_promocao"]
 
 
-class PromocaoAtualizarView(PermissionRequiredMixin, UpdateView):
+class PromocaoAtualizarView(PermissionRequiredMixin, PromocaoItensMixin, UpdateView):
     model = Promocao
     template_name = "vendas/promocao_form.html"
     form_class = PromocaoForm

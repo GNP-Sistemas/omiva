@@ -1,11 +1,14 @@
 import uuid
 
+from django.contrib import messages
 from django.contrib.auth.mixins import PermissionRequiredMixin
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.utils.text import slugify
 from gnp_lms.conteudos.mixins import ModuloUsuarioLiberadoMixin
 from gnp_lms.conteudos.mixins import AulaUsuarioLiberadoMixin
 
+from django.db.models import ProtectedError
+from django.shortcuts import redirect
 from django.urls import reverse_lazy
 from django.views.generic import CreateView
 from django.views.generic import DeleteView
@@ -16,6 +19,7 @@ from django.views.generic import UpdateView
 from gnp_lms.conteudos.forms import ArquivoForm
 from gnp_lms.conteudos.forms import AulaForm
 from gnp_lms.conteudos.forms import ModuloForm
+from gnp_lms.conteudos.forms import PacoteForm
 from gnp_lms.conteudos.models import Aula
 from gnp_lms.conteudos.models import Video
 from gnp_lms.conteudos.models import Arquivo
@@ -23,6 +27,7 @@ from gnp_lms.conteudos.models import AulaArquivo
 from gnp_lms.conteudos.models import Modulo
 from gnp_lms.conteudos.models import ModuloArquivo
 from gnp_lms.conteudos.models import ModuloUsuario
+from gnp_lms.conteudos.models import Pacote
 
 
 def _gerar_slug_unico_arquivo(nome):
@@ -301,3 +306,67 @@ class ArquivoExcluirView(LoginRequiredMixin, PermissionRequiredMixin, DeleteView
     def form_valid(self, form):
         self.object.arquivo_url.delete(save=False)
         return super().form_valid(form)
+
+
+class PacoteListarAdminView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
+    model = Pacote
+    template_name = "conteudos/pacote_listar_admin.html"
+    context_object_name = "pacotes"
+    permission_required = ["conteudos.view_pacote"]
+
+    def get_queryset(self):
+        return Pacote.objects.prefetch_related("modulos", "arquivos").order_by("nome")
+
+
+class PacoteItensMixin:
+    """Sincroniza os módulos/arquivos escolhidos no PacoteForm com o pacote."""
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        self.object.modulos.set(form.cleaned_data["modulos"])
+        self.object.arquivos.set(form.cleaned_data["arquivos"])
+        return response
+
+
+class PacoteCriarView(
+    LoginRequiredMixin, PermissionRequiredMixin, PacoteItensMixin, CreateView
+):
+    model = Pacote
+    template_name = "conteudos/pacote_form.html"
+    form_class = PacoteForm
+    success_url = reverse_lazy("conteudos:pacote_listar_admin")
+    permission_required = ["conteudos.add_pacote"]
+
+
+class PacoteAtualizarView(
+    LoginRequiredMixin, PermissionRequiredMixin, PacoteItensMixin, UpdateView
+):
+    model = Pacote
+    template_name = "conteudos/pacote_form.html"
+    form_class = PacoteForm
+    success_url = reverse_lazy("conteudos:pacote_listar_admin")
+    permission_required = ["conteudos.change_pacote"]
+
+    def get_initial(self):
+        initial = super().get_initial()
+        initial["modulos"] = self.object.modulos.all()
+        initial["arquivos"] = self.object.arquivos.all()
+        return initial
+
+
+class PacoteExcluirView(LoginRequiredMixin, PermissionRequiredMixin, DeleteView):
+    model = Pacote
+    template_name = "conteudos/pacote_excluir.html"
+    success_url = reverse_lazy("conteudos:pacote_listar_admin")
+    permission_required = ["conteudos.delete_pacote"]
+
+    def form_valid(self, form):
+        try:
+            return super().form_valid(form)
+        except ProtectedError:
+            messages.error(
+                self.request,
+                "Este pacote já está em pedidos, carrinhos ou promoções e não "
+                "pode ser excluído. Desative-o para tirá-lo da venda.",
+            )
+            return redirect("conteudos:pacote_listar_admin")

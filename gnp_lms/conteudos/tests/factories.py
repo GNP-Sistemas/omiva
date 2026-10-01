@@ -11,6 +11,7 @@ from gnp_lms.conteudos.models import Aula
 from gnp_lms.conteudos.models import AulaUsuario
 from gnp_lms.conteudos.models import Modulo
 from gnp_lms.conteudos.models import ModuloUsuario
+from gnp_lms.conteudos.models import Pacote
 from gnp_lms.conteudos.models import Video
 from gnp_lms.usuarios.tests.factories import UsuarioFactory
 
@@ -71,3 +72,11 @@ class ArquivoUsuarioFactory(DjangoModelFactory):
 
     class Meta:
         model = ArquivoUsuario
+
+
+class PacoteFactory(DjangoModelFactory):
+    nome = factory.Sequence(lambda n: f"Pacote {n}")
+    descricao = factory.Faker("paragraph")
+
+    class Meta:
+        model = Pacote
