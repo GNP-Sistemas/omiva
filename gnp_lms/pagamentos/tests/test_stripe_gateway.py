@@ -347,7 +347,7 @@ class TestEstornoEDisputa:
         assert resultado.status == Pagamento.Status.EM_DISPUTA
         assert resultado.pagamento_id == 7
 
-    def test_dispute_closed_lost_estorna(self):
+    def test_dispute_closed_lost_vira_chargeback(self):
         evento = _fake_evento(
             "charge.dispute.closed",
             {"id": "dp_2", "status": "lost", "payment_intent": "pi_2"},
@@ -358,7 +358,7 @@ class TestEstornoEDisputa:
 
         resultado = gateway.processar_webhook(_fake_request())
 
-        assert resultado.status == Pagamento.Status.ESTORNADO
+        assert resultado.status == Pagamento.Status.CHARGEBACK
         assert resultado.pagamento_id == 9
 
     def test_dispute_closed_won_volta_a_aprovado(self):
@@ -991,7 +991,7 @@ class TestConsultarEstornoDisputa:
             == Pagamento.Status.APROVADO
         )
 
-    def test_disputa_lost_estorna(self):
+    def test_disputa_lost_vira_chargeback(self):
         gateway = StripeGateway()
         gateway._client.v1.disputes.list = lambda *_a, **_k: SimpleNamespace(
             data=[_FakeStripeObject({"status": "lost"})]
@@ -1000,7 +1000,7 @@ class TestConsultarEstornoDisputa:
 
         assert (
             gateway.consultar_estorno_disputa(self._pagamento())
-            == Pagamento.Status.ESTORNADO
+            == Pagamento.Status.CHARGEBACK
         )
 
     def test_disputa_needs_response_marca_em_disputa(self):
