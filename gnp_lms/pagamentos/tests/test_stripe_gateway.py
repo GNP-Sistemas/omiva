@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+import stripe
 from django.conf import settings
 from django.utils import timezone
 
@@ -16,21 +17,24 @@ from gnp_lms.pagamentos.gateways.stripe_gateway import StripeGateway
 from gnp_lms.pagamentos.models import Pagamento
 
 
-class _FakeStripeObject(dict):
-    """Simula um objeto do SDK da Stripe: acessível como dict e com to_dict()."""
+def _stripe_obj(dados: dict | None = None, **campos) -> stripe.StripeObject:
+    """Objeto real do SDK da Stripe. Desde o stripe-python 15 ele não é mais
+    um dict (.get() levanta AttributeError), então usar o objeto real faz
+    os testes pegarem esse tipo de acesso no gateway.
+    """
+    return stripe.StripeObject.construct_from(
+        {**(dados or {}), **campos}, "sk_test_fake"
+    )
 
-    def to_dict(self):
-        return dict(self)
 
-
-def _fake_evento(tipo_evento: str, objeto: dict) -> _FakeStripeObject:
-    return _FakeStripeObject(
-        {"type": tipo_evento, "data": {"object": _FakeStripeObject(objeto)}}
+def _fake_evento(tipo_evento: str, objeto: dict) -> stripe.Event:
+    return stripe.Event.construct_from(
+        {"type": tipo_evento, "data": {"object": objeto}}, "sk_test_fake"
     )
 
 
 def _gateway_com_evento(
-    evento: _FakeStripeObject,
+    evento: stripe.Event,
     payment_intent_metadata: dict | None = None,
     charge: dict | None = None,
 ):
@@ -38,11 +42,11 @@ def _gateway_com_evento(
     gateway._client.construct_event = lambda *args, **kwargs: evento  # noqa: SLF001
     if payment_intent_metadata is not None:
         gateway._client.v1.payment_intents.retrieve = lambda *_args, **_kwargs: (
-            SimpleNamespace(metadata=payment_intent_metadata)
+            _stripe_obj({"metadata": payment_intent_metadata})
         )
     if charge is not None:
-        gateway._client.v1.charges.retrieve = lambda *_args, **_kwargs: (
-            _FakeStripeObject(charge)
+        gateway._client.v1.charges.retrieve = lambda *_args, **_kwargs: _stripe_obj(
+            charge
         )
     return gateway
 
@@ -674,10 +678,8 @@ class TestConsultarStatus:
     )
     def test_mapeia_status_da_sessao(self, status, payment_status, esperado):
         gateway = StripeGateway()
-        gateway._client.v1.checkout.sessions.retrieve = lambda *_a, **_k: (
-            _FakeStripeObject(  # noqa: SLF001
-                id="cs_1", status=status, payment_status=payment_status
-            )
+        gateway._client.v1.checkout.sessions.retrieve = lambda *_a, **_k: _stripe_obj(  # noqa: SLF001
+            id="cs_1", status=status, payment_status=payment_status
         )
 
         situacao = gateway.consultar_status(_fake_pagamento(id_externo="cs_1"))
@@ -686,15 +688,13 @@ class TestConsultarStatus:
 
     def test_informa_o_que_foi_cobrado(self):
         gateway = StripeGateway()
-        gateway._client.v1.checkout.sessions.retrieve = lambda *_a, **_k: (
-            _FakeStripeObject(  # noqa: SLF001
-                id="cs_1",
-                status="complete",
-                payment_status="paid",
-                amount_total=16491,
-                currency="brl",
-                metadata={"pagamento_id": "1", "pedido_id": "10"},
-            )
+        gateway._client.v1.checkout.sessions.retrieve = lambda *_a, **_k: _stripe_obj(  # noqa: SLF001
+            id="cs_1",
+            status="complete",
+            payment_status="paid",
+            amount_total=16491,
+            currency="brl",
+            metadata={"pagamento_id": "1", "pedido_id": "10"},
         )
 
         situacao = gateway.consultar_status(_fake_pagamento(id_externo="cs_1"))
@@ -947,9 +947,9 @@ class TestConsultarEstornoDisputa:
         gateway = StripeGateway()
         gateway._client.v1.disputes.list = lambda *_a, **_k: SimpleNamespace(data=[])
         gateway._client.v1.refunds.list = lambda *_a, **_k: SimpleNamespace(
-            data=[_FakeStripeObject({"status": "succeeded", "charge": "ch_1"})]
+            data=[_stripe_obj({"status": "succeeded", "charge": "ch_1"})]
         )
-        gateway._client.v1.charges.retrieve = lambda *_a, **_k: _FakeStripeObject(
+        gateway._client.v1.charges.retrieve = lambda *_a, **_k: _stripe_obj(
             {"refunded": True}
         )
 
@@ -962,9 +962,9 @@ class TestConsultarEstornoDisputa:
         gateway = StripeGateway()
         gateway._client.v1.disputes.list = lambda *_a, **_k: SimpleNamespace(data=[])
         gateway._client.v1.refunds.list = lambda *_a, **_k: SimpleNamespace(
-            data=[_FakeStripeObject({"status": "succeeded", "charge": "ch_1"})]
+            data=[_stripe_obj({"status": "succeeded", "charge": "ch_1"})]
         )
-        gateway._client.v1.charges.retrieve = lambda *_a, **_k: _FakeStripeObject(
+        gateway._client.v1.charges.retrieve = lambda *_a, **_k: _stripe_obj(
             {"refunded": False}
         )
 
@@ -977,7 +977,7 @@ class TestConsultarEstornoDisputa:
         gateway = StripeGateway()
         gateway._client.v1.disputes.list = lambda *_a, **_k: SimpleNamespace(data=[])
         gateway._client.v1.refunds.list = lambda *_a, **_k: SimpleNamespace(
-            data=[_FakeStripeObject({"status": "pending", "charge": "ch_1"})]
+            data=[_stripe_obj({"status": "pending", "charge": "ch_1"})]
         )
 
         def _falha(*_a, **_k):
@@ -994,7 +994,7 @@ class TestConsultarEstornoDisputa:
     def test_disputa_lost_vira_chargeback(self):
         gateway = StripeGateway()
         gateway._client.v1.disputes.list = lambda *_a, **_k: SimpleNamespace(
-            data=[_FakeStripeObject({"status": "lost"})]
+            data=[_stripe_obj({"status": "lost"})]
         )
         gateway._client.v1.refunds.list = lambda *_a, **_k: SimpleNamespace(data=[])
 
@@ -1006,7 +1006,7 @@ class TestConsultarEstornoDisputa:
     def test_disputa_needs_response_marca_em_disputa(self):
         gateway = StripeGateway()
         gateway._client.v1.disputes.list = lambda *_a, **_k: SimpleNamespace(
-            data=[_FakeStripeObject({"status": "needs_response"})]
+            data=[_stripe_obj({"status": "needs_response"})]
         )
         gateway._client.v1.refunds.list = lambda *_a, **_k: SimpleNamespace(data=[])
 
@@ -1019,7 +1019,7 @@ class TestConsultarEstornoDisputa:
     def test_disputa_a_favor_do_lojista_verifica_reembolso(self, status):
         gateway = StripeGateway()
         gateway._client.v1.disputes.list = lambda *_a, **_k: SimpleNamespace(
-            data=[_FakeStripeObject({"status": status})]
+            data=[_stripe_obj({"status": status})]
         )
         gateway._client.v1.refunds.list = lambda *_a, **_k: SimpleNamespace(data=[])
 
@@ -1034,12 +1034,12 @@ class TestConsultarEstornoDisputa:
         motivo) — a disputa é o evento mais recente/relevante."""
         gateway = StripeGateway()
         gateway._client.v1.disputes.list = lambda *_a, **_k: SimpleNamespace(
-            data=[_FakeStripeObject({"status": "needs_response"})]
+            data=[_stripe_obj({"status": "needs_response"})]
         )
         gateway._client.v1.refunds.list = lambda *_a, **_k: SimpleNamespace(
-            data=[_FakeStripeObject({"status": "succeeded", "charge": "ch_1"})]
+            data=[_stripe_obj({"status": "succeeded", "charge": "ch_1"})]
         )
-        gateway._client.v1.charges.retrieve = lambda *_a, **_k: _FakeStripeObject(
+        gateway._client.v1.charges.retrieve = lambda *_a, **_k: _stripe_obj(
             {"refunded": True}
         )
 
@@ -1067,7 +1067,7 @@ class TestConsultarEstornoDisputa:
         gateway = StripeGateway()
         gateway._client.v1.disputes.list = lambda *_a, **_k: SimpleNamespace(data=[])
         gateway._client.v1.refunds.list = lambda *_a, **_k: SimpleNamespace(
-            data=[_FakeStripeObject({"status": "succeeded", "charge": "ch_1"})]
+            data=[_stripe_obj({"status": "succeeded", "charge": "ch_1"})]
         )
 
         def _falha(*_a, **_k):
@@ -1102,7 +1102,7 @@ class TestEventosNaoEntregues:
             return _FakeListaPaginavel([evento])
 
         gateway._client.v1.events.list = _list
-        gateway._client.v1.charges.retrieve = lambda *_a, **_k: _FakeStripeObject(
+        gateway._client.v1.charges.retrieve = lambda *_a, **_k: _stripe_obj(
             {"metadata": {"pagamento_id": "5"}, "refunded": True}
         )
 
@@ -1136,8 +1136,8 @@ class TestEventosNaoEntregues:
             eventos.append(evento)
         gateway = StripeGateway()
         gateway._client.v1.events.list = lambda *_a, **_k: _FakeListaPaginavel(eventos)
-        gateway._client.v1.payment_intents.retrieve = lambda *_a, **_k: SimpleNamespace(
-            metadata={"pagamento_id": "1"}
+        gateway._client.v1.payment_intents.retrieve = lambda *_a, **_k: _stripe_obj(
+            {"metadata": {"pagamento_id": "1"}}
         )
 
         resultado = gateway.eventos_nao_entregues(desde=timezone.now(), limite=2)
@@ -1192,7 +1192,7 @@ class TestEventosNaoEntregues:
         def _payment_intents_retrieve(pi_id, *_a, **_k):
             if pi_id == "pi_falha":
                 raise stripe.APIConnectionError("rede")
-            return SimpleNamespace(metadata={"pagamento_id": "1"})
+            return _stripe_obj({"metadata": {"pagamento_id": "1"}})
 
         gateway._client.v1.payment_intents.retrieve = _payment_intents_retrieve
 
