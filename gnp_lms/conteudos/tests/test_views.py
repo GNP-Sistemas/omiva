@@ -271,6 +271,42 @@ class TestModuloDetalharView:
         )
 
 
+class TestModuloRedirecionaParaListagemAdmin:
+    def test_criar(self, client):
+        client.force_login(UsuarioFactory(is_superuser=True))
+
+        response = client.post(
+            reverse("conteudos:modulo_criar"),
+            data={"nome": "Novo módulo", "descricao": "Descrição", "preco": "10.00"},
+        )
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert response.url == reverse("conteudos:modulo_listar_admin")
+
+    def test_atualizar(self, client):
+        modulo = ModuloFactory()
+        client.force_login(UsuarioFactory(is_superuser=True))
+
+        response = client.post(
+            reverse("conteudos:modulo_atualizar", kwargs={"pk": modulo.pk}),
+            data={"nome": modulo.nome, "descricao": modulo.descricao, "preco": "10.00"},
+        )
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert response.url == reverse("conteudos:modulo_listar_admin")
+
+    def test_excluir(self, client):
+        modulo = ModuloFactory()
+        client.force_login(UsuarioFactory(is_superuser=True))
+
+        response = client.post(
+            reverse("conteudos:modulo_excluir", kwargs={"pk": modulo.pk}),
+        )
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert response.url == reverse("conteudos:modulo_listar_admin")
+
+
 class TestModuloAtualizarView:
     def test_upload_de_arquivos_cria_moduloarquivo(self, client):
         modulo = ModuloFactory()

@@ -9,7 +9,10 @@
 {% endblock title %}
 {% block content %}
   <div class="d-flex justify-content-between align-items-center mb-4">
-    <h1 class="h3 mb-0">{% translate "Listar arquivos" %}</h1>
+    <h1 class="h3 mb-0">{% translate "Arquivos" %}</h1>
+    <a class="btn btn-brand" href="{% url 'conteudos:arquivo_criar' %}">
+      <i class="bi bi-plus-lg me-1"></i>{% translate "Novo arquivo" %}
+    </a>
   </div>
   {% if arquivos %}
     <div class="row g-4">
@@ -41,9 +44,9 @@
               <td>{{ arquivo.modulos.count }}</td>
               <td>{{ arquivo.aulas.count }}</td>
               <td>
-                <a class="btn btn-warning"
+                <a class="btn btn-warning btn-sm"
                    href="{% url 'conteudos:arquivo_atualizar' arquivo.pk %}">{% translate "Atualizar" %}</a>
-                <a class="btn btn-danger"
+                <a class="btn btn-danger btn-sm"
                    href="{% url 'conteudos:arquivo_excluir' arquivo.pk %}">{% translate "Excluir" %}</a>
               </td>
             </tr>
@@ -53,13 +56,5 @@
     </div>
   {% else %}
     <p class="text-muted">{% translate "Nenhum arquivo cadastrado ainda." %}</p>
-  {% endif %}
-  {% if request.user.is_authenticated and request.user.is_staff %}
-    <a class="btn btn-brand fab-add"
-       href="{% url 'conteudos:arquivo_criar' %}"
-       title="{% translate 'Novo arquivo' %}"
-       aria-label="{% translate 'Novo arquivo' %}">
-      <i class="bi bi-plus-lg"></i>
-    </a>
   {% endif %}
 {% endblock content %}

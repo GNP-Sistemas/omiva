@@ -9,7 +9,10 @@
 {% endblock title %}
 {% block content %}
   <div class="d-flex justify-content-between align-items-center mb-4">
-    <h1 class="h3 mb-0">{% translate "Listar aulas" %}</h1>
+    <h1 class="h3 mb-0">{% translate "Aulas" %}</h1>
+    <a class="btn btn-brand" href="{% url 'conteudos:aula_criar' %}">
+      <i class="bi bi-plus-lg me-1"></i>{% translate "Nova aula" %}
+    </a>
   </div>
   {% if aulas %}
     <div class="row g-4">
@@ -43,13 +46,5 @@
     </div>
   {% else %}
     <p class="text-muted">{% translate "Nenhuma aula cadastrada ainda." %}</p>
-  {% endif %}
-  {% if request.user.is_authenticated and request.user.is_staff %}
-    <a class="btn btn-brand fab-add"
-       href="{% url 'conteudos:aula_criar' %}"
-       title="{% translate 'Nova aula' %}"
-       aria-label="{% translate 'Nova aula' %}">
-      <i class="bi bi-plus-lg"></i>
-    </a>
   {% endif %}
 {% endblock content %}

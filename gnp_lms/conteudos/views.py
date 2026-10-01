@@ -75,7 +75,7 @@ class ModuloCriarView(PermissionRequiredMixin, CreateView):
     model = Modulo
     template_name = "conteudos/modulo_form.html"
     form_class = ModuloForm
-    success_url = reverse_lazy("conteudos:modulo_listar")
+    success_url = reverse_lazy("conteudos:modulo_listar_admin")
     permission_required = ["conteudos.add_modulo"]
 
 
@@ -83,7 +83,7 @@ class ModuloAtualizarView(PermissionRequiredMixin, UpdateView):
     model = Modulo
     template_name = "conteudos/modulo_form.html"
     form_class = ModuloForm
-    success_url = reverse_lazy("conteudos:modulo_listar")
+    success_url = reverse_lazy("conteudos:modulo_listar_admin")
     permission_required = ["conteudos.change_modulo"]
 
     def get_initial(self):
@@ -127,7 +127,7 @@ class ModuloAtualizarView(PermissionRequiredMixin, UpdateView):
 class ModuloExcluirView(PermissionRequiredMixin, DeleteView):
     model = Modulo
     template_name = "conteudos/modulo_excluir.html"
-    success_url = reverse_lazy("conteudos:modulo_listar")
+    success_url = reverse_lazy("conteudos:modulo_listar_admin")
     permission_required = ["conteudos.delete_modulo"]
 
 
