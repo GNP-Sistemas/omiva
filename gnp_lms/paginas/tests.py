@@ -72,7 +72,7 @@ class TestHomePageView:
         response = client.get(reverse("paginas:home"))
 
         conteudo = response.content.decode()
-        assert "JM Cursos" not in conteudo
+        assert "MJ Cursos" not in conteudo
         assert conteudo.count("Escola Nova") >= 3  # título, navbar e footer
 
     def test_card_de_modulo_em_promocao_leva_ao_modulo(self, client):

@@ -55,7 +55,7 @@ class TestAcesso:
         assert get.status_code == HTTPStatus.FOUND
         assert reverse("account_login") in get.url
         assert post.status_code == HTTPStatus.FOUND
-        assert ConfiguracaoSistema.carregar().nome_sistema == "JM Cursos"
+        assert ConfiguracaoSistema.carregar().nome_sistema == "MJ Cursos"
 
     @pytest.mark.parametrize("is_staff", [True, False])
     def test_nao_superusuario_recebe_403_no_get_e_no_post(self, client, is_staff):
@@ -66,7 +66,7 @@ class TestAcesso:
 
         assert get.status_code == HTTPStatus.FORBIDDEN
         assert post.status_code == HTTPStatus.FORBIDDEN
-        assert ConfiguracaoSistema.carregar().nome_sistema == "JM Cursos"
+        assert ConfiguracaoSistema.carregar().nome_sistema == "MJ Cursos"
 
     def test_link_do_painel_so_aparece_para_superusuario(self, client):
         client.force_login(UsuarioFactory(is_staff=True, is_superuser=False))
@@ -135,7 +135,7 @@ class TestAbaSistema:
         assert "Nome do sistema" in log.get_change_message()
 
     def test_salvar_sem_alterar_nada_nao_registra_log(self, client, superusuario):
-        client.post(URL, {"aba": "sistema", "sistema-nome_sistema": "JM Cursos"})
+        client.post(URL, {"aba": "sistema", "sistema-nome_sistema": "MJ Cursos"})
 
         assert not LogEntry.objects.exists()
 

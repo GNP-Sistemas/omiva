@@ -11,9 +11,9 @@
 {% elif 'warning' in attrs.tags %}btn-warning
 {% elif 'secondary' in attrs.tags %}btn-secondary
 {% elif 'danger' in attrs.tags %}btn-danger
-{% elif 'primary' in attrs.tags %}btn-primary
-{% else %}btn-primary
-{% endif %}"
+{% else %}btn-brand
+{% endif %}
+{% if 'prominent' in attrs.tags %}btn-lg w-100{% endif %}"
 >
   {% slot %}
   {% endslot %}
