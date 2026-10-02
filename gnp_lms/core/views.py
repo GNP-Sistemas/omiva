@@ -34,9 +34,7 @@ class ConfiguracoesView(UserPassesTestMixin, View):
             return self._renderizar(aba.slug, form)
         with transaction.atomic():
             aba.salvar(form, request.user)
-        messages.success(
-            request, f'Configurações de "{aba.titulo}" salvas com sucesso.'
-        )
+        messages.success(request, f"Configurações de {aba.titulo.lower()} atualizadas.")
         return redirect(f"{reverse('core:configuracoes')}?aba={aba.slug}")
 
     def _renderizar(self, slug_ativa, form_enviado=None):
