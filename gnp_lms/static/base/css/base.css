@@ -14,13 +14,19 @@
 
 html {
     height: 100vh;
-    /* Reserva o espaço da barra de rolagem mesmo em páginas curtas, para a
-       navbar e o conteúdo não mudarem de largura entre páginas. */
-    scrollbar-gutter: stable;
+    /* Junto com o width: 100vw do body, a barra de rolagem passa a ficar por
+       cima da página em vez de encolhê-la. */
+    overflow-x: hidden;
 }
 
-/* Com o espaço da barra reservado, a compensação que o Bootstrap aplica ao
-   abrir um modal (padding-right inline no body) deslocaria a página. */
+/* 100vw inclui a largura da barra de rolagem: a página tem sempre a largura
+   da janela, então navbar e conteúdo não mudam entre páginas curtas e longas. */
+body {
+    width: 100vw;
+}
+
+/* Como a página não encolhe com a barra, a compensação que o Bootstrap aplica
+   ao abrir um modal (padding-right inline no body) a deslocaria. */
 body.modal-open {
     padding-right: 0 !important;
 }
