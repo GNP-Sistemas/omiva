@@ -14,6 +14,15 @@
 
 html {
     height: 100vh;
+    /* Reserva o espaço da barra de rolagem mesmo em páginas curtas, para a
+       navbar e o conteúdo não mudarem de largura entre páginas. */
+    scrollbar-gutter: stable;
+}
+
+/* Com o espaço da barra reservado, a compensação que o Bootstrap aplica ao
+   abrir um modal (padding-right inline no body) deslocaria a página. */
+body.modal-open {
+    padding-right: 0 !important;
 }
 
 /* ---- Identidade visual do site de cursos ---- */
