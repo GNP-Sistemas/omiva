@@ -4,6 +4,7 @@
 from pathlib import Path
 
 import environ
+from django.contrib.messages import constants as messages
 
 BASE_DIR = Path(__file__).resolve(strict=True).parent.parent.parent
 # gnp_lms/
@@ -207,6 +208,16 @@ FORM_RENDERER = "django.forms.renderers.TemplatesSetting"
 # http://django-crispy-forms.readthedocs.io/en/latest/install.html#template-packs
 CRISPY_TEMPLATE_PACK = "bootstrap5"
 CRISPY_ALLOWED_TEMPLATE_PACKS = "bootstrap5"
+
+# MESSAGES
+# ------------------------------------------------------------------------------
+# https://docs.djangoproject.com/en/dev/ref/settings/#message-tags
+# Os toasts (base/_mensagens.html) usam o level_tag como cor do Bootstrap
+# (text-bg-*): "error" e "debug" não existem lá.
+MESSAGE_TAGS = {
+    messages.DEBUG: "secondary",
+    messages.ERROR: "danger",
+}
 
 # FIXTURES
 # ------------------------------------------------------------------------------

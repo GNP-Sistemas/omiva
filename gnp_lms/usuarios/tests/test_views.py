@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 import pytest
 from django.conf import settings
 from django.contrib import messages
+from django.contrib.messages import get_messages
 from django.contrib.auth.models import AnonymousUser
 from django.contrib.messages.middleware import MessageMiddleware
 from django.contrib.sessions.middleware import SessionMiddleware
@@ -75,7 +76,23 @@ class TestUsuarioUpdateView:
         view.form_valid(form)
 
         messages_sent = [m.message for m in messages.get_messages(request)]
-        assert messages_sent == [_("Informação atualizada com sucesso!")]
+        assert messages_sent == [_("Perfil atualizado com sucesso.")]
+
+    def test_post_valido_mostra_toast_de_sucesso(self, user: Usuario, client):
+        client.force_login(user)
+        response = client.post(reverse("usuarios:update"), {"nome": "Novo Nome"})
+
+        assert response.status_code == HTTPStatus.FOUND
+        msgs = [(m.level_tag, str(m)) for m in get_messages(response.wsgi_request)]
+        assert msgs == [("success", "Perfil atualizado com sucesso.")]
+
+    def test_post_invalido_mostra_toast_de_erro(self, user: Usuario, client):
+        client.force_login(user)
+        response = client.post(reverse("usuarios:update"), {"nome": "x" * 256})
+
+        assert response.status_code == HTTPStatus.OK
+        msgs = [(m.level_tag, str(m)) for m in get_messages(response.wsgi_request)]
+        assert msgs == [("danger", "Corrija os erros indicados no formulário.")]
 
 
 class TestUsuarioRedirectView:

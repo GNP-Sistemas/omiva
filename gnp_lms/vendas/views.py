@@ -20,6 +20,9 @@ from django_ratelimit.decorators import ratelimit
 from gnp_lms.conteudos.models import Arquivo
 from gnp_lms.conteudos.models import Pacote
 from gnp_lms.conteudos.models import Modulo
+from gnp_lms.core.mixins import MENSAGEM_FORM_INVALIDO
+from gnp_lms.core.mixins import MensagemFormInvalidoMixin
+from gnp_lms.core.mixins import MensagemSucessoMixin
 from gnp_lms.core.models import ConfiguracaoVendas
 from gnp_lms.pagamentos.models import Pagamento
 from gnp_lms.vendas.forms import CarrinhoCupomForm
@@ -27,6 +30,7 @@ from gnp_lms.vendas.forms import CupomForm
 from gnp_lms.vendas.forms import PedidoAdminForm
 from gnp_lms.vendas.forms import PedidoItemFormSet
 from gnp_lms.vendas.forms import PromocaoForm
+from gnp_lms.vendas.forms import PromocaoItemFormSet
 from gnp_lms.vendas.mixins import CarrinhoMixin
 from gnp_lms.vendas.mixins import PedidoDoUsuarioMixin
 from gnp_lms.vendas.models import Carrinho
@@ -115,7 +119,7 @@ class CarrinhoItemAdicionarView(CarrinhoMixin, View):
             item.save()
             item.aplicar_promocao_vigente()
             carrinho.recalcular_preco()
-        messages.success(request, f"{produto} adicionado ao carrinho.")
+        messages.success(request, f'"{produto}" adicionado ao carrinho.')
         return redirect("vendas:carrinho_detalhar")
 
     @staticmethod
@@ -131,9 +135,11 @@ class CarrinhoItemRemoverView(CarrinhoMixin, View):
     def post(self, request, *args, **kwargs):
         carrinho = self.get_carrinho()
         item = get_object_or_404(CarrinhoItem, pk=kwargs["item_pk"], carrinho=carrinho)
+        produto = item.produto
         item.delete()
 
         carrinho.recalcular_preco()
+        messages.success(request, f'"{produto}" removido do carrinho.')
         return _redirect_carrinho(request)
 
 
@@ -343,6 +349,7 @@ class PedidoAdminCriarView(PermissionRequiredMixin, View):
         formset = PedidoItemFormSet(request.POST, queryset=PedidoItem.objects.none())
 
         if not (form.is_valid() and formset.is_valid()):
+            messages.error(request, MENSAGEM_FORM_INVALIDO)
             return render(
                 request, self.template_name, {"form": form, "formset": formset}
             )
@@ -379,7 +386,7 @@ class PedidoAdminCriarView(PermissionRequiredMixin, View):
             else:
                 PedidoHistorico.objects.create(pedido=pedido, status_novo="criado")
 
-        messages.success(request, f"Pedido #{pedido.pk} criado.")
+        messages.success(request, f"Pedido #{pedido.pk} criado com sucesso.")
         return redirect("vendas:pedido_detalhar", pk=pedido.pk)
 
 
@@ -390,27 +397,34 @@ class CupomListarAdminView(PermissionRequiredMixin, ListView):
     permission_required = ["vendas.view_cupom"]
 
 
-class CupomCriarView(PermissionRequiredMixin, CreateView):
+class CupomCriarView(
+    PermissionRequiredMixin, MensagemSucessoMixin, MensagemFormInvalidoMixin, CreateView
+):
     model = Cupom
     template_name = "vendas/cupom_form.html"
     form_class = CupomForm
     success_url = reverse_lazy("vendas:cupom_listar_admin")
     permission_required = ["vendas.add_cupom"]
+    success_message = 'Cupom "%(objeto)s" criado com sucesso.'
 
 
-class CupomAtualizarView(PermissionRequiredMixin, UpdateView):
+class CupomAtualizarView(
+    PermissionRequiredMixin, MensagemSucessoMixin, MensagemFormInvalidoMixin, UpdateView
+):
     model = Cupom
     template_name = "vendas/cupom_form.html"
     form_class = CupomForm
     success_url = reverse_lazy("vendas:cupom_listar_admin")
     permission_required = ["vendas.change_cupom"]
+    success_message = 'Cupom "%(objeto)s" atualizado com sucesso.'
 
 
-class CupomExcluirView(PermissionRequiredMixin, DeleteView):
+class CupomExcluirView(PermissionRequiredMixin, MensagemSucessoMixin, DeleteView):
     model = Cupom
     template_name = "vendas/cupom_excluir.html"
     success_url = reverse_lazy("vendas:cupom_listar_admin")
     permission_required = ["vendas.delete_cupom"]
+    success_message = 'Cupom "%(objeto)s" excluído com sucesso.'
 
 
 class PromocaoListarAdminView(PermissionRequiredMixin, ListView):
@@ -427,14 +441,37 @@ class PromocaoDetalharView(PermissionRequiredMixin, DetailView):
     permission_required = ["vendas.view_promocao"]
 
 
-class PromocaoItensMixin:
-    """Salva a promoção e seus produtos (PromocaoItem) na mesma transação."""
+class PromocaoItensMixin(MensagemFormInvalidoMixin):
+    """Edita os produtos da promoção (PromocaoItemFormSet) junto com ela e
+    salva os dois na mesma transação.
+
+    form_valid devolve o redirect sem passar pelo super(), então a mensagem
+    de sucesso (`success_message`) é enviada aqui, depois do commit. Com o
+    form principal inválido o formset nem é validado (form_invalid já avisa);
+    com só o formset inválido, o aviso de erro sai daqui.
+    """
+
+    def get_formset(self):
+        data = self.request.POST if self.request.method == "POST" else None
+        return PromocaoItemFormSet(data, instance=self.object, prefix="itens")
+
+    def get_context_data(self, **kwargs):
+        kwargs.setdefault("formset", self.get_formset())
+        return super().get_context_data(**kwargs)
 
     def form_valid(self, form):
+        formset = self.get_formset()
+        if not formset.is_valid():
+            messages.error(self.request, self.mensagem_form_invalido)
+            return self.render_to_response(
+                self.get_context_data(form=form, formset=formset)
+            )
         with transaction.atomic():
-            response = super().form_valid(form)
-            form.salvar_itens()
-        return response
+            self.object = form.save()
+            formset.instance = self.object
+            formset.save()
+        messages.success(self.request, self.success_message % {"objeto": self.object})
+        return redirect(self.get_success_url())
 
 
 class PromocaoCriarView(PermissionRequiredMixin, PromocaoItensMixin, CreateView):
@@ -443,6 +480,7 @@ class PromocaoCriarView(PermissionRequiredMixin, PromocaoItensMixin, CreateView)
     form_class = PromocaoForm
     success_url = reverse_lazy("vendas:promocao_listar_admin")
     permission_required = ["vendas.add_promocao"]
+    success_message = 'Promoção "%(objeto)s" criada com sucesso.'
 
 
 class PromocaoAtualizarView(PermissionRequiredMixin, PromocaoItensMixin, UpdateView):
@@ -451,10 +489,12 @@ class PromocaoAtualizarView(PermissionRequiredMixin, PromocaoItensMixin, UpdateV
     form_class = PromocaoForm
     success_url = reverse_lazy("vendas:promocao_listar_admin")
     permission_required = ["vendas.change_promocao"]
+    success_message = 'Promoção "%(objeto)s" atualizada com sucesso.'
 
 
-class PromocaoExcluirView(PermissionRequiredMixin, DeleteView):
+class PromocaoExcluirView(PermissionRequiredMixin, MensagemSucessoMixin, DeleteView):
     model = Promocao
     template_name = "vendas/promocao_excluir.html"
     success_url = reverse_lazy("vendas:promocao_listar_admin")
     permission_required = ["vendas.delete_promocao"]
+    success_message = 'Promoção "%(objeto)s" excluída com sucesso.'
