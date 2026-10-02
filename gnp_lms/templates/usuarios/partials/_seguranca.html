@@ -1,0 +1,51 @@
+{% load i18n %}
+
+<section class="card shadow-sm" aria-labelledby="perfil-seguranca-titulo">
+  <div class="card-header bg-white py-3">
+    <h2 id="perfil-seguranca-titulo" class="h5 mb-0">
+      <i class="bi bi-shield-check text-brand me-1"></i>{% translate "Conta e segurança" %}
+    </h2>
+  </div>
+  <ul class="list-group list-group-flush">
+    <li class="list-group-item d-flex justify-content-between align-items-center py-3">
+      <span class="text-muted">{% translate "Membro desde" %}</span>
+      <span>{{ usuario.date_joined|date:"d/m/Y" }}</span>
+    </li>
+    <li class="list-group-item d-flex justify-content-between align-items-center py-3">
+      <span class="text-muted">{% translate "Último acesso" %}</span>
+      <span>
+        {% if usuario.last_login %}
+          {{ usuario.last_login|date:"d/m/Y H:i" }}
+        {% else %}
+          —
+        {% endif %}
+      </span>
+    </li>
+    <li class="list-group-item d-flex justify-content-between align-items-center gap-2 py-3">
+      <span class="text-muted">{% translate "E-mail" %}</span>
+      <span class="d-flex align-items-center gap-2">
+        {% if seguranca.email_verificado %}
+          <span class="badge text-bg-success"><i class="bi bi-check-circle me-1"></i>{% translate "Verificado" %}</span>
+        {% else %}
+          <span class="badge text-bg-warning"><i class="bi bi-exclamation-circle me-1"></i>{% translate "Não verificado" %}</span>
+          {% if perfil_proprio %}
+            <a class="small" href="{% url 'account_email' %}">{% translate "Verificar" %}</a>
+          {% endif %}
+        {% endif %}
+      </span>
+    </li>
+    <li class="list-group-item d-flex justify-content-between align-items-center gap-2 py-3">
+      <span class="text-muted">{% translate "Autenticação em dois fatores" %}</span>
+      <span class="d-flex align-items-center gap-2">
+        {% if seguranca.mfa_ativo %}
+          <span class="badge text-bg-success"><i class="bi bi-shield-lock me-1"></i>{% translate "Ativa" %}</span>
+        {% else %}
+          <span class="badge text-bg-secondary">{% translate "Inativa" %}</span>
+          {% if perfil_proprio %}
+            <a class="small" href="{% url 'mfa_index' %}">{% translate "Ativar" %}</a>
+          {% endif %}
+        {% endif %}
+      </span>
+    </li>
+  </ul>
+</section>

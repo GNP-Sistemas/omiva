@@ -12,18 +12,31 @@ from django.views.generic import UpdateView
 
 from gnp_lms.core.mixins import MensagemFormInvalidoMixin
 from gnp_lms.usuarios.models import Usuario
+from gnp_lms.usuarios.perfil import dados_perfil
 
 if TYPE_CHECKING:
     from django.db.models import QuerySet
 
 
-class UsuarioDetailView(LoginRequiredMixin, DetailView):
+class UsuarioPerfilView(LoginRequiredMixin, DetailView):
+    """Perfil do usuário logado. Não recebe id na URL: cada um só vê o
+    próprio perfil."""
+
     model = Usuario
-    slug_field = "id"
-    slug_url_kwarg = "id"
+    template_name = "usuarios/meu_perfil.html"
+    context_object_name = "usuario"
+
+    def get_object(self, queryset: QuerySet | None = None) -> Usuario:
+        assert self.request.user.is_authenticated  # type guard
+        return self.request.user
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context.update(dados_perfil(self.object))
+        return context
 
 
-usuario_detail_view = UsuarioDetailView.as_view()
+usuario_perfil_view = UsuarioPerfilView.as_view()
 
 
 class UsuarioUpdateView(
@@ -37,8 +50,7 @@ class UsuarioUpdateView(
     success_message = _("Perfil atualizado com sucesso.")
 
     def get_success_url(self) -> str:
-        assert self.request.user.is_authenticated  # type guard
-        return self.request.user.get_absolute_url()
+        return reverse("meu_perfil")
 
     def get_object(self, queryset: QuerySet | None = None) -> Usuario:
         assert self.request.user.is_authenticated  # type guard
@@ -50,9 +62,7 @@ usuario_update_view = UsuarioUpdateView.as_view()
 
 class UsuarioRedirectView(LoginRequiredMixin, RedirectView):
     permanent = False
-
-    def get_redirect_url(self) -> str:
-        return reverse("usuarios:detail", kwargs={"pk": self.request.user.pk})
+    pattern_name = "meu_perfil"
 
 
 usuario_redirect_view = UsuarioRedirectView.as_view()

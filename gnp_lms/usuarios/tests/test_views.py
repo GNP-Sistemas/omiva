@@ -10,16 +10,21 @@ from django.contrib.messages import get_messages
 from django.contrib.auth.models import AnonymousUser
 from django.contrib.messages.middleware import MessageMiddleware
 from django.contrib.sessions.middleware import SessionMiddleware
+from django.db import connection
 from django.http import HttpRequest
 from django.http import HttpResponseRedirect
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 
+from gnp_lms.conteudos.tests.factories import AulaUsuarioFactory
 from gnp_lms.usuarios.forms import UsuarioAdminChangeForm
 from gnp_lms.usuarios.tests.factories import UsuarioFactory
 from gnp_lms.usuarios.views import UsuarioRedirectView
 from gnp_lms.usuarios.views import UsuarioUpdateView
-from gnp_lms.usuarios.views import usuario_detail_view
+from gnp_lms.usuarios.views import usuario_perfil_view
+from gnp_lms.vendas.models import PedidoHistorico
+from gnp_lms.vendas.tests.factories import PedidoFactory
 
 if TYPE_CHECKING:
     from django.test import RequestFactory
@@ -47,7 +52,7 @@ class TestUsuarioUpdateView:
         request.user = user
 
         view.request = request
-        assert view.get_success_url() == f"/usuarios/{user.pk}/"
+        assert view.get_success_url() == "/meu-perfil/"
 
     def test_get_object(self, user: Usuario, rf: RequestFactory):
         view = UsuarioUpdateView()
@@ -102,23 +107,72 @@ class TestUsuarioRedirectView:
         request.user = user
 
         view.request = request
-        assert view.get_redirect_url() == f"/usuarios/{user.pk}/"
+        assert view.get_redirect_url() == "/meu-perfil/"
 
 
-class TestUsuarioDetailView:
-    def test_authenticated(self, user: Usuario, rf: RequestFactory):
-        request = rf.get("/fake-url/")
-        request.user = UsuarioFactory.create()
-        response = usuario_detail_view(request, pk=user.pk)
+class TestUsuarioPerfilView:
+    def test_mostra_o_usuario_logado(self, user: Usuario, client):
+        client.force_login(user)
+        response = client.get(reverse("meu_perfil"))
 
         assert response.status_code == HTTPStatus.OK
+        assert response.context["usuario"] == user
+        conteudo = response.content.decode()
+        assert user.iniciais in conteudo
+        for url in (
+            reverse("usuarios:update"),
+            reverse("account_email"),
+            reverse("mfa_index"),
+            reverse("conteudos:aula_usuario_listar"),
+            reverse("vendas:pedido_usuario_listar"),
+        ):
+            assert f'href="{url}"' in conteudo
 
-    def test_not_authenticated(self, user: Usuario, rf: RequestFactory):
+    def test_nao_aceita_id_de_outro_usuario(self, user: Usuario, client):
+        outro = UsuarioFactory.create()
+        client.force_login(user)
+
+        assert client.get(f"/usuarios/{outro.pk}/").status_code == HTTPStatus.NOT_FOUND
+
+    def test_not_authenticated(self, rf: RequestFactory):
         request = rf.get("/fake-url/")
         request.user = AnonymousUser()
-        response = usuario_detail_view(request, pk=user.pk)
+        response = usuario_perfil_view(request)
         login_url = reverse(settings.LOGIN_URL)
 
         assert isinstance(response, HttpResponseRedirect)
         assert response.status_code == HTTPStatus.FOUND
         assert response.url == f"{login_url}?next=/fake-url/"
+
+    def test_redirect_apos_login_leva_ao_perfil(self, user: Usuario, client):
+        client.force_login(user)
+        response = client.get(reverse("usuarios:redirect"))
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert response.url == "/meu-perfil/"
+
+    def test_usuario_sem_nada_renderiza_estados_vazios(self, user: Usuario, client):
+        client.force_login(user)
+        response = client.get(reverse("meu_perfil"))
+
+        conteudo = response.content.decode()
+        assert "Você não tem aulas em andamento." in conteudo
+        assert "Nenhum pedido ainda." in conteudo
+
+    def test_numero_de_consultas_nao_cresce_com_aulas_e_pedidos(
+        self, user: Usuario, client
+    ):
+        client.force_login(user)
+        # Aquece os caches da primeira requisição (sessão, ContentType etc.).
+        client.get(reverse("meu_perfil"))
+
+        def consultas_com(quantidade: int) -> int:
+            AulaUsuarioFactory.create_batch(quantidade, usuario=user)
+            for pedido in PedidoFactory.create_batch(quantidade, usuario=user):
+                PedidoHistorico.objects.create(pedido=pedido, status_novo="pago")
+            with CaptureQueriesContext(connection) as consultas:
+                response = client.get(reverse("meu_perfil"))
+            assert response.status_code == HTTPStatus.OK
+            return len(consultas)
+
+        assert consultas_com(1) == consultas_com(4)
