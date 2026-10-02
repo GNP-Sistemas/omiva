@@ -27,6 +27,7 @@ from gnp_lms.vendas.forms import CupomForm
 from gnp_lms.vendas.forms import PedidoAdminForm
 from gnp_lms.vendas.forms import PedidoItemFormSet
 from gnp_lms.vendas.forms import PromocaoForm
+from gnp_lms.vendas.forms import PromocaoItemFormSet
 from gnp_lms.vendas.mixins import CarrinhoMixin
 from gnp_lms.vendas.mixins import PedidoDoUsuarioMixin
 from gnp_lms.vendas.models import Carrinho
@@ -428,13 +429,28 @@ class PromocaoDetalharView(PermissionRequiredMixin, DetailView):
 
 
 class PromocaoItensMixin:
-    """Salva a promoção e seus produtos (PromocaoItem) na mesma transação."""
+    """Edita os produtos da promoção (PromocaoItemFormSet) junto com ela e
+    salva os dois na mesma transação."""
+
+    def get_formset(self):
+        data = self.request.POST if self.request.method == "POST" else None
+        return PromocaoItemFormSet(data, instance=self.object, prefix="itens")
+
+    def get_context_data(self, **kwargs):
+        kwargs.setdefault("formset", self.get_formset())
+        return super().get_context_data(**kwargs)
 
     def form_valid(self, form):
+        formset = self.get_formset()
+        if not formset.is_valid():
+            return self.render_to_response(
+                self.get_context_data(form=form, formset=formset)
+            )
         with transaction.atomic():
-            response = super().form_valid(form)
-            form.salvar_itens()
-        return response
+            self.object = form.save()
+            formset.instance = self.object
+            formset.save()
+        return redirect(self.get_success_url())
 
 
 class PromocaoCriarView(PermissionRequiredMixin, PromocaoItensMixin, CreateView):

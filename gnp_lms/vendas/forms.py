@@ -1,4 +1,5 @@
 from django import forms
+from django.forms import inlineformset_factory
 from django.forms import modelformset_factory
 
 from gnp_lms.conteudos.models import Arquivo
@@ -50,57 +51,9 @@ class CupomForm(forms.ModelForm):
         return cleaned_data
 
 
-def _produtos_field(queryset, label):
-    return forms.ModelMultipleChoiceField(
-        queryset=queryset,
-        required=False,
-        widget=forms.CheckboxSelectMultiple,
-        label=label,
-    )
-
-
 class PromocaoForm(forms.ModelForm):
-    """Dados da promoção + produtos aos quais ela se aplica.
-
-    Os produtos viram PromocaoItem (um por produto); a view chama
-    salvar_itens() depois de salvar a promoção.
-    """
-
-    _CAMPO_ITEM = {"modulos": "modulo", "arquivos": "arquivo", "pacotes": "pacote"}
-
-    modulos = _produtos_field(Modulo.objects.order_by("nome"), "Módulos")
-    arquivos = _produtos_field(Arquivo.objects.order_by("nome"), "Arquivos")
-    pacotes = _produtos_field(Pacote.objects.order_by("nome"), "Pacotes")
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        if self.instance.pk:
-            itens = self.instance.promocao_itens.all()
-            for campo, campo_item in self._CAMPO_ITEM.items():
-                self.initial[campo] = [
-                    getattr(item, f"{campo_item}_id")
-                    for item in itens
-                    if getattr(item, f"{campo_item}_id")
-                ]
-
-    def salvar_itens(self):
-        """Sincroniza os PromocaoItem da promoção com os produtos marcados."""
-        promocao = self.instance
-        for campo, campo_item in self._CAMPO_ITEM.items():
-            selecionados = set(self.cleaned_data[campo])
-            existentes = {
-                getattr(item, campo_item): item
-                for item in promocao.promocao_itens.filter(
-                    **{f"{campo_item}__isnull": False}
-                ).select_related(campo_item)
-            }
-            for produto, item in existentes.items():
-                if produto not in selecionados:
-                    item.delete()
-            PromocaoItem.objects.bulk_create(
-                PromocaoItem(promocao=promocao, **{campo_item: produto})
-                for produto in selecionados - existentes.keys()
-            )
+    """Dados da promoção. Os produtos aos quais ela se aplica são editados
+    na mesma tela pelo PromocaoItemFormSet."""
 
     class Meta:
         model = Promocao
@@ -119,6 +72,53 @@ class PromocaoForm(forms.ModelForm):
         cleaned_data = super().clean()
         _validar_periodo_e_valor(cleaned_data, self.add_error)
         return cleaned_data
+
+
+class PromocaoItemForm(forms.ModelForm):
+    """Uma linha do formset: exatamente um entre módulo, arquivo e pacote
+    (validado por ProdutoRefBase.clean)."""
+
+    class Meta:
+        model = PromocaoItem
+        fields = ["modulo", "arquivo", "pacote"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        querysets = {
+            "modulo": Modulo.objects.order_by("nome"),
+            "arquivo": Arquivo.objects.order_by("nome"),
+            "pacote": Pacote.objects.order_by("nome"),
+        }
+        for campo, queryset in querysets.items():
+            self.fields[campo].queryset = queryset
+            self.fields[campo].widget.attrs["class"] = "form-select"
+
+
+class BasePromocaoItemFormSet(forms.BaseInlineFormSet):
+    def clean(self):
+        """Impede vincular o mesmo produto duas vezes à promoção."""
+        super().clean()
+        vistos = set()
+        for form in self.forms:
+            if not form.cleaned_data or self._should_delete_form(form):
+                continue
+            produto = form.instance.produto
+            if produto is None:
+                continue
+            if produto in vistos:
+                msg = f"O produto {produto} foi adicionado mais de uma vez."
+                raise forms.ValidationError(msg)
+            vistos.add(produto)
+
+
+PromocaoItemFormSet = inlineformset_factory(
+    Promocao,
+    PromocaoItem,
+    form=PromocaoItemForm,
+    formset=BasePromocaoItemFormSet,
+    extra=1,
+    can_delete=True,
+)
 
 
 class CarrinhoCupomForm(forms.Form):

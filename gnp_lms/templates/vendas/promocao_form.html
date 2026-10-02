@@ -23,6 +23,37 @@
       <form method="post">
         {% csrf_token %}
         {{ form|crispy }}
+        <h2 class="h5 mt-4 mb-1">{% translate "Produtos" %}</h2>
+        <p class="text-muted small">{% translate "Em cada linha, escolha um módulo, um arquivo ou um pacote." %}</p>
+        {{ formset.management_form }}
+        {% if formset.non_form_errors %}
+          <div class="alert alert-danger">{{ formset.non_form_errors }}</div>
+        {% endif %}
+        <div class="table-responsive">
+          <table class="table align-middle">
+            <thead>
+              <tr>
+                <th>{% translate "Módulo" %}</th>
+                <th>{% translate "Arquivo" %}</th>
+                <th>{% translate "Pacote" %}</th>
+                <th class="text-center">{% translate "Remover" %}</th>
+              </tr>
+            </thead>
+            <tbody id="promocao-itens">
+              {% for item_form in formset %}
+                {% include "vendas/_promocao_item_linha.html" with item_form=item_form %}
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <template id="promocao-item-vazio">
+          {% include "vendas/_promocao_item_linha.html" with item_form=formset.empty_form %}
+        </template>
+        <button type="button"
+                class="btn btn-outline-secondary btn-sm"
+                id="promocao-item-adicionar">
+          <i class="bi bi-plus-lg me-1"></i>{% translate "Adicionar produto" %}
+        </button>
         <div class="d-flex gap-2 mt-3">
           <button type="submit" class="btn btn-brand">{% translate "Salvar" %}</button>
           <a class="btn btn-outline-secondary"
@@ -32,3 +63,35 @@
     </div>
   </div>
 {% endblock content %}
+{% block inline_javascript %}
+  <script>
+    window.addEventListener('DOMContentLoaded', () => {
+      const total = document.getElementById('id_itens-TOTAL_FORMS')
+      const linhas = document.getElementById('promocao-itens')
+      const modelo = document.getElementById('promocao-item-vazio')
+
+      // Cada linha aceita um único produto: escolhido um select, os outros
+      // dois da linha ficam desabilitados até ele voltar para vazio.
+      const travarLinha = (linha) => {
+        const selects = [...linha.querySelectorAll('select')]
+        const escolhido = selects.find((select) => select.value)
+        selects.forEach((select) => {
+          select.disabled = Boolean(escolhido) && select !== escolhido
+        })
+      }
+
+      linhas.querySelectorAll('tr').forEach(travarLinha)
+      linhas.addEventListener('change', (event) => {
+        if (event.target.matches('select')) {
+          travarLinha(event.target.closest('tr'))
+        }
+      })
+
+      document.getElementById('promocao-item-adicionar').addEventListener('click', () => {
+        const indice = Number(total.value)
+        linhas.insertAdjacentHTML('beforeend', modelo.innerHTML.replace(/__prefix__/g, indice))
+        total.value = indice + 1
+      })
+    })
+  </script>
+{% endblock inline_javascript %}
