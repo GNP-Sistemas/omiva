@@ -3,10 +3,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.contrib.auth.mixins import PermissionRequiredMixin
 from django.contrib.messages.views import SuccessMessageMixin
+from django.db.models import Q
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 from django.views.generic import DetailView
+from django.views.generic import ListView
 from django.views.generic import RedirectView
 from django.views.generic import UpdateView
 
@@ -66,3 +69,39 @@ class UsuarioRedirectView(LoginRequiredMixin, RedirectView):
 
 
 usuario_redirect_view = UsuarioRedirectView.as_view()
+
+
+class UsuarioListarAdminView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
+    model = Usuario
+    template_name = "usuarios/usuario_listar_admin.html"
+    context_object_name = "usuarios"
+    permission_required = ["usuarios.view_usuario"]
+    paginate_by = 25
+
+    def get_queryset(self) -> QuerySet[Usuario]:
+        queryset = Usuario.objects.order_by("-date_joined", "-pk")
+        self.busca = self.request.GET.get("q", "").strip()
+        if self.busca:
+            queryset = queryset.filter(
+                Q(nome__icontains=self.busca) | Q(email__icontains=self.busca)
+            )
+        return queryset
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["busca"] = self.busca
+        return context
+
+
+class UsuarioDetalharAdminView(LoginRequiredMixin, PermissionRequiredMixin, DetailView):
+    """Perfil de qualquer usuário, somente leitura, para a equipe."""
+
+    model = Usuario
+    template_name = "usuarios/usuario_detalhar_admin.html"
+    context_object_name = "usuario"
+    permission_required = ["usuarios.view_usuario"]
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context.update(dados_perfil(self.object))
+        return context

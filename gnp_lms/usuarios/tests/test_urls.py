@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import pytest
-from django.urls import Resolver404
 from django.urls import resolve
 from django.urls import reverse
 
@@ -11,9 +9,16 @@ def test_meu_perfil():
     assert resolve("/meu-perfil/").view_name == "meu_perfil"
 
 
-def test_rota_antiga_do_perfil_por_id_nao_existe():
-    with pytest.raises(Resolver404):
-        resolve("/usuarios/1/")
+def test_usuario_listar_admin():
+    assert reverse("usuarios:usuario_listar_admin") == "/usuarios/listar/"
+    assert resolve("/usuarios/listar/").view_name == "usuarios:usuario_listar_admin"
+
+
+def test_usuario_detalhar_admin():
+    assert (
+        reverse("usuarios:usuario_detalhar_admin", kwargs={"pk": 1}) == "/usuarios/1/"
+    )
+    assert resolve("/usuarios/1/").view_name == "usuarios:usuario_detalhar_admin"
 
 
 def test_update():

@@ -25,7 +25,11 @@
           {% for pedido in pedidos_recentes %}
             <tr>
               <td>
-                <a href="{% url 'vendas:pedido_detalhar' pedido.pk %}">#{{ pedido.pk }}</a>
+                {% if perfil_proprio or perms.vendas.view_pedido %}
+                  <a href="{% url 'vendas:pedido_detalhar' pedido.pk %}">#{{ pedido.pk }}</a>
+                {% else %}
+                  #{{ pedido.pk }}
+                {% endif %}
               </td>
               <td class="d-none d-sm-table-cell">{{ pedido.data_criacao|date:"d/m/Y" }}</td>
               <td>R$ {{ pedido.preco|floatformat:2 }}</td>
@@ -35,8 +39,10 @@
                 {% endif %}
               </td>
               <td class="text-end d-none d-sm-table-cell">
-                <a class="btn btn-outline-secondary btn-sm"
-                   href="{% url 'vendas:pedido_detalhar' pedido.pk %}">{% translate "Detalhar" %}</a>
+                {% if perfil_proprio or perms.vendas.view_pedido %}
+                  <a class="btn btn-outline-secondary btn-sm"
+                     href="{% url 'vendas:pedido_detalhar' pedido.pk %}">{% translate "Detalhar" %}</a>
+                {% endif %}
               </td>
             </tr>
           {% endfor %}
