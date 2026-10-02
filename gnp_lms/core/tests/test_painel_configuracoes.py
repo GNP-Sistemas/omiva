@@ -6,6 +6,7 @@ from http import HTTPStatus
 
 import pytest
 from django.contrib.admin.models import LogEntry
+from django.contrib.messages import get_messages
 from django.urls import reverse
 from django_celery_beat.models import IntervalSchedule
 from django_celery_beat.models import PeriodicTask
@@ -28,6 +29,10 @@ def superusuario(client):
     usuario = UsuarioFactory(is_staff=True, is_superuser=True)
     client.force_login(usuario)
     return usuario
+
+
+def mensagens(response):
+    return [(m.level_tag, str(m)) for m in get_messages(response.wsgi_request)]
 
 
 def dados_vendas(**alteracoes):
@@ -117,7 +122,9 @@ class TestAbaSistema:
         assert ConfiguracaoSistema.carregar().nome_sistema == "Escola Nova"
         assert ConfiguracaoVendas.carregar().valor_minimo_pedido == vendas_antes
         assert "Escola Nova" in response.content.decode()
-        assert "Configurações de Sistema salvas." in response.content.decode()
+        assert mensagens(response) == [
+            ("success", 'Configurações de "Sistema" salvas com sucesso.')
+        ]
 
     def test_registra_a_alteracao_no_log_do_admin(self, client, superusuario):
         client.post(URL, {"aba": "sistema", "sistema-nome_sistema": "Escola Nova"})
@@ -157,6 +164,9 @@ class TestAbaVendas:
         assert "valor_minimo_pedido" in ativa["form"].errors
         assert ConfiguracaoVendas.carregar().valor_minimo_pedido == Decimal("0.50")
         assert not LogEntry.objects.exists()
+        assert mensagens(response) == [
+            ("danger", "Corrija os erros indicados no formulário.")
+        ]
 
 
 @pytest.fixture
@@ -254,6 +264,9 @@ class TestAbaTarefas:
         assert not ativa["form"].is_valid()
         tarefa_a = PeriodicTask.objects.get(name="teste-a")
         assert tarefa_a.interval.schedule.run_every == timedelta(minutes=10)
+        assert mensagens(response) == [
+            ("danger", "Corrija os erros indicados no formulário.")
+        ]
 
     def test_nao_altera_task_nem_argumentos(self, client, superusuario, tarefas):
         dados = dados_tarefas(tarefas, a={"intervalo": 5})

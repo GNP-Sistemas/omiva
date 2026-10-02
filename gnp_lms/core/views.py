@@ -8,6 +8,7 @@ from django.urls import reverse
 from django.views import View
 
 from gnp_lms.core.configuracoes import abas
+from gnp_lms.core.mixins import MENSAGEM_FORM_INVALIDO
 
 
 class ConfiguracoesView(UserPassesTestMixin, View):
@@ -29,10 +30,13 @@ class ConfiguracoesView(UserPassesTestMixin, View):
             raise Http404
         form = aba.criar_form(request.POST)
         if not form.is_valid():
+            messages.error(request, MENSAGEM_FORM_INVALIDO)
             return self._renderizar(aba.slug, form)
         with transaction.atomic():
             aba.salvar(form, request.user)
-        messages.success(request, f"Configurações de {aba.titulo} salvas.")
+        messages.success(
+            request, f'Configurações de "{aba.titulo}" salvas com sucesso.'
+        )
         return redirect(f"{reverse('core:configuracoes')}?aba={aba.slug}")
 
     def _renderizar(self, slug_ativa, form_enviado=None):
