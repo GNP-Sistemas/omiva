@@ -123,7 +123,7 @@ class TestAbaSistema:
         assert ConfiguracaoVendas.carregar().valor_minimo_pedido == vendas_antes
         assert "Escola Nova" in response.content.decode()
         assert mensagens(response) == [
-            ("success", 'Configurações de "Sistema" salvas com sucesso.')
+            ("success", "Configurações de sistema atualizadas.")
         ]
 
     def test_registra_a_alteracao_no_log_do_admin(self, client, superusuario):
@@ -152,6 +152,9 @@ class TestAbaVendas:
         assert configuracao.valor_minimo_pedido == Decimal("20.00")
         assert configuracao.pedido_prazo_pagamento_horas == 48
         assert ConfiguracaoVendas.objects.count() == 1
+        assert mensagens(response) == [
+            ("success", "Configurações de vendas atualizadas.")
+        ]
 
     def test_rejeita_valor_minimo_abaixo_do_piso_da_stripe_na_propria_aba(
         self, client, superusuario
@@ -250,10 +253,13 @@ class TestAbaTarefas:
         assert LogEntry.objects.get().object_id == str(tarefa_a.pk)
 
     def test_desativar_tarefa(self, client, superusuario, tarefas):
-        client.post(URL, dados_tarefas(tarefas, b={"enabled": None}))
+        response = client.post(URL, dados_tarefas(tarefas, b={"enabled": None}))
 
         assert PeriodicTask.objects.get(name="teste-a").enabled
         assert not PeriodicTask.objects.get(name="teste-b").enabled
+        assert mensagens(response) == [
+            ("success", "Configurações de tarefas atualizadas.")
+        ]
 
     def test_rejeita_intervalo_zero_na_propria_aba(self, client, superusuario, tarefas):
         response = client.post(URL, dados_tarefas(tarefas, a={"intervalo": 0}))
