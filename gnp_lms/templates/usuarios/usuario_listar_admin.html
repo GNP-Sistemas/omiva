@@ -1,0 +1,74 @@
+{% extends "base/base.html" %}
+
+{% load i18n %}
+
+{% block title %}
+  {% translate "Usuários" %}
+{% endblock title %}
+{% block content %}
+  <div class="d-flex justify-content-between align-items-center mb-4">
+    <h1 class="h3 mb-0">{% translate "Usuários" %}</h1>
+  </div>
+  <form method="get" class="mb-4" role="search">
+    <div class="input-group">
+      <input type="search"
+             name="q"
+             value="{{ busca }}"
+             class="form-control"
+             placeholder="{% translate 'Buscar por nome ou e-mail' %}"
+             aria-label="{% translate 'Buscar por nome ou e-mail' %}" />
+      <button class="btn btn-outline-secondary" type="submit">
+        <i class="bi bi-search me-1"></i>{% translate "Buscar" %}
+      </button>
+    </div>
+  </form>
+  {% if usuarios %}
+    <div class="table-responsive mb-4">
+      <table class="table align-middle">
+        <thead>
+          <tr>
+            <th>{% translate "Nome" %}</th>
+            <th>{% translate "E-mail" %}</th>
+            <th>{% translate "Cadastro" %}</th>
+            <th>{% translate "Último acesso" %}</th>
+            <th>{% translate "Situação" %}</th>
+            <th>{% translate "Ações" %}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for usuario in usuarios %}
+            <tr>
+              <td>{{ usuario.nome|default:"—" }}</td>
+              <td class="text-break">{{ usuario.email }}</td>
+              <td>{{ usuario.date_joined|date:"d/m/Y" }}</td>
+              <td>
+                {% if usuario.last_login %}
+                  {{ usuario.last_login|date:"d/m/Y H:i" }}
+                {% else %}
+                  —
+                {% endif %}
+              </td>
+              <td>
+                {% if usuario.is_active %}
+                  <span class="badge text-bg-success">{% translate "Ativo" %}</span>
+                {% else %}
+                  <span class="badge text-bg-secondary">{% translate "Inativo" %}</span>
+                {% endif %}
+                {% if usuario.is_staff %}
+                  <span class="badge text-bg-info">{% translate "Staff" %}</span>
+                {% endif %}
+              </td>
+              <td>
+                <a class="btn btn-outline-secondary btn-sm"
+                   href="{% url 'usuarios:usuario_detalhar_admin' usuario.pk %}">{% translate "Ver perfil" %}</a>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% include "base/_paginacao.html" %}
+  {% else %}
+    <p class="text-muted">{% translate "Nenhum usuário encontrado." %}</p>
+  {% endif %}
+{% endblock content %}
