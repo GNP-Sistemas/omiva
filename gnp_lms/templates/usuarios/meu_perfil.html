@@ -1,0 +1,38 @@
+{% extends "base/base.html" %}
+
+{% load static i18n %}
+
+{% block css %}
+  <link rel="stylesheet" href="{% static 'usuarios/css/perfil.css' %}" />
+{% endblock css %}
+{% block title %}
+  {% translate "Meu perfil" %}
+{% endblock title %}
+{% block content %}
+  <div class="row g-4">
+    <aside class="col-lg-4 col-xl-3">
+      <div class="card shadow-sm">
+        <div class="card-body text-center py-4">{% include "usuarios/partials/_identificacao.html" %}</div>
+        <nav class="list-group list-group-flush perfil-menu"
+             aria-label="{% translate 'Opções da conta' %}">
+          <a class="list-group-item list-group-item-action"
+             href="{% url 'usuarios:update' %}"><i class="bi bi-pencil-square me-2"></i>{% translate "Editar perfil" %}</a>
+          <a class="list-group-item list-group-item-action"
+             href="{% url 'account_email' %}"><i class="bi bi-envelope me-2"></i>{% translate "E-mail" %}</a>
+          <a class="list-group-item list-group-item-action"
+             href="{% url 'mfa_index' %}"><i class="bi bi-shield-lock me-2"></i>{% translate "Dois fatores (MFA)" %}</a>
+          <a class="list-group-item list-group-item-action"
+             href="{% url 'conteudos:aula_usuario_listar' %}"><i class="bi bi-play-circle me-2"></i>{% translate "Minhas aulas" %}</a>
+          <a class="list-group-item list-group-item-action"
+             href="{% url 'vendas:pedido_usuario_listar' %}"><i class="bi bi-receipt me-2"></i>{% translate "Meus pedidos" %}</a>
+        </nav>
+      </div>
+    </aside>
+    <div class="col-lg-8 col-xl-9">
+      {% include "usuarios/partials/_resumo_progresso.html" %}
+      {% include "usuarios/partials/_continuar_estudando.html" with perfil_proprio=True %}
+      {% include "usuarios/partials/_pedidos_recentes.html" with perfil_proprio=True %}
+      {% include "usuarios/partials/_seguranca.html" with perfil_proprio=True %}
+    </div>
+  </div>
+{% endblock content %}

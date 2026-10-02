@@ -1,17 +1,19 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
+import pytest
+from django.urls import Resolver404
 from django.urls import resolve
 from django.urls import reverse
 
-if TYPE_CHECKING:
-    from gnp_lms.usuarios.models import Usuario
+
+def test_meu_perfil():
+    assert reverse("meu_perfil") == "/meu-perfil/"
+    assert resolve("/meu-perfil/").view_name == "meu_perfil"
 
 
-def test_detail(user: Usuario):
-    assert reverse("usuarios:detail", kwargs={"pk": user.pk}) == f"/usuarios/{user.pk}/"
-    assert resolve(f"/usuarios/{user.pk}/").view_name == "usuarios:detail"
+def test_rota_antiga_do_perfil_por_id_nao_existe():
+    with pytest.raises(Resolver404):
+        resolve("/usuarios/1/")
 
 
 def test_update():
