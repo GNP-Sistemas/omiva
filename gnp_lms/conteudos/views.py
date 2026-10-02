@@ -28,6 +28,8 @@ from gnp_lms.conteudos.models import Modulo
 from gnp_lms.conteudos.models import ModuloArquivo
 from gnp_lms.conteudos.models import ModuloUsuario
 from gnp_lms.conteudos.models import Pacote
+from gnp_lms.core.mixins import MensagemFormInvalidoMixin
+from gnp_lms.core.mixins import MensagemSucessoMixin
 
 
 def _gerar_slug_unico_arquivo(nome):
@@ -76,15 +78,20 @@ class ModuloDetalharView(DetailView):
         return context
 
 
-class ModuloCriarView(PermissionRequiredMixin, CreateView):
+class ModuloCriarView(
+    PermissionRequiredMixin, MensagemSucessoMixin, MensagemFormInvalidoMixin, CreateView
+):
     model = Modulo
     template_name = "conteudos/modulo_form.html"
     form_class = ModuloForm
     success_url = reverse_lazy("conteudos:modulo_listar_admin")
     permission_required = ["conteudos.add_modulo"]
+    success_message = 'Módulo "%(objeto)s" criado com sucesso.'
 
 
-class ModuloAtualizarView(PermissionRequiredMixin, UpdateView):
+class ModuloAtualizarView(
+    PermissionRequiredMixin, MensagemFormInvalidoMixin, UpdateView
+):
     model = Modulo
     template_name = "conteudos/modulo_form.html"
     form_class = ModuloForm
@@ -99,6 +106,7 @@ class ModuloAtualizarView(PermissionRequiredMixin, UpdateView):
 
     def form_valid(self, form):
         response = super().form_valid(form)
+        quantidade_removida = 0
         arquivos_remover_ids = self.request.POST.getlist("arquivos_remover")
         if arquivos_remover_ids:
             arquivos_remover = Arquivo.objects.filter(
@@ -107,6 +115,7 @@ class ModuloAtualizarView(PermissionRequiredMixin, UpdateView):
             )
             for arquivo in arquivos_remover:
                 arquivo.arquivo_url.delete(save=False)
+                quantidade_removida += 1
             arquivos_remover.delete()
         arquivos = self.request.FILES.getlist("arquivos")
         if arquivos:
@@ -126,14 +135,23 @@ class ModuloAtualizarView(PermissionRequiredMixin, UpdateView):
                     ModuloArquivo(modulo=self.object, arquivo=arquivo_criado)
                 )
             ModuloArquivo.objects.bulk_create(modulos_arquivos_lista)
+        # Mensagem montada aqui (e não via MensagemSucessoMixin) para poder
+        # informar quantos arquivos foram efetivamente removidos.
+        mensagem = f'Módulo "{self.object}" atualizado com sucesso.'
+        if quantidade_removida == 1:
+            mensagem += " 1 arquivo removido."
+        elif quantidade_removida > 1:
+            mensagem += f" {quantidade_removida} arquivos removidos."
+        messages.success(self.request, mensagem)
         return response
 
 
-class ModuloExcluirView(PermissionRequiredMixin, DeleteView):
+class ModuloExcluirView(PermissionRequiredMixin, MensagemSucessoMixin, DeleteView):
     model = Modulo
     template_name = "conteudos/modulo_excluir.html"
     success_url = reverse_lazy("conteudos:modulo_listar_admin")
     permission_required = ["conteudos.delete_modulo"]
+    success_message = 'Módulo "%(objeto)s" excluído com sucesso.'
 
 
 class ModuloUsuarioListarView(LoginRequiredMixin, ListView):
@@ -178,20 +196,34 @@ class AulaDetalharView(LoginRequiredMixin, AulaUsuarioLiberadoMixin, DetailView)
     context_object_name = "aula"
 
 
-class AulaCriarView(LoginRequiredMixin, PermissionRequiredMixin, CreateView):
+class AulaCriarView(
+    LoginRequiredMixin,
+    PermissionRequiredMixin,
+    MensagemSucessoMixin,
+    MensagemFormInvalidoMixin,
+    CreateView,
+):
     model = Aula
     template_name = "conteudos/aula_form.html"
     form_class = AulaForm
     success_url = reverse_lazy("conteudos:aula_listar_admin")
     permission_required = ["conteudos.add_aula"]
+    success_message = 'Aula "%(objeto)s" criada com sucesso.'
 
 
-class AulaUpdateView(LoginRequiredMixin, PermissionRequiredMixin, UpdateView):
+class AulaUpdateView(
+    LoginRequiredMixin,
+    PermissionRequiredMixin,
+    MensagemSucessoMixin,
+    MensagemFormInvalidoMixin,
+    UpdateView,
+):
     model = Aula
     template_name = "conteudos/aula_form.html"
     form_class = AulaForm
     success_url = reverse_lazy("conteudos:aula_listar_admin")
     permission_required = ["conteudos.change_aula"]
+    success_message = 'Aula "%(objeto)s" atualizada com sucesso.'
 
     def get_initial(self):
         initial = super().get_initial()
@@ -248,11 +280,14 @@ class AulaUpdateView(LoginRequiredMixin, PermissionRequiredMixin, UpdateView):
         return response
 
 
-class AulaExcluirView(LoginRequiredMixin, PermissionRequiredMixin, DeleteView):
+class AulaExcluirView(
+    LoginRequiredMixin, PermissionRequiredMixin, MensagemSucessoMixin, DeleteView
+):
     model = Aula
     template_name = "conteudos/aula_excluir.html"
     success_url = reverse_lazy("conteudos:aula_listar_admin")
     permission_required = ["conteudos.delete_aula"]
+    success_message = 'Aula "%(objeto)s" excluída com sucesso.'
 
 
 class ArquivoListarAdminView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
@@ -262,12 +297,19 @@ class ArquivoListarAdminView(LoginRequiredMixin, PermissionRequiredMixin, ListVi
     permission_required = ["conteudos.view_arquivo"]
 
 
-class ArquivoCriarView(LoginRequiredMixin, PermissionRequiredMixin, CreateView):
+class ArquivoCriarView(
+    LoginRequiredMixin,
+    PermissionRequiredMixin,
+    MensagemSucessoMixin,
+    MensagemFormInvalidoMixin,
+    CreateView,
+):
     model = Arquivo
     template_name = "conteudos/arquivo_form.html"
     form_class = ArquivoForm
     success_url = reverse_lazy("conteudos:arquivo_listar_admin")
     permission_required = ["conteudos.add_arquivo"]
+    success_message = 'Arquivo "%(objeto)s" criado com sucesso.'
 
     def form_valid(self, form):
         response = super().form_valid(form)
@@ -276,12 +318,19 @@ class ArquivoCriarView(LoginRequiredMixin, PermissionRequiredMixin, CreateView):
         return response
 
 
-class ArquivoAtualizarView(LoginRequiredMixin, PermissionRequiredMixin, UpdateView):
+class ArquivoAtualizarView(
+    LoginRequiredMixin,
+    PermissionRequiredMixin,
+    MensagemSucessoMixin,
+    MensagemFormInvalidoMixin,
+    UpdateView,
+):
     model = Arquivo
     template_name = "conteudos/arquivo_form.html"
     form_class = ArquivoForm
     success_url = reverse_lazy("conteudos:arquivo_listar_admin")
     permission_required = ["conteudos.change_arquivo"]
+    success_message = 'Arquivo "%(objeto)s" atualizado com sucesso.'
 
     def get_initial(self):
         initial = super().get_initial()
@@ -297,11 +346,14 @@ class ArquivoAtualizarView(LoginRequiredMixin, PermissionRequiredMixin, UpdateVi
         return response
 
 
-class ArquivoExcluirView(LoginRequiredMixin, PermissionRequiredMixin, DeleteView):
+class ArquivoExcluirView(
+    LoginRequiredMixin, PermissionRequiredMixin, MensagemSucessoMixin, DeleteView
+):
     model = Arquivo
     template_name = "conteudos/arquivo_excluir.html"
     success_url = reverse_lazy("conteudos:arquivo_listar_admin")
     permission_required = ["conteudos.delete_arquivo"]
+    success_message = 'Arquivo "%(objeto)s" excluído com sucesso.'
 
     def form_valid(self, form):
         self.object.arquivo_url.delete(save=False)
@@ -329,23 +381,35 @@ class PacoteItensMixin:
 
 
 class PacoteCriarView(
-    LoginRequiredMixin, PermissionRequiredMixin, PacoteItensMixin, CreateView
+    LoginRequiredMixin,
+    PermissionRequiredMixin,
+    MensagemSucessoMixin,
+    MensagemFormInvalidoMixin,
+    PacoteItensMixin,
+    CreateView,
 ):
     model = Pacote
     template_name = "conteudos/pacote_form.html"
     form_class = PacoteForm
     success_url = reverse_lazy("conteudos:pacote_listar_admin")
     permission_required = ["conteudos.add_pacote"]
+    success_message = 'Pacote "%(objeto)s" criado com sucesso.'
 
 
 class PacoteAtualizarView(
-    LoginRequiredMixin, PermissionRequiredMixin, PacoteItensMixin, UpdateView
+    LoginRequiredMixin,
+    PermissionRequiredMixin,
+    MensagemSucessoMixin,
+    MensagemFormInvalidoMixin,
+    PacoteItensMixin,
+    UpdateView,
 ):
     model = Pacote
     template_name = "conteudos/pacote_form.html"
     form_class = PacoteForm
     success_url = reverse_lazy("conteudos:pacote_listar_admin")
     permission_required = ["conteudos.change_pacote"]
+    success_message = 'Pacote "%(objeto)s" atualizado com sucesso.'
 
     def get_initial(self):
         initial = super().get_initial()
@@ -354,11 +418,14 @@ class PacoteAtualizarView(
         return initial
 
 
-class PacoteExcluirView(LoginRequiredMixin, PermissionRequiredMixin, DeleteView):
+class PacoteExcluirView(
+    LoginRequiredMixin, PermissionRequiredMixin, MensagemSucessoMixin, DeleteView
+):
     model = Pacote
     template_name = "conteudos/pacote_excluir.html"
     success_url = reverse_lazy("conteudos:pacote_listar_admin")
     permission_required = ["conteudos.delete_pacote"]
+    success_message = 'Pacote "%(objeto)s" excluído com sucesso.'
 
     def form_valid(self, form):
         try:

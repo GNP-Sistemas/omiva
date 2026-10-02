@@ -110,3 +110,9 @@ html {
   font-size: 1.5rem;
   box-shadow: 0 0.5rem 1.25rem rgba(0, 0, 0, 0.25);
 }
+
+/* Toasts de mensagens: abaixo da navbar e acima do conteúdo/modais. */
+.mensagens-toast {
+  margin-top: 4rem;
+  z-index: 1090;
+}

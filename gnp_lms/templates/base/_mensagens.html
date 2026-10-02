@@ -1,0 +1,26 @@
+{% comment %}
+  Mensagens do django.contrib.messages como toasts do Bootstrap. Fica fora do
+  block body do base.html para aparecer também nos layouts que o sobrescrevem
+  (allauth). base.js abre os toasts; success/info/debug fecham sozinhos,
+  warning/error só pelo botão.
+{% endcomment %}
+{% load i18n %}
+
+{% if messages %}
+  <div class="toast-container position-fixed top-0 end-0 p-3 mensagens-toast"
+       id="mensagens">
+    {% for message in messages %}
+      <div class="toast align-items-center border-0 text-bg-{{ message.level_tag|default:'info' }}"
+           {% if message.level_tag == "danger" or message.level_tag == "warning" %} role="alert" aria-live="assertive" data-bs-autohide="false" {% else %} role="status" aria-live="polite" data-bs-delay="5000" {% endif %}
+           aria-atomic="true">
+        <div class="d-flex">
+          <div class="toast-body">{{ message }}</div>
+          <button type="button"
+                  class="btn-close {% if message.level_tag != 'warning' %}btn-close-white{% endif %} me-2 m-auto"
+                  data-bs-dismiss="toast"
+                  aria-label="{% translate "Fechar" %}"></button>
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+{% endif %}

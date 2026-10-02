@@ -150,17 +150,6 @@
       {% endblock hero %}
       <main class="flex-grow-1">
         <div class="container py-4">
-          {% if messages %}
-            {% for message in messages %}
-              <div class="alert alert-dismissible {% if message.tags %}alert-{{ message.tags }}{% endif %}">
-                {{ message }}
-                <button type="button"
-                        class="btn-close"
-                        data-bs-dismiss="alert"
-                        aria-label="Close"></button>
-              </div>
-            {% endfor %}
-          {% endif %}
           {% block main %}
             {% block content %}
             {% endblock content %}
@@ -203,6 +192,7 @@
         </div>
       </footer>
     {% endblock body %}
+    {% include "base/_mensagens.html" %}
     {% block modal %}
       {% include "vendas/_carrinho_modal.html" %}
     {% endblock modal %}

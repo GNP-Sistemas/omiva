@@ -10,6 +10,7 @@ from django.views.generic import DetailView
 from django.views.generic import RedirectView
 from django.views.generic import UpdateView
 
+from gnp_lms.core.mixins import MensagemFormInvalidoMixin
 from gnp_lms.usuarios.models import Usuario
 
 if TYPE_CHECKING:
@@ -25,10 +26,15 @@ class UsuarioDetailView(LoginRequiredMixin, DetailView):
 usuario_detail_view = UsuarioDetailView.as_view()
 
 
-class UsuarioUpdateView(LoginRequiredMixin, SuccessMessageMixin, UpdateView):
+class UsuarioUpdateView(
+    LoginRequiredMixin,
+    SuccessMessageMixin,
+    MensagemFormInvalidoMixin,
+    UpdateView,
+):
     model = Usuario
     fields = ["nome"]
-    success_message = _("Informação atualizada com sucesso!")
+    success_message = _("Perfil atualizado com sucesso.")
 
     def get_success_url(self) -> str:
         assert self.request.user.is_authenticated  # type guard
