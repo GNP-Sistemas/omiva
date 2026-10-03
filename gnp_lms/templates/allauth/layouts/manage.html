@@ -1,10 +1,17 @@
-{% extends "base/base.html" %}
+{% extends "usuarios/perfil_base.html" %}
 
+{% comment %}
+  Telas de gerenciamento do allauth (e-mail, senha, MFA) dentro do layout do
+  perfil. O título (element h1) vira o cabeçalho do card: ver
+  allauth/elements/h1__manage.html.
+{% endcomment %}
 {% block title %}
   {% block head_title %}
   {% endblock head_title %}
 {% endblock title %}
-{% block main %}
-  {% block content %}
-  {% endblock content %}
-{% endblock main %}
+{% block perfil_conteudo %}
+  <section class="card shadow-sm perfil-gerenciar">
+    {% block content %}
+    {% endblock content %}
+  </section>
+{% endblock perfil_conteudo %}
