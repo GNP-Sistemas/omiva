@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from dataclasses import field
 from datetime import timedelta
 
 from django import forms
@@ -58,16 +59,20 @@ def _registrar_log(usuario, objeto, form):
 @dataclass(frozen=True)
 class AbaConfiguracao:
     """Aba que edita um ConfiguracaoSingleton com todos os seus campos, com
-    rótulos, ajudas e validators vindos do modelo."""
+    rótulos, ajudas e validators vindos do modelo. `widgets` troca o
+    widget padrão de campos específicos."""
 
     slug: str
     titulo: str
     ordem: int
     modelo: type
     template_name: str = "core/configuracoes/_aba_formulario.html"
+    widgets: dict = field(default_factory=dict)
 
     def criar_form(self, data=None):
-        form_class = modelform_factory(self.modelo, fields="__all__")
+        form_class = modelform_factory(
+            self.modelo, fields="__all__", widgets=self.widgets
+        )
         return form_class(data, instance=self.modelo.carregar(), prefix=self.slug)
 
     def salvar(self, form, usuario):
@@ -178,7 +183,17 @@ class AbaTarefas:
 
 registrar_aba(
     AbaConfiguracao(
-        slug="sistema", titulo="Sistema", ordem=10, modelo=ConfiguracaoSistema
+        slug="sistema",
+        titulo="Sistema",
+        ordem=10,
+        modelo=ConfiguracaoSistema,
+        widgets={
+            "cor_primaria": forms.TextInput(
+                attrs={"type": "color", "class": "form-control-color"}
+            ),
+            "login_subtitulo": forms.Textarea(attrs={"rows": 3}),
+            "rodape_descricao": forms.Textarea(attrs={"rows": 3}),
+        },
     )
 )
 registrar_aba(
