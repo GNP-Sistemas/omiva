@@ -7,6 +7,7 @@ from http import HTTPStatus
 import pytest
 from django.contrib.admin.models import LogEntry
 from django.contrib.messages import get_messages
+from django.forms.models import model_to_dict
 from django.urls import reverse
 from django_celery_beat.models import IntervalSchedule
 from django_celery_beat.models import PeriodicTask
@@ -33,6 +34,13 @@ def superusuario(client):
 
 def mensagens(response):
     return [(m.level_tag, str(m)) for m in get_messages(response.wsgi_request)]
+
+
+def dados_sistema(**alteracoes):
+    """POST da aba Sistema com os valores atuais, trocando só `alteracoes`."""
+    dados = model_to_dict(ConfiguracaoSistema.carregar(), exclude=["id"])
+    dados.update(alteracoes)
+    return {"aba": "sistema", **{f"sistema-{c}": v for c, v in dados.items()}}
 
 
 def dados_vendas(**alteracoes):
@@ -115,7 +123,7 @@ class TestAbaSistema:
         vendas_antes = ConfiguracaoVendas.carregar().valor_minimo_pedido
 
         response = client.post(
-            URL, {"aba": "sistema", "sistema-nome_sistema": "Escola Nova"}, follow=True
+            URL, dados_sistema(nome_sistema="Escola Nova"), follow=True
         )
 
         assert response.redirect_chain[-1][0] == f"{URL}?aba=sistema"
@@ -127,7 +135,7 @@ class TestAbaSistema:
         ]
 
     def test_registra_a_alteracao_no_log_do_admin(self, client, superusuario):
-        client.post(URL, {"aba": "sistema", "sistema-nome_sistema": "Escola Nova"})
+        client.post(URL, dados_sistema(nome_sistema="Escola Nova"))
 
         log = LogEntry.objects.get()
         assert log.user == superusuario
@@ -135,9 +143,55 @@ class TestAbaSistema:
         assert "Nome do sistema" in log.get_change_message()
 
     def test_salvar_sem_alterar_nada_nao_registra_log(self, client, superusuario):
-        client.post(URL, {"aba": "sistema", "sistema-nome_sistema": "MJ Cursos"})
+        client.post(URL, dados_sistema())
 
         assert not LogEntry.objects.exists()
+
+    def test_cor_principal_usa_o_seletor_de_cor(self, client, superusuario):
+        response = client.get(URL)
+
+        assert 'type="color"' in response.content.decode()
+
+    @pytest.mark.parametrize(
+        "cor", ["red", "#12345", "#1234567", "#123456; }</style>", "#12345g"]
+    )
+    def test_rejeita_cor_fora_do_formato_hexadecimal(self, client, superusuario, cor):
+        response = client.post(URL, dados_sistema(cor_primaria=cor))
+
+        ativa = next(item for item in response.context["abas"] if item["ativa"])
+        assert response.status_code == HTTPStatus.OK
+        assert "cor_primaria" in ativa["form"].errors
+        assert ConfiguracaoSistema.carregar().cor_primaria == "#4c1d95"
+        assert not LogEntry.objects.exists()
+
+    def test_alterar_cor_e_textos_muda_home_login_e_rodape(self, client, superusuario):
+        client.post(
+            URL,
+            dados_sistema(
+                cor_primaria="#0a5c36",
+                login_titulo="Titulo do login",
+                login_subtitulo="Subtitulo do login",
+                home_titulo="Titulo da home",
+                home_subtitulo="Subtitulo da home",
+                rodape_descricao="Descricao do rodape",
+                email_contato="fale@escola.com.br",
+                rodape_direitos="Direitos da escola.",
+            ),
+        )
+
+        home = client.get(reverse("paginas:home")).content.decode()
+        client.logout()
+        login = client.get(reverse("account_login")).content.decode()
+
+        assert "--brand-color: #0a5c36;" in home
+        assert "Titulo da home" in home
+        assert "Subtitulo da home" in home
+        assert "Descricao do rodape" in home
+        assert 'href="mailto:fale@escola.com.br"' in home
+        assert "Direitos da escola." in home
+        assert "Titulo do login" in login
+        assert "Subtitulo do login" in login
+        assert "--brand-color: #0a5c36;" in login
 
 
 class TestAbaVendas:

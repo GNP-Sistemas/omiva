@@ -20,12 +20,10 @@
           <div class="d-flex justify-content-center text-white">
             <div class="col-12 col-xl-9">
               <a class="entrada-marca d-inline-flex align-items-center text-white text-decoration-none mb-md-4"
-                 href="{% url 'paginas:home' %}"><i class="bi bi-mortarboard-fill me-2"></i>{{ nome_sistema }}</a>
+                 href="{% url 'paginas:home' %}"><i class="bi bi-mortarboard-fill me-2"></i>{{ sistema.nome_sistema }}</a>
               <hr class="entrada-divisor mb-4 d-none d-md-block" />
-              <p class="h1 mb-4 d-none d-md-block">{% translate "Conhecimento prático para você se destacar na carreira." %}</p>
-              <p class="lead mb-5 entrada-lead d-none d-md-block">
-                {% translate "Aulas em vídeo, materiais de apoio e acompanhamento do seu progresso, tudo em um só lugar." %}
-              </p>
+              <p class="h1 mb-4 d-none d-md-block">{{ sistema.login_titulo }}</p>
+              <p class="lead mb-5 entrada-lead d-none d-md-block">{{ sistema.login_subtitulo|linebreaksbr }}</p>
               <i class="bi bi-grip-horizontal entrada-grip d-none d-md-inline-block"
                  aria-hidden="true"></i>
             </div>

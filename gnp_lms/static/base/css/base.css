@@ -33,10 +33,12 @@ body.modal-open {
 
 /* ---- Identidade visual do site de cursos ---- */
 
+/* --brand-color é sobrescrita em base.html com a cor do painel de
+   configurações; as variantes derivam dela. */
 :root {
   --brand-color: #4c1d95;
-  --brand-color-dark: #3b1670;
-  --brand-color-light: #7c3aed;
+  --brand-color-dark: color-mix(in srgb, var(--brand-color) 78%, black);
+  --brand-color-light: color-mix(in srgb, var(--brand-color) 75%, white);
 }
 
 .bg-brand {

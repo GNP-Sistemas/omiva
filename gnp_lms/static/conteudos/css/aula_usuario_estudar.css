@@ -39,7 +39,7 @@
 
 .curriculo-item.active,
 .curriculo-item.active:hover {
-    background-color: rgba(76, 29, 149, 0.08);
+    background-color: color-mix(in srgb, var(--brand-color) 8%, transparent);
     border-left-color: var(--brand-color);
     color: var(--brand-color);
     font-weight: 600;

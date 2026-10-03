@@ -4,12 +4,58 @@ from decimal import Decimal
 from http import HTTPStatus
 
 import pytest
+from django.core.exceptions import ValidationError
 from django.urls import reverse
 
+from gnp_lms.core.models import ConfiguracaoSistema
 from gnp_lms.core.models import ConfiguracaoVendas
 from gnp_lms.usuarios.tests.factories import UsuarioFactory
 
 pytestmark = pytest.mark.django_db
+
+
+class TestConfiguracaoSistema:
+    def test_defaults_reproduzem_o_visual_anterior(self):
+        configuracao = ConfiguracaoSistema.carregar()
+
+        assert configuracao.cor_primaria == "#4c1d95"
+        assert configuracao.login_titulo == (
+            "Conhecimento prático para você se destacar na carreira."
+        )
+        assert configuracao.login_subtitulo == (
+            "Aulas em vídeo, materiais de apoio e acompanhamento do seu "
+            "progresso, tudo em um só lugar."
+        )
+        assert configuracao.home_titulo == (
+            "Aprenda no seu ritmo, com quem entende do assunto"
+        )
+        assert configuracao.home_subtitulo == (
+            "Módulos, arquivos e kits para você evoluir na carreira."
+        )
+        assert configuracao.rodape_descricao == (
+            "Cursos online com aulas em vídeo, materiais de apoio e "
+            "acompanhamento do seu progresso."
+        )
+        assert configuracao.email_contato == "contato@mjcursos.com.br"
+        assert configuracao.rodape_direitos == "Todos os direitos reservados."
+
+    @pytest.mark.parametrize("cor", ["#4c1d95", "#A1B2C3"])
+    def test_aceita_cor_hexadecimal(self, cor):
+        configuracao = ConfiguracaoSistema.carregar()
+        configuracao.cor_primaria = cor
+
+        configuracao.full_clean()
+
+    @pytest.mark.parametrize(
+        "cor", ["red", "#12345", "#123456; }</style>", "#123456\n"]
+    )
+    def test_rejeita_cor_fora_do_formato(self, cor):
+        configuracao = ConfiguracaoSistema.carregar()
+        configuracao.cor_primaria = cor
+
+        with pytest.raises(ValidationError) as erro:
+            configuracao.full_clean()
+        assert "cor_primaria" in erro.value.message_dict
 
 
 class TestConfiguracaoVendas:
