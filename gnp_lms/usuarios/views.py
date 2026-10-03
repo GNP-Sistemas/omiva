@@ -2,6 +2,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from allauth.account.views import password_change
+from allauth.account.views import password_set
+from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.mixins import PermissionRequiredMixin
 from django.contrib.messages.views import SuccessMessageMixin
@@ -53,7 +56,7 @@ class UsuarioUpdateView(
     success_message = _("Perfil atualizado com sucesso.")
 
     def get_success_url(self) -> str:
-        return reverse("meu_perfil")
+        return reverse("meu_perfil_editar")
 
     def get_object(self, queryset: QuerySet | None = None) -> Usuario:
         assert self.request.user.is_authenticated  # type guard
@@ -61,6 +64,15 @@ class UsuarioUpdateView(
 
 
 usuario_update_view = UsuarioUpdateView.as_view()
+
+
+@login_required
+def senha_view(request, *args, **kwargs):
+    """/meu-perfil/senha/: troca a senha de quem tem uma e define a de quem
+    não tem (cadastro por login social), com as views do allauth."""
+    if request.user.has_usable_password():
+        return password_change(request, *args, **kwargs)
+    return password_set(request, *args, **kwargs)
 
 
 class UsuarioRedirectView(LoginRequiredMixin, RedirectView):

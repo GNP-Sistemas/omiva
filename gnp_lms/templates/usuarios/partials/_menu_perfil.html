@@ -1,0 +1,10 @@
+{% load i18n %}
+
+<nav class="list-group list-group-flush perfil-menu"
+     aria-label="{% translate 'Opções da conta' %}">
+  {% for item in itens %}
+    <a class="list-group-item list-group-item-action{% if item.ativo %} active{% endif %}"
+       href="{{ item.url }}"
+       {% if item.ativo %}aria-current="page"{% endif %}><i class="bi {{ item.icone }} me-2"></i>{{ item.rotulo }}</a>
+  {% endfor %}
+</nav>
