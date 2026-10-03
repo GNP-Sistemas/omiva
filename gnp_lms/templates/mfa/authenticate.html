@@ -1,0 +1,44 @@
+{% extends "mfa/base_entrance.html" %}
+
+{% load i18n %}
+
+{% block head_title %}
+  {% translate "Verificação em duas etapas" %}
+{% endblock head_title %}
+{% block content %}
+  <div class="mb-4">
+    <h1 class="h3">{% translate "Verificação em duas etapas" %}</h1>
+    <p class="fs-6 text-secondary m-0">
+      {% translate "Sua conta é protegida por autenticação em dois fatores. Digite o código do seu aplicativo autenticador ou um código de recuperação." %}
+    </p>
+  </div>
+  {% url 'mfa_authenticate' as action_url %}
+  <form method="post" action="{{ action_url }}" novalidate>
+    {% csrf_token %}
+    {% for erro in form.non_field_errors %}
+      <div class="alert alert-danger" role="alert">{{ erro }}</div>
+    {% endfor %}
+    <div class="form-floating mb-4">
+      <input type="text"
+             class="form-control{% if form.code.errors %} is-invalid{% endif %}"
+             name="{{ form.code.html_name }}"
+             id="{{ form.code.auto_id }}"
+             placeholder="123456"
+             autocomplete="one-time-code"
+             required
+             autofocus />
+      <label for="{{ form.code.auto_id }}">{% translate "Código" %}</label>
+      {% for erro in form.code.errors %}<div class="invalid-feedback">{{ erro }}</div>{% endfor %}
+    </div>
+    <div class="d-grid">
+      <button class="btn btn-brand btn-lg" type="submit">{% translate "Verificar" %}</button>
+    </div>
+  </form>
+  <form method="post"
+        action="{% url 'account_logout' %}"
+        class="mt-4 text-center text-md-end">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{% url 'account_login' %}" />
+    <button type="submit" class="btn btn-link p-0 text-secondary">{% translate "Cancelar e voltar ao login" %}</button>
+  </form>
+{% endblock content %}

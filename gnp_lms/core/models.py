@@ -32,7 +32,7 @@ class ConfiguracaoSistema(ConfiguracaoSingleton):
 
     nome_sistema = models.CharField(
         max_length=255,
-        default="JM Cursos",
+        default="MJ Cursos",
         verbose_name="Nome do sistema",
         help_text="Exibido no título das páginas e na barra de navegação.",
     )
