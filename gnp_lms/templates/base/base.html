@@ -8,7 +8,7 @@
     <meta http-equiv="x-ua-compatible" content="ie=edge" />
     <title>
       {% block title %}
-        {{ nome_sistema }}
+        {{ sistema.nome_sistema }}
       {% endblock title %}
     </title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -27,6 +27,12 @@
     <!-- Your stuff: Third-party CSS libraries go here -->
     <!-- This file stores project-specific CSS -->
     <link href="{% static 'base/css/base.css' %}" rel="stylesheet" />
+    {# cor_primaria só aceita #RRGGBB (validada no modelo), por isso é seguro interpolá-la no CSS. #}
+    <style>
+      :root {
+        --brand-color: {{ sistema.cor_primaria }};
+      }
+    </style>
     {% block css %}
     {% endblock css %}
     <!--  Le javascript
@@ -47,7 +53,7 @@
       <header>
         <nav class="navbar navbar-expand-md navbar-dark bg-brand shadow-sm">
           <div class="container">
-            <a class="navbar-brand fw-bold" href="{% url 'paginas:home' %}"><i class="bi bi-mortarboard-fill me-1"></i>{{ nome_sistema }}</a>
+            <a class="navbar-brand fw-bold" href="{% url 'paginas:home' %}"><i class="bi bi-mortarboard-fill me-1"></i>{{ sistema.nome_sistema }}</a>
             <button class="navbar-toggler"
                     type="button"
                     data-bs-toggle="collapse"
@@ -167,10 +173,8 @@
         <div class="container">
           <div class="row gy-4">
             <div class="col-md-4">
-              <h5 class="fw-bold"><i class="bi bi-mortarboard-fill me-1"></i>{{ nome_sistema }}</h5>
-              <p class="text-secondary">
-                {% translate 'Cursos online com aulas em vídeo, materiais de apoio e acompanhamento do seu progresso.' %}
-              </p>
+              <h5 class="fw-bold"><i class="bi bi-mortarboard-fill me-1"></i>{{ sistema.nome_sistema }}</h5>
+              <p class="text-secondary">{{ sistema.rodape_descricao|linebreaksbr }}</p>
             </div>
             <div class="col-md-4">
               <h6 class="text-uppercase fw-bold">{% translate 'Links' %}</h6>
@@ -187,14 +191,14 @@
               <h6 class="text-uppercase fw-bold">{% translate 'Contato' %}</h6>
               <ul class="list-unstyled text-secondary">
                 <li>
-                  <i class="bi bi-envelope me-1"></i>contato@jmcursos.com.br
+                  <a class="footer-link" href="mailto:{{ sistema.email_contato }}"><i class="bi bi-envelope me-1"></i>{{ sistema.email_contato }}</a>
                 </li>
               </ul>
             </div>
           </div>
           <hr class="border-secondary" />
           <p class="text-center text-secondary small mb-0">
-            © {% now 'Y' %} {{ nome_sistema }}. {% translate 'Todos os direitos reservados.' %}
+            © {% now 'Y' %} {{ sistema.nome_sistema }}. {{ sistema.rodape_direitos }}
           </p>
         </div>
       </footer>

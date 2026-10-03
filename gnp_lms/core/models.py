@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 from django.core.validators import MinValueValidator
+from django.core.validators import RegexValidator
 from django.db import models
 
 
@@ -28,6 +29,16 @@ class ConfiguracaoSistema(ConfiguracaoSingleton):
     Attributes:
         nome_sistema (str): Nome exibido no título das páginas e na barra de
             navegação.
+        cor_primaria (str): Cor da marca (#RRGGBB), base da variável CSS
+            `--brand-color`; as variantes clara e escura derivam dela.
+        login_titulo (str): Frase de destaque no painel colorido das telas de
+            entrada (login, verificação em duas etapas).
+        login_subtitulo (str): Texto abaixo de `login_titulo`.
+        home_titulo (str): Título do hero da página inicial.
+        home_subtitulo (str): Texto abaixo de `home_titulo`.
+        rodape_descricao (str): Descrição sob o nome do sistema no rodapé.
+        email_contato (str): E-mail da coluna "Contato" do rodapé.
+        rodape_direitos (str): Texto da linha de copyright do rodapé.
     """
 
     nome_sistema = models.CharField(
@@ -35,6 +46,64 @@ class ConfiguracaoSistema(ConfiguracaoSingleton):
         default="MJ Cursos",
         verbose_name="Nome do sistema",
         help_text="Exibido no título das páginas e na barra de navegação.",
+    )
+    # Vai direto para um <style> em base.html: o formato estrito é o que
+    # impede injeção de CSS/HTML.
+    cor_primaria = models.CharField(
+        max_length=7,
+        default="#4c1d95",
+        validators=[
+            RegexValidator(
+                r"\A#[0-9a-fA-F]{6}\Z",
+                "Informe uma cor no formato #RRGGBB.",
+            )
+        ],
+        verbose_name="Cor principal",
+        help_text=(
+            "Usada na barra de navegação, nos botões e nos destaques. O texto "
+            "sobre ela é branco, então escolha uma cor escura o bastante."
+        ),
+    )
+    login_titulo = models.CharField(
+        max_length=255,
+        default="Conhecimento prático para você se destacar na carreira.",
+        verbose_name="Título da tela de login",
+        help_text="Frase de destaque no painel colorido das telas de entrada.",
+    )
+    login_subtitulo = models.TextField(
+        default=(
+            "Aulas em vídeo, materiais de apoio e acompanhamento do seu "
+            "progresso, tudo em um só lugar."
+        ),
+        verbose_name="Subtítulo da tela de login",
+    )
+    home_titulo = models.CharField(
+        max_length=255,
+        default="Aprenda no seu ritmo, com quem entende do assunto",
+        verbose_name="Título da página inicial",
+    )
+    home_subtitulo = models.CharField(
+        max_length=255,
+        default="Módulos, arquivos e kits para você evoluir na carreira.",
+        verbose_name="Subtítulo da página inicial",
+    )
+    rodape_descricao = models.TextField(
+        default=(
+            "Cursos online com aulas em vídeo, materiais de apoio e "
+            "acompanhamento do seu progresso."
+        ),
+        verbose_name="Descrição no rodapé",
+    )
+    email_contato = models.EmailField(
+        default="contato@mjcursos.com.br",
+        verbose_name="E-mail de contato",
+        help_text="Exibido na coluna Contato do rodapé.",
+    )
+    rodape_direitos = models.CharField(
+        max_length=255,
+        default="Todos os direitos reservados.",
+        verbose_name="Texto de direitos no rodapé",
+        help_text="Exibido depois de “© ano nome do sistema.”",
     )
 
     class Meta:
