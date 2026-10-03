@@ -3,7 +3,6 @@ from typing import ClassVar
 from django.contrib.auth.models import AbstractUser
 from django.db.models import CharField
 from django.db.models import EmailField
-from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 
 from .managers import UserManager
@@ -28,11 +27,13 @@ class Usuario(AbstractUser):
 
     objects: ClassVar[UserManager] = UserManager()
 
-    def get_absolute_url(self) -> str:
-        """Get URL for user's detail view.
-
-        Returns:
-            str: URL for user detail.
-
-        """
-        return reverse("usuarios:detail", kwargs={"pk": self.id})
+    @property
+    def iniciais(self) -> str:
+        """Iniciais do primeiro e do último nome, para o avatar do perfil.
+        Sem nome, usa a primeira letra do e-mail."""
+        partes = self.nome.split()
+        if not partes:
+            return self.email[:1].upper()
+        if len(partes) == 1:
+            return partes[0][:1].upper()
+        return (partes[0][:1] + partes[-1][:1]).upper()

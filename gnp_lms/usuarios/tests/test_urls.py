@@ -1,17 +1,24 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
 from django.urls import resolve
 from django.urls import reverse
 
-if TYPE_CHECKING:
-    from gnp_lms.usuarios.models import Usuario
+
+def test_meu_perfil():
+    assert reverse("meu_perfil") == "/meu-perfil/"
+    assert resolve("/meu-perfil/").view_name == "meu_perfil"
 
 
-def test_detail(user: Usuario):
-    assert reverse("usuarios:detail", kwargs={"pk": user.pk}) == f"/usuarios/{user.pk}/"
-    assert resolve(f"/usuarios/{user.pk}/").view_name == "usuarios:detail"
+def test_usuario_listar_admin():
+    assert reverse("usuarios:usuario_listar_admin") == "/usuarios/listar/"
+    assert resolve("/usuarios/listar/").view_name == "usuarios:usuario_listar_admin"
+
+
+def test_usuario_detalhar_admin():
+    assert (
+        reverse("usuarios:usuario_detalhar_admin", kwargs={"pk": 1}) == "/usuarios/1/"
+    )
+    assert resolve("/usuarios/1/").view_name == "usuarios:usuario_detalhar_admin"
 
 
 def test_update():

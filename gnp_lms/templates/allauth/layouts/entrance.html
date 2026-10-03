@@ -1,21 +1,49 @@
 {% extends "base/base.html" %}
 
-{% load i18n %}
+{% load static i18n %}
 
-{% block bodyclass %}bg-light{% endblock bodyclass %}
-{% block css %}{{ block.super }}{% endblock css %}
+{% block bodyclass %}bg-brand{% endblock bodyclass %}
+{% block css %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'usuarios/css/entrada.css' %}" />
+{% endblock css %}
 {% block title %}
   {% block head_title %}
-    {% trans "Sign In" %}
+    {% translate "Entrar" %}
   {% endblock head_title %}
 {% endblock title %}
 {% block body %}
-  <div class="d-flex justify-content-center h-100 py-4">
-    <div class="col-md-4 py-4 my-4 px-4">
-      {% block content %}
-      {% endblock content %}
-      {% block extra_body %}
-      {% endblock extra_body %}
+  <main class="entrada flex-grow-1 d-flex align-items-center py-4 py-md-5">
+    <div class="container">
+      <div class="row gy-4 align-items-center">
+        <div class="col-12 col-md-6 col-xl-7">
+          <div class="d-flex justify-content-center text-white">
+            <div class="col-12 col-xl-9">
+              <a class="entrada-marca d-inline-flex align-items-center text-white text-decoration-none mb-md-4"
+                 href="{% url 'paginas:home' %}"><i class="bi bi-mortarboard-fill me-2"></i>{{ nome_sistema }}</a>
+              <hr class="entrada-divisor mb-4 d-none d-md-block" />
+              <p class="h1 mb-4 d-none d-md-block">{% translate "Conhecimento prático para você se destacar na carreira." %}</p>
+              <p class="lead mb-5 entrada-lead d-none d-md-block">
+                {% translate "Aulas em vídeo, materiais de apoio e acompanhamento do seu progresso, tudo em um só lugar." %}
+              </p>
+              <i class="bi bi-grip-horizontal entrada-grip d-none d-md-inline-block"
+                 aria-hidden="true"></i>
+            </div>
+          </div>
+        </div>
+        <div class="col-12 col-md-6 col-xl-5">
+          <div class="card border-0 rounded-4 shadow">
+            <div class="card-body p-3 p-md-4 p-xl-5">
+              {% block content %}
+              {% endblock content %}
+              {% block extra_body %}
+              {% endblock extra_body %}
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
-  </div>
+  </main>
 {% endblock body %}
+{% block modal %}
+{% endblock modal %}

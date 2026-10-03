@@ -14,6 +14,21 @@
 
 html {
     height: 100vh;
+    /* Junto com o width: 100vw do body, a barra de rolagem passa a ficar por
+       cima da página em vez de encolhê-la. */
+    overflow-x: hidden;
+}
+
+/* 100vw inclui a largura da barra de rolagem: a página tem sempre a largura
+   da janela, então navbar e conteúdo não mudam entre páginas curtas e longas. */
+body {
+    width: 100vw;
+}
+
+/* Como a página não encolhe com a barra, a compensação que o Bootstrap aplica
+   ao abrir um modal (padding-right inline no body) a deslocaria. */
+body.modal-open {
+    padding-right: 0 !important;
 }
 
 /* ---- Identidade visual do site de cursos ---- */

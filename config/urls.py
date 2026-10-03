@@ -5,12 +5,15 @@ from django.urls import include
 from django.urls import path
 from django.views import defaults as default_views
 
+from gnp_lms.usuarios.views import usuario_perfil_view
+
 urlpatterns = [
     path("", include("gnp_lms.paginas.urls")),
     # Django Admin, use {% url 'admin:index' %}
     path(settings.ADMIN_URL, admin.site.urls),
     # User management
     path("usuarios/", include("gnp_lms.usuarios.urls")),
+    path("meu-perfil/", usuario_perfil_view, name="meu_perfil"),
     path("contas/", include("allauth.urls")),
     # Your stuff: custom urls includes go here
     path("conteudos/", include("gnp_lms.conteudos.urls")),

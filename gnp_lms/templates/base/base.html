@@ -90,12 +90,19 @@
                           <hr class="dropdown-divider" />
                         </li>
                         <li><a class="dropdown-item" href="{% url 'vendas:pedido_admin_criar' %}">{% translate 'Criar pedido (admin)' %}</a></li>
+                        {% if perms.usuarios.view_usuario %}
+                          <li>
+                            <hr class="dropdown-divider" />
+                          </li>
+                          <li><a class="dropdown-item"
+   href="{% url 'usuarios:usuario_listar_admin' %}">{% translate 'Usuários' %}</a></li>
+                        {% endif %}
                       </ul>
                     </li>
                   {% endif %}
                   {% if request.user.is_superuser %}
                     <li class="nav-item">
-                      <a class="nav-link" href="{% url 'core:configuracoes' %}"><i class="bi bi-gear-fill me-1"></i>{% translate 'Configurações' %}</a>
+                      <a class="nav-link" href="{% url 'core:configuracoes' %}">{% translate 'Configurações' %}</a>
                     </li>
                   {% endif %}
                 {% else %}
@@ -107,7 +114,7 @@
                           type="button"
                           data-bs-toggle="modal"
                           data-bs-target="#carrinhoModal">
-                    <i class="bi bi-cart-fill me-1"></i>{% translate 'Carrinho' %}
+                    {% translate 'Carrinho' %}
                     {% if carrinho_atual.itens.all %}
                       <span class="badge bg-brand rounded-pill">{{ carrinho_atual.itens.count }}</span>
                     {% endif %}
@@ -121,7 +128,7 @@
                     <a class="nav-link" href="{% url 'vendas:pedido_usuario_listar' %}">{% translate 'Meus pedidos' %}</a>
                   </li>
                   <li class="nav-item">
-                    <a class="nav-link" href="{% url 'usuarios:detail' request.user.pk %}"><i class="bi bi-person-circle me-1"></i>{% translate 'Meu perfil' %}</a>
+                    <a class="nav-link" href="{% url 'meu_perfil' %}">{% translate 'Meu perfil' %}</a>
                   </li>
                   <li class="nav-item">
                     {# URL provided by django-allauth/account/urls.py #}

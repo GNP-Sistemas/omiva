@@ -1,0 +1,46 @@
+{% load i18n %}
+
+<section class="card shadow-sm mb-4" aria-labelledby="perfil-continuar-titulo">
+  <div class="card-header bg-white d-flex justify-content-between align-items-center py-3">
+    <h2 id="perfil-continuar-titulo" class="h5 mb-0">
+      <i class="bi bi-play-circle text-brand me-1"></i>{% translate "Continuar estudando" %}
+    </h2>
+    {% if perfil_proprio and continuar_estudando %}
+      <a class="small" href="{% url 'conteudos:aula_usuario_listar' %}">{% translate "Ver todas" %}</a>
+    {% endif %}
+  </div>
+  {% if continuar_estudando %}
+    <ul class="list-group list-group-flush">
+      {% for item in continuar_estudando %}
+        <li class="list-group-item d-flex justify-content-between align-items-center gap-3 py-3">
+          <div class="text-truncate">
+            <div class="fw-semibold text-truncate">{{ item.aula.nome }}</div>
+            <div class="text-muted small text-truncate">{{ item.aula.modulo.nome }}</div>
+          </div>
+          {% if perfil_proprio %}
+            <a class="btn btn-brand btn-sm flex-shrink-0"
+               href="{% url 'conteudos:aula_usuario_estudar' item.aula.pk %}">
+              {% if item.ultima_atividade %}
+                {% translate "Continuar" %}
+              {% else %}
+                {% translate "Começar" %}
+              {% endif %}
+              <i class="bi bi-chevron-right ms-1"></i>
+            </a>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <div class="card-body text-center text-muted py-4">
+      <i class="bi bi-journal-bookmark fs-2 d-block mb-2"></i>
+      {% if perfil_proprio %}
+        <p class="mb-3">{% translate "Você não tem aulas em andamento." %}</p>
+        <a class="btn btn-brand btn-sm"
+           href="{% url 'conteudos:modulo_listar' %}">{% translate "Explorar cursos" %}</a>
+      {% else %}
+        <p class="mb-0">{% translate "Nenhuma aula em andamento." %}</p>
+      {% endif %}
+    </div>
+  {% endif %}
+</section>
