@@ -17,8 +17,8 @@ class Usuario(AbstractUser):
 
     # First and last name do not cover name patterns around the globe
     nome = CharField(_("Nome do usuário"), blank=True, max_length=255)
-    primeiro_nome = None  # type: ignore[assignment]
-    ultimo_nome = None  # type: ignore[assignment]
+    first_name = None  # type: ignore[assignment]
+    last_name = None  # type: ignore[assignment]
     email = EmailField(_("Endereço de e-mail"), unique=True)
     username = None  # type: ignore[assignment]
 
