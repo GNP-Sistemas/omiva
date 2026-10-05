@@ -1,23 +1,23 @@
 import os
+import posixpath
+import uuid
 
 from django.db import models
 from django.utils.text import slugify
 
+from gnp_lms.conteudos.storage import storage_midia_protegida
 from gnp_lms.usuarios.models import Usuario
 
 
 def gerar_caminho_midia_protegida_arquivo(instance, filename):
-    """Gera o caminho para salvar arquivos de mídia protegida.
+    """Caminho, relativo ao storage de mídia protegida, de um Arquivo.
 
-    Args:
-        instance: A instância do modelo que está salvando o arquivo.
-        filename: O nome original do arquivo.
-
-    Returns:
-        str: O caminho completo para salvar o arquivo.
+    O nome original não entra no caminho (vira uuid): assim não dá para
+    adivinhar o arquivo de outro curso. O nome que o aluno vê no download
+    vem de Arquivo.nome_download.
     """
-    midia_protegida_root = os.environ.get("MIDIA_PROTEGIDA_ROOT")
-    return f"{midia_protegida_root}/arquivos/{filename}"
+    extensao = os.path.splitext(filename)[1].lower()
+    return f"arquivos/{uuid.uuid4().hex}{extensao}"
 
 
 def _menor_preco_promocional(preco, promocao_itens):
@@ -35,17 +35,13 @@ def _menor_preco_promocional(preco, promocao_itens):
 
 
 def gerar_caminho_midia_protegida_video(instance, filename):
-    """Gera o caminho para salvar vídeos de mídia protegida.
+    """Caminho do .mp4 original de um Video, relativo à mídia protegida.
 
-    Args:
-        instance: A instância do modelo que está salvando o vídeo.
-        filename: O nome original do vídeo.
-
-    Returns:
-        str: O caminho completo para salvar o vídeo.
+    Cada vídeo ganha um diretório próprio (uuid): o original fica ali e o
+    HLS gerado a partir dele em <diretório>/hls/ (ver Video.diretorio_hls).
     """
-    midia_protegida_root = os.environ.get("MIDIA_PROTEGIDA_ROOT")
-    return f"{midia_protegida_root}/videos/{filename}"
+    extensao = os.path.splitext(filename)[1].lower()
+    return f"videos/{uuid.uuid4().hex}/original{extensao}"
 
 
 class Modulo(models.Model):
@@ -121,7 +117,10 @@ class Arquivo(models.Model):
     nome = models.CharField(max_length=100)
     slug = models.SlugField(max_length=100, unique=True)
     arquivo_url = models.FileField(
-        upload_to=gerar_caminho_midia_protegida_arquivo, verbose_name="Arquivo"
+        upload_to=gerar_caminho_midia_protegida_arquivo,
+        storage=storage_midia_protegida,
+        max_length=255,
+        verbose_name="Arquivo",
     )
     preco = models.DecimalField(
         max_digits=10, decimal_places=2, default=0.00, verbose_name="Preço"
@@ -139,6 +138,14 @@ class Arquivo(models.Model):
         if not self.slug:
             self.slug = slugify(self.nome)
         super().save(*args, **kwargs)
+
+    @property
+    def nome_download(self):
+        """Nome sugerido no download: o nome do Arquivo com a extensão real."""
+        extensao = os.path.splitext(self.arquivo_url.name)[1]
+        if extensao and not self.nome.lower().endswith(extensao.lower()):
+            return f"{self.nome}{extensao}"
+        return self.nome
 
     @property
     def preco_promocional(self):
@@ -358,12 +365,23 @@ class AulaUsuario(models.Model):
 class Video(models.Model):
     """Representa um vídeo de arquivo de aula
 
+    O .mp4 enviado (video_url) nunca é servido: na ingestão, a task
+    gerar_hls_video gera uma playlist HLS em diretorio_hls, e o aluno só
+    recebe a playlist e os segmentos pelas views de mídia protegida.
+
     Attributes:
         nome (str): Nome do vídeo
-        video_url (FileField): Path do vídeo
+        video_url (FileField): Path do vídeo original
+        status_hls (str): Situação da geração do HLS
         data_criacao (datetime): Data de criação do vídeo
         data_atualizacao (datetime): Data de atualização do vídeo
     """
+
+    class StatusHLS(models.TextChoices):
+        PENDENTE = "PENDENTE", "Pendente"
+        PROCESSANDO = "PROCESSANDO", "Processando"
+        PRONTO = "PRONTO", "Pronto"
+        ERRO = "ERRO", "Erro"
 
     aula = models.ForeignKey(
         Aula,
@@ -371,12 +389,33 @@ class Video(models.Model):
         related_name="videos",
     )
     nome = models.CharField(max_length=100)
-    video_url = models.FileField(upload_to=gerar_caminho_midia_protegida_video)
+    video_url = models.FileField(
+        upload_to=gerar_caminho_midia_protegida_video,
+        storage=storage_midia_protegida,
+        max_length=255,
+    )
+    status_hls = models.CharField(
+        max_length=11,
+        choices=StatusHLS.choices,
+        default=StatusHLS.PENDENTE,
+        verbose_name="Status do HLS",
+    )
     data_criacao = models.DateTimeField(auto_now_add=True)
     data_atualizacao = models.DateTimeField(auto_now=True)
 
+    PLAYLIST_HLS = "index.m3u8"
+
     def __str__(self):
         return self.nome
+
+    @property
+    def diretorio_hls(self):
+        """Diretório do HLS, relativo ao storage de mídia protegida."""
+        return posixpath.join(posixpath.dirname(self.video_url.name), "hls")
+
+    @property
+    def hls_pronto(self):
+        return self.status_hls == self.StatusHLS.PRONTO
 
 
 class ModuloUsuario(models.Model):

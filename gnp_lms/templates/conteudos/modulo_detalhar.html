@@ -94,7 +94,7 @@
       {% for arquivo in modulo.arquivos.all %}
         <li class="list-group-item d-flex justify-content-between align-items-center">
           {% if possui_modulo %}
-            <a href="{{ arquivo.arquivo_url.url }}" target="_blank" rel="noopener">
+            <a href="{% url 'conteudos:arquivo_baixar' arquivo.pk %}">
               <i class="bi bi-file-earmark-arrow-down me-2"></i>{{ arquivo.nome }}
             </a>
           {% else %}

@@ -47,6 +47,8 @@ RUN apt-get update && apt-get install --no-install-recommends -y \
   gettext \
   # entrypoint
   wait-for-it \
+  # HLS das aulas (conteudos.tasks.gerar_hls_video)
+  ffmpeg \
   # cleaning up unused files
   && apt-get purge -y --auto-remove -o APT::AutoRemove::RecommendsImportant=false \
   && rm -rf /var/lib/apt/lists/*
@@ -75,6 +77,9 @@ RUN chmod +x /start-celerybeat
 COPY --from=python-build-stage --chown=django:django ${APP_HOME} ${APP_HOME}
 # explicitly create the media folder before changing ownership below
 RUN mkdir -p ${APP_HOME}/gnp_lms/media
+# Ponto de montagem do volume de mídia protegida: criado aqui para o volume
+# novo herdar o dono django (ver docker-compose.production.yml).
+RUN mkdir -p ${APP_HOME}/midia_protegida && chown django:django ${APP_HOME}/midia_protegida
 
 # make django owner of the WORKDIR directory as well.
 RUN chown django:django ${APP_HOME}

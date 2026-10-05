@@ -37,7 +37,7 @@
                              value="{{ arquivo.pk }}"
                              id="remover_arquivo_{{ arquivo.pk }}" />
                       <label class="form-check-label" for="remover_arquivo_{{ arquivo.pk }}">
-                        <a href="{{ arquivo.arquivo_url.url }}" target="_blank" rel="noopener">{{ arquivo.nome }}</a>
+                        <a href="{% url 'conteudos:arquivo_baixar' arquivo.pk %}">{{ arquivo.nome }}</a>
                       </label>
                     </div>
                   </li>

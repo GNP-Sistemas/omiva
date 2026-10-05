@@ -172,6 +172,45 @@ MEDIA_ROOT = str(APPS_DIR / "media")
 # https://docs.djangoproject.com/en/dev/ref/settings/#media-url
 MEDIA_URL = "/media/"
 
+# MÍDIA PROTEGIDA (issue #195)
+# ------------------------------------------------------------------------------
+# Vídeos e arquivos pagos ficam fora de MEDIA_ROOT, num diretório que o nginx
+# não serve em /media/. Só saem por gnp_lms/conteudos/midia_protegida.py, que
+# checa a posse a cada requisição e devolve X-Accel-Redirect.
+MIDIA_PROTEGIDA_ROOT = env(
+    "MIDIA_PROTEGIDA_ROOT", default=str(BASE_DIR / "midia_protegida")
+)
+# Prefixo público roteado pelo Traefik ao nginx (secure_link + proxy ao Django).
+MIDIA_PROTEGIDA_URL = "/midia-protegida/"
+# Location `internal` do nginx que aponta para MIDIA_PROTEGIDA_ROOT.
+MIDIA_PROTEGIDA_X_ACCEL_PREFIX = "/_midia_protegida_interna/"
+# Sem nginx na frente (runserver), o próprio Django entrega o arquivo.
+MIDIA_PROTEGIDA_USAR_X_ACCEL = env.bool("MIDIA_PROTEGIDA_USAR_X_ACCEL", default=False)
+# Segredo compartilhado com o secure_link_md5 do nginx. Vazio = deriva do
+# SECRET_KEY (só serve sem nginx); em produção é obrigatório.
+MIDIA_PROTEGIDA_SECURE_LINK_SECRET = env(
+    "MIDIA_PROTEGIDA_SECURE_LINK_SECRET", default=""
+)
+# Validade das URLs assinadas. O player busca a playlist de novo quando elas
+# expiram, então pode ser curta.
+MIDIA_PROTEGIDA_URL_VALIDADE_SEGUNDOS = env.int(
+    "MIDIA_PROTEGIDA_URL_VALIDADE_SEGUNDOS",
+    default=10 * 60,
+)
+
+# https://docs.djangoproject.com/en/dev/ref/settings/#storages
+STORAGES = {
+    "default": {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+    },
+    "staticfiles": {
+        "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+    },
+    "midia_protegida": {
+        "BACKEND": "gnp_lms.conteudos.storage.MidiaProtegidaStorage",
+    },
+}
+
 # TEMPLATES
 # ------------------------------------------------------------------------------
 # https://docs.djangoproject.com/en/dev/ref/settings/#templates
@@ -320,6 +359,11 @@ CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
 # pagamentos/migrations/0006_agendar_reconciliacoes.py).
 # https://django-celery-beat.readthedocs.io/
 CELERY_BEAT_SCHEDULER = "django_celery_beat.schedulers:DatabaseScheduler"
+# A transcodificação de vídeo vai para uma fila própria, consumida por um
+# worker de concorrência 1 (celeryworker-hls em docker-compose.production.yml).
+CELERY_TASK_ROUTES = {
+    "gnp_lms.conteudos.tasks.gerar_hls_video": {"queue": "hls"},
+}
 
 
 # django-allauth

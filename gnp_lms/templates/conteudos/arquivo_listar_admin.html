@@ -31,7 +31,7 @@
           {% for arquivo in arquivos %}
             <tr>
               <td>
-                <a href="{{ arquivo.arquivo_url.url }}" target="_blank" rel="noopener">{{ arquivo.nome }}</a>
+                <a href="{% url 'conteudos:arquivo_baixar' arquivo.pk %}">{{ arquivo.nome }}</a>
               </td>
               <td>R$ {{ arquivo.preco|floatformat:2 }}</td>
               <td>

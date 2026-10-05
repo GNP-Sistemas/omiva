@@ -26,6 +26,10 @@ urlpatterns = [
     path("meu-perfil/", include("gnp_lms.usuarios.urls_perfil")),
     # Your stuff: custom urls includes go here
     path("conteudos/", include("gnp_lms.conteudos.urls")),
+    path(
+        settings.MIDIA_PROTEGIDA_URL.lstrip("/"),
+        include("gnp_lms.conteudos.urls_midia_protegida"),
+    ),
     path("vendas/", include("gnp_lms.vendas.urls")),
     path("pagamentos/", include("gnp_lms.pagamentos.urls")),
     path("sistema/", include("gnp_lms.core.urls")),

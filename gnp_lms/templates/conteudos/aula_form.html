@@ -28,7 +28,7 @@
                            value="{{ arquivo.pk }}"
                            id="remover_arquivo_{{ arquivo.pk }}" />
                     <label class="form-check-label" for="remover_arquivo_{{ arquivo.pk }}">
-                      <a href="{{ arquivo.arquivo_url.url }}" target="_blank" rel="noopener">{{ arquivo.nome }}</a>
+                      <a href="{% url 'conteudos:arquivo_baixar' arquivo.pk %}">{{ arquivo.nome }}</a>
                     </label>
                   </div>
                 </li>
@@ -52,7 +52,8 @@
                            value="{{ video.pk }}"
                            id="remover_video_{{ video.pk }}" />
                     <label class="form-check-label" for="remover_video_{{ video.pk }}">
-                      <a href="{{ video.video_url.url }}" target="_blank" rel="noopener">{{ video.nome }}</a>
+                      {{ video.nome }}
+                      <span class="badge {% if video.hls_pronto %}bg-success{% elif video.status_hls == 'ERRO' %}bg-danger{% else %}bg-secondary{% endif %} ms-1">{{ video.get_status_hls_display }}</span>
                     </label>
                   </div>
                 </li>

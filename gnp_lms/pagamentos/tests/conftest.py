@@ -6,14 +6,6 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
-def _midia_protegida_root(monkeypatch) -> None:
-    """Os testes de pagamentos criam Modulo/Arquivo via as factories de
-    conteudos, que leem MIDIA_PROTEGIDA_ROOT direto do ambiente (ver
-    conteudos/tests/conftest.py)."""
-    monkeypatch.setenv("MIDIA_PROTEGIDA_ROOT", "protegido")
-
-
-@pytest.fixture(autouse=True)
 def _isolar_testes_stripe(request, settings) -> None:
     """Para testes marcados com `stripe` (que chamam a sandbox de verdade):
 

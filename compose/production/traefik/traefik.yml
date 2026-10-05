@@ -48,6 +48,18 @@ http:
       tls:
         certResolver: letsencrypt
 
+    # Mídia protegida (issue #195): o nginx valida o secure_link e repassa ao
+    # Django, que responde com X-Accel-Redirect.
+    web-midia-protegida-router:
+      rule: 'Host(`gnpsistemas.com.br`) && PathPrefix(`/midia-protegida/`)'
+      entryPoints:
+        - web-secure
+      middlewares:
+        - csrf
+      service: django-media
+      tls:
+        certResolver: letsencrypt
+
   middlewares:
     csrf:
       # https://doc.traefik.io/traefik/master/middlewares/http/headers/#hostsproxyheaders
