@@ -242,7 +242,10 @@ class TestModuloDetalharView:
 
         assert response.status_code == HTTPStatus.OK
         assert arquivo.nome.encode() in response.content
-        assert arquivo.arquivo_url.url.encode() not in response.content
+        assert (
+            reverse("conteudos:arquivo_baixar", args=[arquivo.pk]).encode()
+            not in response.content
+        )
 
     def test_materiais_tem_link_de_download_para_dono_do_modulo(self, client):
         posse = ModuloUsuarioFactory()
@@ -255,7 +258,10 @@ class TestModuloDetalharView:
         )
 
         assert response.status_code == HTTPStatus.OK
-        assert arquivo.arquivo_url.url.encode() in response.content
+        assert (
+            reverse("conteudos:arquivo_baixar", args=[arquivo.pk]).encode()
+            in response.content
+        )
 
     def test_sem_materiais_mostra_mensagem_vazia(self, client):
         modulo = ModuloFactory()

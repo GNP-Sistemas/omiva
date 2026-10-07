@@ -6,6 +6,12 @@
   <link rel="stylesheet"
         href="{% static 'conteudos/css/aula_usuario_estudar.css' %}" />
 {% endblock css %}
+{% block javascript %}
+  {{ block.super }}
+  <script defer
+          src="{% static 'conteudos/vendor/hls.js-1.7.3/hls.light.min.js' %}"></script>
+  <script defer src="{% static 'conteudos/js/player_hls.js' %}"></script>
+{% endblock javascript %}
 {% block title %}
   {{ aula.nome }}
 {% endblock title %}
@@ -25,14 +31,19 @@
     <div class="col-lg-8">
       <div class="aula-video-wrapper mb-3">
         {% with video=aula.videos.first %}
-          {% if video %}
+          {% if video.hls_pronto %}
             <video class="aula-video"
                    controls
                    controlslist="nodownload"
-                   preload="metadata">
-              <source src="{{ video.video_url.url }}" />
+                   preload="metadata"
+                   data-hls-src="{% url 'conteudos:video_playlist_hls' video.pk %}">
               {% translate "Seu navegador não suporta a reprodução de vídeo." %}
             </video>
+          {% elif video %}
+            <div class="aula-video-placeholder d-flex flex-column align-items-center justify-content-center text-white">
+              <i class="bi bi-hourglass-split text-brand"></i>
+              <span class="mt-2">{% translate "O vídeo desta aula está sendo processado. Volte em alguns minutos." %}</span>
+            </div>
           {% else %}
             <div class="aula-video-placeholder d-flex flex-column align-items-center justify-content-center text-white">
               <i class="bi bi-play-circle text-brand"></i>
@@ -97,10 +108,8 @@
             <ul class="list-group list-group-flush">
               {% for arquivo in aula.arquivos.all %}
                 <li class="list-group-item d-flex justify-content-between align-items-center px-0">
-                  <a href="{{ arquivo.arquivo_url.url }}"
-                     class="text-decoration-none text-truncate me-2"
-                     target="_blank"
-                     rel="noopener">
+                  <a href="{% url 'conteudos:arquivo_baixar' arquivo.pk %}"
+                     class="text-decoration-none text-truncate me-2">
                     <i class="bi bi-file-earmark-arrow-down me-2"></i>{{ arquivo.nome }}
                   </a>
                   {% if arquivo.preco > 0 %}

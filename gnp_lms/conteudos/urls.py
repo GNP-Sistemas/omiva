@@ -21,6 +21,8 @@ from gnp_lms.conteudos.views import PacoteAtualizarView
 from gnp_lms.conteudos.views import PacoteCriarView
 from gnp_lms.conteudos.views import PacoteExcluirView
 from gnp_lms.conteudos.views import PacoteListarAdminView
+from gnp_lms.conteudos.views import arquivo_baixar
+from gnp_lms.conteudos.views import playlist_hls
 
 app_name = "conteudos"
 urlpatterns = [
@@ -58,6 +60,16 @@ urlpatterns = [
     ),
     path(
         "aulas/<int:pk>/", AulaUsuarioEstudarView.as_view(), name="aula_usuario_estudar"
+    ),
+    path(
+        "aulas/videos/<int:pk>/playlist.m3u8",
+        playlist_hls,
+        name="video_playlist_hls",
+    ),
+    path(
+        "arquivos/<int:pk>/baixar/",
+        arquivo_baixar,
+        name="arquivo_baixar",
     ),
     path(
         "arquivos/listar/",

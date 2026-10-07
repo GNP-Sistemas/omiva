@@ -1,8 +1,4 @@
-import os
-from pathlib import Path
-
 from .base import *  # noqa: F403
-from .base import BASE_DIR
 from .base import INSTALLED_APPS
 from .base import MIDDLEWARE
 from .base import env
@@ -83,20 +79,3 @@ INSTALLED_APPS += ["django_extensions"]
 
 # Your stuff...
 # ------------------------------------------------------------------------------
-STORAGES = {
-    "default": {
-        "BACKEND": "django.core.files.storage.FileSystemStorage",
-    },
-    "staticfiles": {
-        "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
-    },
-    "midia_protegida": {
-        "BACKEND": "django.core.files.storage.FileSystemStorage",
-        "OPTIONS": {
-            "location": os.environ.get(
-                "MIDIA_PROTEGIDA_ROOT",
-                Path(BASE_DIR) / "midia_protegida",
-            ),
-        },
-    },
-}

@@ -1,9 +1,6 @@
 # ruff: noqa: E501
-import os
-from pathlib import Path
 
 from .base import *  # noqa: F403
-from .base import BASE_DIR
 from .base import DATABASES
 from .base import INSTALLED_APPS
 from .base import MIDDLEWARE
@@ -92,15 +89,13 @@ STORAGES = {
         "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
     },
     "midia_protegida": {
-        "BACKEND": "django.core.files.storage.FileSystemStorage",
-        "OPTIONS": {
-            "location": os.environ.get(
-                "MIDIA_PROTEGIDA_ROOT",
-                Path(BASE_DIR) / "midia_protegida",
-            ),
-        },
+        "BACKEND": "gnp_lms.conteudos.storage.MidiaProtegidaStorage",
     },
 }
+# Mídia protegida (issue #195): o nginx processa o X-Accel-Redirect e valida o
+# secure_link com o mesmo segredo — ver compose/production/nginx/.
+MIDIA_PROTEGIDA_USAR_X_ACCEL = True
+MIDIA_PROTEGIDA_SECURE_LINK_SECRET = env("MIDIA_PROTEGIDA_SECURE_LINK_SECRET")
 
 # EMAIL
 # ------------------------------------------------------------------------------
