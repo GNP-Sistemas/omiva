@@ -5,15 +5,27 @@
 #   - STACK: prefixo único dos routers, middlewares e services do Traefik,
 #     das imagens e do alias interno do Django. Duas stacks com o mesmo STACK
 #     brigam pelos mesmos nomes no Traefik e pelas mesmas tags de imagem;
-#   - COMPOSE_PROJECT_NAME: separa os volumes de cada stack.
+#   - COMPOSE_PROJECT_NAME: separa os volumes de cada stack;
+#   - MIDIAS_DIR: diretório do host (ex.: um disco próprio) com as pastas
+#     media/ e protected_media/ desta stack. As pastas precisam existir, com
+#     dono 10001:10001 (usuário django do container), antes do `up`. Cada
+#     stack precisa do próprio MIDIAS_DIR.
 
 volumes:
   production_postgres_data: {}
   production_postgres_data_backups: {}
-  production_django_media: {}
+  production_django_media:
+    driver_opts:
+      type: none
+      o: bind
+      device: ${MIDIAS_DIR:?defina MIDIAS_DIR no .env}/media
   # Vídeos e arquivos pagos (issue #195): fora do volume servido em /media/.
   # O nginx só lê daqui pelo location internal, via X-Accel-Redirect.
-  production_midia_protegida: {}
+  production_midia_protegida:
+    driver_opts:
+      type: none
+      o: bind
+      device: ${MIDIAS_DIR:?defina MIDIAS_DIR no .env}/protected_media
 
 networks:
   traefik-public:

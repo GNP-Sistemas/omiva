@@ -276,6 +276,7 @@ dump.rdb
 ### Project template
 gnp_lms/media/
 midia_protegida/
+protected_media/
 
 .pytest_cache/
 .ipython/
