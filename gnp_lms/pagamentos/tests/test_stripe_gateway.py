@@ -153,6 +153,91 @@ class TestEstornoEDisputa:
         assert resultado.status == Pagamento.Status.ESTORNADO
         assert resultado.pagamento_id == 42
 
+    def test_refund_traz_o_payment_intent(self):
+        """issue #201: a view confronta o PaymentIntent do Refund com o do
+        Pagamento antes de aplicar o estorno."""
+        evento = _fake_evento(
+            "refund.created",
+            {
+                "id": "re_pi",
+                "status": "succeeded",
+                "charge": "ch_pi",
+                "payment_intent": "pi_do_refund",
+            },
+        )
+        gateway = _gateway_com_evento(
+            evento,
+            charge={"id": "ch_pi", "refunded": True, "metadata": {"pagamento_id": "1"}},
+        )
+
+        resultado = gateway.processar_webhook(_fake_request())
+
+        assert resultado.id_transacao_externo == "pi_do_refund"
+
+    def test_refund_sem_payment_intent_usa_o_do_charge(self):
+        evento = _fake_evento(
+            "refund.created",
+            {"id": "re_ch", "status": "succeeded", "charge": "ch_x"},
+        )
+        gateway = _gateway_com_evento(
+            evento,
+            charge={
+                "id": "ch_x",
+                "refunded": True,
+                "payment_intent": "pi_do_charge",
+                "metadata": {"pagamento_id": "1"},
+            },
+        )
+
+        resultado = gateway.processar_webhook(_fake_request())
+
+        assert resultado.id_transacao_externo == "pi_do_charge"
+
+    def test_refund_de_outro_ambiente_e_ignorado(self, caplog):
+        evento = _fake_evento(
+            "refund.created",
+            {"id": "re_amb", "status": "succeeded", "charge": "ch_amb"},
+        )
+        gateway = _gateway_com_evento(
+            evento,
+            charge={
+                "id": "ch_amb",
+                "refunded": True,
+                "metadata": {"pagamento_id": "42", "ambiente": "outro-ambiente"},
+            },
+        )
+
+        with caplog.at_level(
+            logging.INFO, logger="gnp_lms.pagamentos.gateways.stripe_gateway"
+        ):
+            resultado = gateway.processar_webhook(_fake_request())
+
+        assert resultado.ignorar
+        assert resultado.pagamento_id is None
+        assert "outro ambiente" in caplog.text
+
+    def test_refund_do_mesmo_ambiente_e_aceito(self):
+        evento = _fake_evento(
+            "refund.created",
+            {"id": "re_ok", "status": "succeeded", "charge": "ch_ok"},
+        )
+        gateway = _gateway_com_evento(
+            evento,
+            charge={
+                "id": "ch_ok",
+                "refunded": True,
+                "metadata": {
+                    "pagamento_id": "42",
+                    "ambiente": settings.STRIPE_IDEMPOTENCY_PREFIX,
+                },
+            },
+        )
+
+        resultado = gateway.processar_webhook(_fake_request())
+
+        assert not resultado.ignorar
+        assert resultado.pagamento_id == 42
+
     def test_refund_updated_parcial_mantem_aprovado(self):
         """Um estorno parcial (Charge.refunded ainda False) não deve
         revogar o acesso ao conteúdo comprado."""
@@ -350,6 +435,21 @@ class TestEstornoEDisputa:
         assert not resultado.ignorar
         assert resultado.status == Pagamento.Status.EM_DISPUTA
         assert resultado.pagamento_id == 7
+        assert resultado.id_transacao_externo == "pi_1"
+
+    def test_dispute_de_outro_ambiente_e_ignorada(self):
+        evento = _fake_evento(
+            "charge.dispute.created",
+            {"id": "dp_amb", "payment_intent": "pi_amb"},
+        )
+        gateway = _gateway_com_evento(
+            evento,
+            payment_intent_metadata={"pagamento_id": "7", "ambiente": "outro"},
+        )
+
+        resultado = gateway.processar_webhook(_fake_request())
+
+        assert resultado.ignorar
 
     def test_dispute_closed_lost_vira_chargeback(self):
         evento = _fake_evento(
@@ -517,6 +617,27 @@ class TestCriarCobranca:
         assert chamadas[0] == {
             "idempotency_key": f"{prefixo}-pagamento-5-checkout-session"
         }
+
+    def test_metadata_leva_o_ambiente(self):
+        """issue #201: o metadata da sessão e do PaymentIntent identifica o
+        ambiente, para o webhook descartar estornos/disputas de outro."""
+        chamadas = []
+
+        def _create(params, options=None):
+            chamadas.append(params)
+            return SimpleNamespace(id="cs_1", client_secret="secret_1")
+
+        gateway = StripeGateway()
+        gateway._client.v1.checkout.sessions.create = _create  # noqa: SLF001
+
+        gateway.criar_cobranca(
+            _fake_pagamento(pk=5), _RETORNO, expira_em=_daqui_a(hours=2)
+        )
+
+        params = chamadas[0]
+        prefixo = settings.STRIPE_IDEMPOTENCY_PREFIX
+        assert params["metadata"]["ambiente"] == prefixo
+        assert params["payment_intent_data"]["metadata"]["ambiente"] == prefixo
 
     def test_unit_amount_e_convertido_com_para_centavos(self):
         """`unit_amount` precisa vir de `para_centavos` (arredondamento
@@ -840,7 +961,11 @@ class TestEstornar:
         params, options = chamadas[0]
         assert params == {
             "payment_intent": "pi_7",
-            "metadata": {"pagamento_id": "7", "pedido_id": "3"},
+            "metadata": {
+                "pagamento_id": "7",
+                "pedido_id": "3",
+                "ambiente": settings.STRIPE_IDEMPOTENCY_PREFIX,
+            },
         }
         assert "amount" not in params  # total, não parcial
         prefixo = settings.STRIPE_IDEMPOTENCY_PREFIX

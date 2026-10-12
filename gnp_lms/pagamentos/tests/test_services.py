@@ -278,6 +278,36 @@ class TestConferirAprovacao:
 
         assert resultado == Status.PENDENTE
 
+    def test_cobranca_de_outro_ambiente_mantem_pendente(self, caplog):
+        """issue #201: metadata de outro ambiente na mesma conta da Stripe."""
+        pagamento = PagamentoFactory()
+        metadata = {**valor_cobrado_de(pagamento).metadata, "ambiente": "outro"}
+
+        with caplog.at_level(logging.ERROR, logger="gnp_lms.pagamentos.services"):
+            resultado = conferir_aprovacao(
+                pagamento,
+                Status.APROVADO,
+                valor_cobrado_de(pagamento, metadata=metadata),
+            )
+
+        assert resultado == Status.PENDENTE
+        assert "ambiente: esperado" in caplog.text
+
+    def test_cobranca_anterior_a_chave_de_ambiente_aprova(self):
+        pagamento = PagamentoFactory()
+        metadata = {
+            "pagamento_id": str(pagamento.pk),
+            "pedido_id": str(pagamento.pedido_id),
+        }
+
+        resultado = conferir_aprovacao(
+            pagamento,
+            Status.APROVADO,
+            valor_cobrado_de(pagamento, metadata=metadata),
+        )
+
+        assert resultado == Status.APROVADO
+
     def test_sem_cobranca_informada_mantem_pendente(self):
         pagamento = PagamentoFactory()
 

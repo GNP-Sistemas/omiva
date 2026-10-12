@@ -27,6 +27,7 @@ from gnp_lms.pagamentos.models import Pagamento
 from gnp_lms.pagamentos.models import PagamentoEvento
 from gnp_lms.pagamentos.services import aplicar_status
 from gnp_lms.pagamentos.services import conferir_aprovacao
+from gnp_lms.pagamentos.services import conferir_transacao
 from gnp_lms.pagamentos.services import registrar_id_transacao
 from gnp_lms.pagamentos.services import sincronizar_cobranca
 from gnp_lms.pagamentos.services import sincronizar_cobrancas_do_pedido
@@ -389,6 +390,24 @@ class PagamentoWebhookView(View):
                     evento.tipo_evento,
                     pagamento.pk,
                 )
+                return HttpResponse(status=200)
+
+            try:
+                transacao_confere = conferir_transacao(gateway, pagamento, evento)
+            except ConsultaFalhou:
+                # 500: a Stripe reentrega e a consulta é tentada de novo.
+                logger.warning(
+                    "Webhook %s: falha ao consultar a transação do pagamento #%s "
+                    "para conferir o evento %s.",
+                    gateway.provedor,
+                    pagamento.pk,
+                    evento.id_evento_externo,
+                    exc_info=True,
+                )
+                return HttpResponse(status=500)
+            if not transacao_confere:
+                # 200: reentregar não muda a transação do evento. Nada é
+                # gravado no Pagamento — o evento é de outra cobrança.
                 return HttpResponse(status=200)
 
             # Antes de aplicar o status, para que o id da transação fique

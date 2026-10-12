@@ -49,7 +49,8 @@ class GatewayFake(PagamentoGateway):
     """Gateway de teste, sem SDK nenhum: devolve o EventoWebhook, as
     CobrancaCriada e a SituacaoCobranca configuradas e registra as chamadas
     recebidas. `recuperar_concluida` faz recuperar_cobranca levantar
-    CobrancaConcluida; `situacao` pode ser uma exceção a levantar."""
+    CobrancaConcluida; `situacao` e `id_transacao` podem ser uma exceção a
+    levantar."""
 
     provedor = Pagamento.Provedor.STRIPE
 
@@ -64,8 +65,10 @@ class GatewayFake(PagamentoGateway):
         recuperar_falha=False,
         recuperar_concluida=False,
         situacao=None,
+        id_transacao="pi_consultado",
     ):
         self.evento = evento
+        self.id_transacao = id_transacao
         self.invalido = invalido
         self.cobranca = cobranca or CobrancaCriada(
             id_externo="cs_nova", client_secret="secret_nova"
@@ -102,7 +105,9 @@ class GatewayFake(PagamentoGateway):
         return self.situacao
 
     def consultar_id_transacao(self, pagamento):
-        return "pi_consultado"
+        if isinstance(self.id_transacao, Exception):
+            raise self.id_transacao
+        return self.id_transacao
 
     def estornar(self, pagamento):
         raise NotImplementedError
@@ -822,6 +827,20 @@ def _evento(
     )
 
 
+def _evento_estorno(pagamento, id_transacao, *, id_evento="evt_ref"):
+    """Refund total localizado pelo metadata `pagamento_id`, trazendo o
+    PaymentIntent `id_transacao`."""
+    return EventoWebhook(
+        id_externo="",
+        pagamento_id=pagamento.pk,
+        status=Status.ESTORNADO,
+        tipo_evento="refund.created",
+        payload={},
+        id_evento_externo=id_evento,
+        id_transacao_externo=id_transacao,
+    )
+
+
 def _post_webhook(client, gateway):
     with patch("gnp_lms.pagamentos.views.obter_gateway", return_value=gateway):
         return client.post(URL_WEBHOOK, data="{}", content_type="application/json")
@@ -995,21 +1014,91 @@ class TestPagamentoWebhookView:
         assert pagamento.id_transacao_externo == "pi_original"
 
     def test_evento_localizado_por_pagamento_id(self, client):
-        pagamento = PagamentoFactory(status=Status.APROVADO)
-        evento = EventoWebhook(
-            id_externo="",
-            pagamento_id=pagamento.pk,
-            status=Status.ESTORNADO,
-            tipo_evento="refund.created",
-            payload={},
-            id_evento_externo="evt_ref",
+        pagamento = PagamentoFactory(
+            status=Status.APROVADO, id_transacao_externo="pi_ref"
         )
+        evento = _evento_estorno(pagamento, "pi_ref")
 
         response = _post_webhook(client, GatewayFake(evento))
 
         assert response.status_code == HTTPStatus.OK
         pagamento.refresh_from_db()
         assert pagamento.status == Status.ESTORNADO
+
+    def test_estorno_de_outra_transacao_e_ignorado(self, client, caplog):
+        """Issue #201: `pagamento_id` válido, mas o PaymentIntent do evento
+        não é o deste Pagamento (ex.: estorno do #42 feito em outro ambiente
+        na mesma conta da Stripe). Não estorna, não revoga acesso e não
+        grava o evento no Pagamento."""
+        pagamento = PagamentoFactory(
+            status=Status.APROVADO, id_transacao_externo="pi_daqui"
+        )
+        modulo = ModuloFactory()
+        PedidoItem.objects.create(
+            pedido=pagamento.pedido, modulo=modulo, preco=modulo.preco
+        )
+        pagamento.pedido.conceder_acesso()
+
+        with caplog.at_level(logging.WARNING, logger="gnp_lms.pagamentos.services"):
+            response = _post_webhook(
+                client, GatewayFake(_evento_estorno(pagamento, "pi_de_la"))
+            )
+
+        assert response.status_code == HTTPStatus.OK
+        pagamento.refresh_from_db()
+        assert pagamento.status == Status.APROVADO
+        assert not pagamento.eventos.exists()
+        assert ModuloUsuario.objects.filter(
+            usuario=pagamento.pedido.usuario, modulo=modulo
+        ).exists()
+        assert "não é a do pagamento" in caplog.text
+
+    def test_estorno_sem_transacao_no_evento_e_ignorado(self, client):
+        pagamento = PagamentoFactory(
+            status=Status.APROVADO, id_transacao_externo="pi_daqui"
+        )
+
+        _post_webhook(client, GatewayFake(_evento_estorno(pagamento, "")))
+
+        pagamento.refresh_from_db()
+        assert pagamento.status == Status.APROVADO
+
+    def test_sem_transacao_gravada_consulta_o_provedor_antes_de_comparar(self, client):
+        pagamento = PagamentoFactory(status=Status.APROVADO)
+
+        _post_webhook(client, GatewayFake(_evento_estorno(pagamento, "pi_consultado")))
+
+        pagamento.refresh_from_db()
+        assert pagamento.id_transacao_externo == "pi_consultado"
+        assert pagamento.status == Status.ESTORNADO
+
+    def test_sem_transacao_gravada_nao_adota_a_do_evento(self, client):
+        """A transação de um evento alheio nunca é gravada no Pagamento: só
+        a da cobrança dele, consultada no provedor."""
+        pagamento = PagamentoFactory(status=Status.APROVADO)
+
+        _post_webhook(
+            client,
+            GatewayFake(_evento_estorno(pagamento, "pi_de_la"), id_transacao=""),
+        )
+
+        pagamento.refresh_from_db()
+        assert pagamento.id_transacao_externo == ""
+        assert pagamento.status == Status.APROVADO
+
+    def test_falha_ao_consultar_a_transacao_responde_500(self, client):
+        """500 para a Stripe reentregar: a consulta é tentada de novo."""
+        pagamento = PagamentoFactory(status=Status.APROVADO)
+        gateway = GatewayFake(
+            _evento_estorno(pagamento, "pi_x"), id_transacao=ConsultaFalhou("rede")
+        )
+
+        response = _post_webhook(client, gateway)
+
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+        pagamento.refresh_from_db()
+        assert pagamento.status == Status.APROVADO
+        assert not pagamento.eventos.exists()
 
     def test_pagamento_desconhecido_retorna_200_e_loga(self, client, caplog):
         """200, não 404: a Stripe reentregaria por até 3 dias um evento cujo

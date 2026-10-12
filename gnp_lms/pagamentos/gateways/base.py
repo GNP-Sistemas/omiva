@@ -134,8 +134,10 @@ class EventoWebhook:
         id_transacao_externo (str): Identificador da transação cobrada no
             provedor (ex.: PaymentIntent `pi_...` na Stripe), quando o evento
             o traz. Gravado em `Pagamento.id_transacao_externo` para que o
-            estorno pelo app seja possível depois. Vazio se o evento não o
-            informa.
+            estorno pelo app seja possível depois. Num evento localizado por
+            `pagamento_id` (estorno/disputa), é a prova de que o evento é
+            deste Pagamento (ver `services.conferir_transacao`). Vazio se o
+            evento não o informa.
         cobrado (ValorCobrado | None): O que o provedor diz ter cobrado,
             quando o evento é sobre a própria cobrança (ex.: checkout
             session). None nos demais (estorno/disputa) — e, sem ele, um
