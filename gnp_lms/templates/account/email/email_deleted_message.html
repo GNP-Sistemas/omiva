@@ -1,0 +1,7 @@
+{% extends "account/email/base_notification.html" %}
+
+{% load i18n %}
+
+{% block notification_message %}
+  {% blocktranslate %}O e-mail {{ deleted_email }} foi removido da sua conta.{% endblocktranslate %}
+{% endblock notification_message %}

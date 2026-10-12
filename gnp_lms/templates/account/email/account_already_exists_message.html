@@ -1,0 +1,11 @@
+{% extends "account/email/base_message.html" %}
+
+{% load i18n %}
+
+{% block content %}
+  <p style="margin:0 0 16px">{% blocktranslate %}Alguém, talvez você, tentou criar uma conta com o e-mail {{ email }}, mas já existe uma conta com ele.{% endblocktranslate %}</p>
+  <p style="margin:0 0 16px">{% translate "Se esqueceu a senha, você pode redefini-la:" %}</p>
+  {% translate "Redefinir senha" as texto %}
+  {% include "account/email/_botao.html" with url=password_reset_url %}
+  <p style="margin:0;font-size:13px;color:#6c757d">{% translate "Se não foi você, ignore esta mensagem." %}</p>
+{% endblock content %}

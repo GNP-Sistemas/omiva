@@ -1,0 +1,11 @@
+{% extends "account/email/base_message.html" %}
+
+{% load i18n %}
+
+{% block content %}
+  <p style="margin:0 0 16px">{% blocktranslate %}Alguém, talvez você, tentou acessar uma conta com o e-mail {{ email }}, mas não há nenhuma conta com esse endereço.{% endblocktranslate %}</p>
+  <p style="margin:0 0 16px">{% translate "Se foi você, pode criar uma conta:" %}</p>
+  {% translate "Criar conta" as texto %}
+  {% include "account/email/_botao.html" with url=signup_url %}
+  <p style="margin:0;font-size:13px;color:#6c757d">{% translate "Se não foi você, ignore esta mensagem." %}</p>
+{% endblock content %}

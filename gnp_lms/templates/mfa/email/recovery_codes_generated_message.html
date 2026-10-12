@@ -1,0 +1,7 @@
+{% extends "account/email/base_notification.html" %}
+
+{% load i18n %}
+
+{% block notification_message %}
+  {% translate "Novos códigos de recuperação da verificação em duas etapas foram gerados. Os códigos anteriores deixaram de valer." %}
+{% endblock notification_message %}

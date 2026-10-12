@@ -6,6 +6,8 @@ from allauth.account.adapter import DefaultAccountAdapter
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter
 from django.conf import settings
 
+from gnp_lms.core.models import ConfiguracaoSistema
+
 if typing.TYPE_CHECKING:
     from allauth.socialaccount.models import SocialLogin
     from django.http import HttpRequest
@@ -16,6 +18,18 @@ if typing.TYPE_CHECKING:
 class AccountAdapter(DefaultAccountAdapter):
     def is_open_for_signup(self, request: HttpRequest) -> bool:
         return getattr(settings, "ACCOUNT_ALLOW_REGISTRATION", True)
+
+    def send_mail(
+        self,
+        template_prefix: str,
+        email: str,
+        context: dict[str, typing.Any],
+    ) -> None:
+        """Os templates de e-mail usam nome, cor e contato do sistema. O
+        context processor `sistema` só roda quando há request, então a
+        configuração entra explicitamente no contexto."""
+        context = {"sistema": ConfiguracaoSistema.carregar(), **context}
+        super().send_mail(template_prefix, email, context)
 
 
 class SocialAccountAdapter(DefaultSocialAccountAdapter):

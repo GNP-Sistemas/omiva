@@ -1,0 +1,10 @@
+{% extends "account/email/base_message.txt" %}
+{% load i18n %}
+
+{% block content %}{% autoescape off %}{% blocktranslate %}Alguém, talvez você, tentou acessar uma conta com o e-mail {{ email }}, mas não há nenhuma conta com esse endereço.{% endblocktranslate %}
+
+{% translate "Se foi você, pode criar uma conta:" %}
+
+{{ signup_url }}
+
+{% translate "Se não foi você, ignore esta mensagem." %}{% endautoescape %}{% endblock content %}

@@ -1,0 +1,10 @@
+{% extends "account/email/base_message.txt" %}
+{% load i18n %}
+
+{% block content %}{% autoescape off %}{% blocktranslate %}Alguém, talvez você, tentou criar uma conta com o e-mail {{ email }}, mas já existe uma conta com ele.{% endblocktranslate %}
+
+{% translate "Se esqueceu a senha, você pode redefini-la:" %}
+
+{{ password_reset_url }}
+
+{% translate "Se não foi você, ignore esta mensagem." %}{% endautoescape %}{% endblock content %}

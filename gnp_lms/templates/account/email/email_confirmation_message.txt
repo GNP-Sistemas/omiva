@@ -1,0 +1,8 @@
+{% extends "account/email/base_message.txt" %}
+{% load i18n %}
+
+{% block content %}{% autoescape off %}{% translate "Recebemos um pedido para usar este e-mail na sua conta. Para confirmar que ele é seu, clique no botão abaixo." %}
+
+{{ activate_url }}
+
+{% translate "Se não foi você, ignore esta mensagem: nada muda sem a confirmação." %}{% endautoescape %}{% endblock content %}

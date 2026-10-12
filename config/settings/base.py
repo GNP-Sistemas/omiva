@@ -377,6 +377,14 @@ ACCOUNT_SIGNUP_FIELDS = ["email*", "password1*", "password2*"]
 ACCOUNT_USER_MODEL_USERNAME_FIELD = None
 # https://docs.allauth.org/en/latest/account/configuration.html
 ACCOUNT_EMAIL_VERIFICATION = "mandatory"
+# Conta com um e-mail só: adicionar um novo vira troca, concluída quando ele é
+# verificado. Trocar e-mail exige reautenticação e o endereço antigo é avisado.
+# https://docs.allauth.org/en/latest/account/configuration.html
+ACCOUNT_CHANGE_EMAIL = True
+# https://docs.allauth.org/en/latest/account/configuration.html
+ACCOUNT_REAUTHENTICATION_REQUIRED = True
+# https://docs.allauth.org/en/latest/account/configuration.html
+ACCOUNT_EMAIL_NOTIFICATIONS = True
 # https://docs.allauth.org/en/latest/account/configuration.html
 ACCOUNT_ADAPTER = "gnp_lms.usuarios.adapters.AccountAdapter"
 # https://docs.allauth.org/en/latest/account/forms.html

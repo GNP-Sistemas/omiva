@@ -1,0 +1,4 @@
+{% extends "account/email/base_notification.txt" %}
+{% load i18n %}
+
+{% block notification_message %}{% translate "A verificação em duas etapas com aplicativo autenticador foi ativada na sua conta." %}{% endblock notification_message %}
