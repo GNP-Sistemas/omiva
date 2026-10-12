@@ -9,7 +9,9 @@
 {% block content %}
   <div class="container py-4">
     <h1 class="h2 mb-4">{% translate "Nova Aula" %}</h1>
-    <form method="post" enctype="multipart/form-data" id="aula-form">
+    <form method="post"
+          enctype="multipart/form-data"
+          data-confirmar-remocao="{% translate 'Tem certeza que deseja excluir os itens selecionados? Essa ação não pode ser desfeita.' %}">
       {% csrf_token %}
       {{ form.modulo | as_crispy_field }}
       {{ form.nome | as_crispy_field }}
@@ -72,16 +74,3 @@
     </form>
   </div>
 {% endblock content %}
-{% block inline_javascript %}
-  <script>
-    window.addEventListener('DOMContentLoaded', () => {
-      const form = document.getElementById('aula-form')
-      form.addEventListener('submit', (event) => {
-        const marcados = form.querySelectorAll('input[name="arquivos_remover"]:checked, input[name="videos_remover"]:checked')
-        if (marcados.length > 0 && !window.confirm('Tem certeza que deseja excluir os itens selecionados? Essa ação não pode ser desfeita.')) {
-          event.preventDefault()
-        }
-      })
-    })
-  </script>
-{% endblock inline_javascript %}
