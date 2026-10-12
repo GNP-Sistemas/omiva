@@ -5,6 +5,7 @@ from pathlib import Path
 
 import environ
 from django.contrib.messages import constants as messages
+from django.utils.csp import CSP
 
 BASE_DIR = Path(__file__).resolve(strict=True).parent.parent.parent
 # gnp_lms/
@@ -139,6 +140,7 @@ AUTH_PASSWORD_VALIDATORS = [
 # https://docs.djangoproject.com/en/dev/ref/settings/#middleware
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "django.middleware.csp.ContentSecurityPolicyMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.locale.LocaleMiddleware",
@@ -233,6 +235,7 @@ TEMPLATES = [
                 "django.template.context_processors.media",
                 "django.template.context_processors.static",
                 "django.template.context_processors.tz",
+                "django.template.context_processors.csp",
                 "django.contrib.messages.context_processors.messages",
                 "gnp_lms.usuarios.context_processors.allauth_settings",
                 "gnp_lms.vendas.context_processors.carrinho",
@@ -272,6 +275,60 @@ SESSION_COOKIE_HTTPONLY = True
 CSRF_COOKIE_HTTPONLY = True
 # https://docs.djangoproject.com/en/dev/ref/settings/#x-frame-options
 X_FRAME_OPTIONS = "DENY"
+
+# CONTENT SECURITY POLICY (issue #157)
+# ------------------------------------------------------------------------------
+# https://docs.djangoproject.com/en/dev/ref/csp/
+# JS e CSS do projeto ficam em arquivos de static/ (ver docs/frontend.rst), por
+# isso não há 'unsafe-inline'. O nonce em style-src cobre o <style> da cor do
+# painel (base/base.html) e o do admin. Domínios da Stripe conforme
+# https://docs.stripe.com/security/guide#content-security-policy (Stripe.js,
+# 3D Secure em hooks.stripe.com e Link). blob: em media-src/worker-src é do
+# player HLS (MediaSource e worker do hls.js).
+# Sem form-action: o Chrome aplica a diretiva ao redirect depois do POST, e o
+# "Pagar agora" pode redirecionar ao checkout de um provedor
+# (CobrancaCriada.url_pagamento), assim como o login social.
+CSP_URL_RELATORIO = "/csp-relatorio/"
+CSP_POLITICA = {
+    "default-src": [CSP.SELF],
+    "script-src": [
+        CSP.SELF,
+        "https://cdn.jsdelivr.net",
+        "https://js.stripe.com",
+        "https://*.js.stripe.com",
+    ],
+    "style-src": [CSP.SELF, CSP.NONCE, "https://cdn.jsdelivr.net"],
+    "font-src": [CSP.SELF, "https://cdn.jsdelivr.net"],
+    "img-src": [CSP.SELF, "data:", "https://*.stripe.com", "https://*.link.com"],
+    "media-src": [CSP.SELF, "blob:"],
+    "worker-src": [CSP.SELF, "blob:"],
+    "connect-src": [
+        CSP.SELF,
+        "https://api.stripe.com",
+        "https://link.com",
+        "https://*.link.com",
+    ],
+    "frame-src": [
+        "https://js.stripe.com",
+        "https://*.js.stripe.com",
+        "https://hooks.stripe.com",
+        "https://link.com",
+        "https://*.link.com",
+    ],
+    "object-src": [CSP.NONE],
+    "base-uri": [CSP.SELF],
+    "frame-ancestors": [CSP.NONE],
+    "report-uri": [CSP_URL_RELATORIO],
+}
+# report-only: o navegador só relata as violações em CSP_URL_RELATORIO (rollout
+# e desenvolvimento). enforce: bloqueia. off: sem header.
+CSP_MODO = env.str(
+    "DJANGO_CSP_MODO",
+    default="report-only",
+    choices=("report-only", "enforce", "off"),
+)
+SECURE_CSP = CSP_POLITICA if CSP_MODO == "enforce" else {}
+SECURE_CSP_REPORT_ONLY = CSP_POLITICA if CSP_MODO == "report-only" else {}
 
 # EMAIL
 # ------------------------------------------------------------------------------
