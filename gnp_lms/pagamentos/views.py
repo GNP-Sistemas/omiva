@@ -57,7 +57,9 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
     pagamento é recusado; um Pagamento PENDENTE com cobrança ainda aberta
     no provedor é retomado em vez de gerar uma segunda cobrança; e uma
     cobrança já concluída pelo cliente (paga, ou boleto/pix aguardando
-    compensação) nunca é cancelada nem substituída (issue #197).
+    compensação) nunca é cancelada nem substituída (issue #197). Um pedido
+    com item que deixou de estar à venda não retoma nem abre cobrança
+    (issue #198).
     """
 
     def post(self, request, *args, **kwargs):
@@ -90,6 +92,7 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
             )
             return redirect("vendas:pedido_detalhar", pk=pedido.pk)
 
+        fora_de_venda = self._itens_fora_de_venda(pedido)
         gateway = obter_gateway()
 
         # Travado: um webhook pode estar aprovando este mesmo Pagamento
@@ -114,6 +117,8 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
             except CobrancaConcluida:
                 return self._cobranca_concluida(request, gateway, pedido, pendente)
             if cobranca is not None:
+                if fora_de_venda:
+                    return self._fora_de_venda(request, pedido, fora_de_venda)
                 return self._responder(request, gateway, pedido, pendente, cobranca)
             # A cobrança antiga não pode mais ser paga (expirou/foi encerrada
             # pelo gateway): fecha o Pagamento e segue para criar um novo.
@@ -123,6 +128,9 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
                 origem=PagamentoEvento.Origem.CHECKOUT,
                 tipo_evento="cobranca_encerrada",
             )
+
+        if fora_de_venda:
+            return self._fora_de_venda(request, pedido, fora_de_venda)
 
         cupom_esgotado = self._cupom_esgotado(pedido)
         if cupom_esgotado is not None:
@@ -200,6 +208,26 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
                 "Seu pagamento está em processamento. Não é preciso pagar de novo: "
                 "o acesso é liberado assim que o pagamento for confirmado.",
             )
+        return redirect("vendas:pedido_detalhar", pk=pedido.pk)
+
+    @staticmethod
+    def _itens_fora_de_venda(pedido):
+        """Produtos do pedido que deixaram de estar à venda (ver
+        ProdutoAVendaMixin) depois do checkout. Barram retomar ou abrir
+        cobrança, mas nunca uma cobrança que o cliente já concluiu: o que já
+        foi pago é honrado (issue #198).
+        """
+        itens = pedido.itens.select_related("modulo", "arquivo", "pacote")
+        return [item.produto for item in itens if not item.produto.a_venda]
+
+    @staticmethod
+    def _fora_de_venda(request, pedido, produtos):
+        nomes = ", ".join(f'"{produto}"' for produto in produtos)
+        messages.error(
+            request,
+            f"Este pedido tem itens que não estão mais à venda: {nomes}. Adicione "
+            "ao carrinho os itens disponíveis e finalize a compra de novo.",
+        )
         return redirect("vendas:pedido_detalhar", pk=pedido.pk)
 
     @staticmethod

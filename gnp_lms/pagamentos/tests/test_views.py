@@ -640,6 +640,81 @@ class TestPagamentoIniciarViewCupomEsgotado:
         assert gateway.criadas == []
 
 
+class TestPagamentoIniciarViewForaDeVenda:
+    """Issue #198: pedido com item que saiu de venda depois do checkout não
+    retoma nem abre cobrança, mas o que o cliente já pagou é honrado."""
+
+    def _pedido(self, client, **modulo):
+        pedido = PedidoFactory(preco=Decimal("100.00"))
+        modulo = ModuloFactory(**{"preco": Decimal("100.00"), **modulo})
+        PedidoItem.objects.create(pedido=pedido, modulo=modulo, preco=modulo.preco)
+        client.force_login(pedido.usuario)
+        return pedido, modulo
+
+    def _assert_bloqueado(self, response, pedido, modulo):
+        assert response.url == reverse(
+            "vendas:pedido_detalhar", kwargs={"pk": pedido.pk}
+        )
+        assert (
+            f'Este pedido tem itens que não estão mais à venda: "{modulo}". '
+            "Adicione ao carrinho os itens disponíveis e finalize a compra de novo."
+        ) in _mensagens(response)
+
+    def test_item_a_venda_permite_pagar(self, client):
+        pedido, _ = self._pedido(client)
+        gateway = GatewayFake()
+
+        response = _post_iniciar(client, gateway, pedido)
+
+        assert response.status_code == HTTPStatus.OK
+        assert gateway.criadas == [pedido.pagamentos.get()]
+
+    @pytest.mark.parametrize(
+        "modulo",
+        [{"ativo": False}, {"preco": Decimal("0.00")}],
+        ids=["inativo", "preco_zero"],
+    )
+    def test_item_fora_de_venda_nao_cria_cobranca(self, client, modulo):
+        pedido, modulo = self._pedido(client, **modulo)
+        gateway = GatewayFake()
+
+        response = _post_iniciar(client, gateway, pedido)
+
+        self._assert_bloqueado(response, pedido, modulo)
+        assert not pedido.pagamentos.exists()
+        assert gateway.criadas == []
+
+    def test_item_fora_de_venda_nao_retoma_sessao_aberta(self, client):
+        pedido, modulo = self._pedido(client, ativo=False)
+        pagamento = PagamentoFactory(pedido=pedido, id_externo="cs_aberta")
+        gateway = GatewayFake(
+            recuperada=CobrancaCriada(id_externo="cs_aberta", client_secret="s")
+        )
+
+        response = _post_iniciar(client, gateway, pedido)
+
+        self._assert_bloqueado(response, pedido, modulo)
+        pagamento.refresh_from_db()
+        assert pagamento.status == Status.PENDENTE
+        assert gateway.criadas == []
+
+    def test_sessao_ja_paga_e_aprovada_mesmo_com_item_fora_de_venda(self, client):
+        pedido, modulo = self._pedido(client, ativo=False)
+        pagamento = PagamentoFactory(pedido=pedido, id_externo="cs_concluida")
+        gateway = GatewayFake(
+            recuperar_concluida=True,
+            situacao=_situacao_concluida(pagamento, Status.APROVADO),
+        )
+
+        _post_iniciar(client, gateway, pedido)
+
+        pagamento.refresh_from_db()
+        assert pagamento.status == Status.APROVADO
+        assert ModuloUsuario.objects.filter(
+            usuario=pedido.usuario, modulo=modulo
+        ).exists()
+
+
 class TestPagamentoIniciarViewRateLimit:
     @pytest.fixture(autouse=True)
     def _ratelimit_ligado(self, settings):

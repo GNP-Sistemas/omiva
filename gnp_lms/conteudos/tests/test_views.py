@@ -4,6 +4,7 @@ from decimal import Decimal
 from http import HTTPStatus
 
 import pytest
+from django.contrib.auth.models import Permission
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
@@ -194,7 +195,7 @@ class TestModuloDetalharView:
         assert "Adicionar ao carrinho".encode() not in response.content
 
     def test_usuario_sem_posse_ve_botao_de_comprar(self, client):
-        modulo = ModuloFactory()
+        modulo = ModuloFactory(preco=Decimal("100.00"))
         client.force_login(UsuarioFactory())
 
         response = client.get(
@@ -218,7 +219,7 @@ class TestModuloDetalharView:
         assert response.context["possui_modulo"] is True
 
     def test_anonimo_nao_recebe_possui_modulo_no_contexto(self, client):
-        modulo = ModuloFactory()
+        modulo = ModuloFactory(preco=Decimal("100.00"))
 
         response = client.get(
             reverse("conteudos:modulo_detalhar", kwargs={"pk": modulo.pk})
@@ -275,6 +276,85 @@ class TestModuloDetalharView:
             "Nenhum material cadastrado para este módulo ainda.".encode()
             in response.content
         )
+
+
+class TestModuloForaDeVenda:
+    """Issue #198: módulo inativo (rascunho ou retirado de venda) some da
+    vitrine e só staff e quem já o possui veem a página dele; sem estar à
+    venda, ninguém vê o botão de comprar."""
+
+    @staticmethod
+    def _detalhar(client, modulo):
+        return client.get(
+            reverse("conteudos:modulo_detalhar", kwargs={"pk": modulo.pk})
+        )
+
+    def test_listagem_e_home_mostram_so_modulos_a_venda(self, client):
+        a_venda = ModuloFactory(preco=Decimal("100.00"), em_alta=True)
+        ModuloFactory(preco=Decimal("100.00"), em_alta=True, ativo=False)
+        ModuloFactory(preco=Decimal("0.00"), em_alta=True)
+
+        listagem = client.get(reverse("conteudos:modulo_listar"))
+        home = client.get(reverse("paginas:home"))
+
+        assert list(listagem.context["modulos"]) == [a_venda]
+        assert list(home.context["modulos_em_alta"]) == [a_venda]
+
+    def test_anonimo_recebe_404_em_modulo_inativo(self, client):
+        modulo = ModuloFactory(preco=Decimal("100.00"), ativo=False)
+
+        assert self._detalhar(client, modulo).status_code == HTTPStatus.NOT_FOUND
+
+    def test_usuario_sem_posse_recebe_404_em_modulo_inativo(self, client):
+        modulo = ModuloFactory(preco=Decimal("100.00"), ativo=False)
+        client.force_login(UsuarioFactory())
+
+        assert self._detalhar(client, modulo).status_code == HTTPStatus.NOT_FOUND
+
+    def test_dono_ve_modulo_inativo(self, client):
+        posse = ModuloUsuarioFactory(modulo__ativo=False)
+        client.force_login(posse.usuario)
+
+        response = self._detalhar(client, posse.modulo)
+
+        assert response.status_code == HTTPStatus.OK
+        assert response.context["possui_modulo"] is True
+
+    def test_staff_com_permissao_ve_modulo_inativo_sem_botao_de_comprar(self, client):
+        modulo = ModuloFactory(preco=Decimal("100.00"), ativo=False)
+        staff = UsuarioFactory(is_staff=True)
+        staff.user_permissions.add(
+            Permission.objects.get(
+                codename="view_modulo", content_type__app_label="conteudos"
+            )
+        )
+        client.force_login(staff)
+
+        response = self._detalhar(client, modulo)
+
+        assert response.status_code == HTTPStatus.OK
+        assert "Adicionar ao carrinho".encode() not in response.content
+        assert "Este módulo não está à venda no momento.".encode() in (response.content)
+
+    def test_modulo_ativo_de_preco_zero_aparece_sem_botao_de_comprar(self, client):
+        modulo = ModuloFactory(preco=Decimal("0.00"))
+
+        response = self._detalhar(client, modulo)
+
+        assert response.status_code == HTTPStatus.OK
+        assert "Adicionar ao carrinho".encode() not in response.content
+
+    def test_formulario_desativa_o_modulo(self, client):
+        modulo = ModuloFactory(preco=Decimal("100.00"))
+        client.force_login(UsuarioFactory(is_superuser=True))
+
+        client.post(
+            reverse("conteudos:modulo_atualizar", kwargs={"pk": modulo.pk}),
+            data={"nome": modulo.nome, "descricao": modulo.descricao, "preco": "10.00"},
+        )
+
+        modulo.refresh_from_db()
+        assert modulo.ativo is False
 
 
 class TestModuloRedirecionaParaListagemAdmin:
