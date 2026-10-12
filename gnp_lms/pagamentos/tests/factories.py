@@ -7,6 +7,7 @@ from factory.django import DjangoModelFactory
 
 from gnp_lms.pagamentos.gateways import ValorCobrado
 from gnp_lms.pagamentos.models import Pagamento
+from gnp_lms.pagamentos.services import metadata_da_cobranca
 from gnp_lms.pagamentos.services import para_centavos
 from gnp_lms.vendas.tests.factories import PedidoFactory
 
@@ -29,10 +30,7 @@ def valor_cobrado_de(pagamento, **campos) -> ValorCobrado:
         **{
             "centavos": para_centavos(pagamento.valor),
             "moeda": "brl",
-            "metadata": {
-                "pagamento_id": str(pagamento.pk),
-                "pedido_id": str(pagamento.pedido_id),
-            },
+            "metadata": metadata_da_cobranca(pagamento),
             **campos,
         }
     )

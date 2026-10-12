@@ -25,6 +25,7 @@ from django.utils import timezone
 from gnp_lms.core.models import ConfiguracaoVendas
 from gnp_lms.pagamentos.gateways import GATEWAYS
 from gnp_lms.pagamentos.gateways import ConsultaFalhou
+from gnp_lms.pagamentos.gateways import EventoWebhook
 from gnp_lms.pagamentos.gateways import PagamentoGateway
 from gnp_lms.pagamentos.gateways import SituacaoCobranca
 from gnp_lms.pagamentos.gateways import ValorCobrado
@@ -43,6 +44,11 @@ _CENTAVOS = Decimal("0.01")
 # Moeda de toda cobrança do app (código ISO em minúsculas, como a Stripe usa).
 MOEDA = "brl"
 
+# Chave do metadata que identifica o ambiente que criou a cobrança/estorno
+# (issue #201). O valor é o mesmo prefixo das idempotency keys
+# (`STRIPE_IDEMPOTENCY_PREFIX`), que já distingue os ambientes.
+CHAVE_AMBIENTE = "ambiente"
+
 
 def para_centavos(valor) -> int:
     """Converte um valor monetário em reais para a quantidade inteira de
@@ -57,12 +63,32 @@ def para_centavos(valor) -> int:
     return int(Decimal(valor).quantize(_CENTAVOS, rounding=ROUND_HALF_UP) * 100)
 
 
+def metadata_da_cobranca(pagamento: Pagamento) -> dict[str, str]:
+    """Metadata enviado ao provedor em toda cobrança/estorno de `pagamento`:
+    é por ele que os eventos de estorno/disputa chegam ao Pagamento (ver
+    `conferir_transacao`) e que a aprovação é conferida
+    (`conferir_aprovacao`)."""
+    return {
+        "pagamento_id": str(pagamento.pk),
+        "pedido_id": str(pagamento.pedido_id),
+        CHAVE_AMBIENTE: settings.STRIPE_IDEMPOTENCY_PREFIX,
+    }
+
+
+def de_outro_ambiente(metadata: dict) -> bool:
+    """True se o metadata foi gravado por outro ambiente que usa a mesma
+    conta e o mesmo modo da Stripe. Sem a chave (cobranças anteriores à
+    issue #201) não há como saber: não é tratado como de outro ambiente."""
+    ambiente = metadata.get(CHAVE_AMBIENTE)
+    return ambiente is not None and ambiente != settings.STRIPE_IDEMPOTENCY_PREFIX
+
+
 def conferir_aprovacao(
     pagamento: Pagamento, novo_status: str, cobrado: ValorCobrado | None
 ) -> str:
     """Confere, antes de aprovar um Pagamento PENDENTE, se o que o provedor
-    diz ter cobrado é esta cobrança: valor, moeda e metadata (`pagamento_id`
-    e `pedido_id` enviados em `criar_cobranca`). O valor é definido
+    diz ter cobrado é esta cobrança: valor, moeda e metadata (`pagamento_id`,
+    `pedido_id` e o ambiente, enviados em `criar_cobranca`). O valor é definido
     server-side, então uma divergência só aparece por bug nosso (sessão de
     outro pedido, conversão de centavos, metadata trocado) — e aprovar nesse
     caso liberaria acesso por um valor que não foi pago.
@@ -92,6 +118,12 @@ def conferir_aprovacao(
             "pagamento_id": (str(pagamento.pk), cobrado.metadata.get("pagamento_id")),
             "pedido_id": (str(pagamento.pedido_id), cobrado.metadata.get("pedido_id")),
         }
+        if CHAVE_AMBIENTE in cobrado.metadata:
+            # Cobranças anteriores à issue #201 não têm a chave.
+            comparacoes["ambiente"] = (
+                settings.STRIPE_IDEMPOTENCY_PREFIX,
+                cobrado.metadata[CHAVE_AMBIENTE],
+            )
         divergencias = [
             f"{campo}: esperado {valor_esperado!r}, recebido {recebido!r}"
             for campo, (valor_esperado, recebido) in comparacoes.items()
@@ -195,6 +227,49 @@ def registrar_id_transacao(pagamento: Pagamento, id_transacao_externo: str) -> b
     pagamento.id_transacao_externo = id_transacao_externo
     pagamento.save(update_fields=["id_transacao_externo"])
     return True
+
+
+def conferir_transacao(
+    gateway: PagamentoGateway, pagamento: Pagamento, evento: EventoWebhook
+) -> bool:
+    """Confere, antes de aplicar um evento localizado por `pagamento_id`
+    (estorno/disputa, cujo vínculo vem só do metadata), se a transação do
+    evento é a deste Pagamento (issue #201). Sem isso, o metadata
+    `pagamento_id=42` de outro ambiente ou sistema na mesma conta da Stripe
+    estornaria o Pagamento #42 daqui, de outro cliente.
+
+    Sem `id_transacao_externo` gravado (pagamento antigo, ou webhook de
+    checkout ainda não processado), consulta a cobrança deste próprio
+    Pagamento no provedor e grava a transação antes de comparar. Eventos
+    localizados por `id_externo` (checkout) já são da cobrança certa e
+    passam direto.
+
+    Returns:
+        True se o evento pode ser aplicado; False (logado em WARNING) se a
+        transação diverge ou não pôde ser determinada.
+
+    Raises:
+        ConsultaFalhou: a consulta ao provedor falhou — quem chama decide
+            se reentrega (webhook) ou tenta na próxima execução.
+    """
+    if evento.pagamento_id is None:
+        return True
+    if not pagamento.id_transacao_externo:
+        registrar_id_transacao(pagamento, gateway.consultar_id_transacao(pagamento))
+    if (
+        evento.id_transacao_externo
+        and evento.id_transacao_externo == pagamento.id_transacao_externo
+    ):
+        return True
+    logger.warning(
+        "Evento %s (%s) ignorado: a transação do evento (%r) não é a do pagamento #%s (%r).",
+        evento.id_evento_externo,
+        evento.tipo_evento,
+        evento.id_transacao_externo,
+        pagamento.pk,
+        pagamento.id_transacao_externo,
+    )
+    return False
 
 
 def aplicar_status(
@@ -807,16 +882,16 @@ def reconciliar_eventos_nao_entregues(
 
         resultado["verificados"] += len(eventos)
         for evento in eventos:
-            if _aplicar_evento_nao_entregue(provedor, evento):
+            if _aplicar_evento_nao_entregue(gateway, evento):
                 resultado["corrigidos"] += 1
     return resultado
 
 
-def _aplicar_evento_nao_entregue(provedor: str, evento) -> bool:
+def _aplicar_evento_nao_entregue(gateway: PagamentoGateway, evento) -> bool:
     """Localiza o Pagamento de um EventoWebhook buscado por
     `eventos_nao_entregues`, trava a linha, deduplica por `id_evento_externo`
-    (mesma checagem de `PagamentoWebhookView.post`) e aplica o status pela
-    máquina de estados.
+    e confere a transação (mesmas checagens de `PagamentoWebhookView.post`)
+    e aplica o status pela máquina de estados.
 
     Lock com `skip_locked=True`: se um webhook estiver processando a mesma
     linha neste instante, esta reconciliação pula em vez de esperar — o
@@ -825,6 +900,7 @@ def _aplicar_evento_nao_entregue(provedor: str, evento) -> bool:
     if evento.ignorar:
         return False
 
+    provedor = gateway.provedor
     with transaction.atomic():
         pagamentos = Pagamento.objects.select_for_update(skip_locked=True).filter(
             provedor=provedor
@@ -852,6 +928,19 @@ def _aplicar_evento_nao_entregue(provedor: str, evento) -> bool:
                 id_evento_externo=evento.id_evento_externo
             ).exists()
         ):
+            return False
+
+        try:
+            if not conferir_transacao(gateway, pagamento, evento):
+                return False
+        except ConsultaFalhou:
+            logger.warning(
+                "Reconciliação de eventos não entregues: falha ao consultar a transação "
+                "do pagamento #%s para conferir o evento %s; tenta de novo na próxima execução.",
+                pagamento.pk,
+                evento.id_evento_externo,
+                exc_info=True,
+            )
             return False
 
         registrar_id_transacao(pagamento, evento.id_transacao_externo)
