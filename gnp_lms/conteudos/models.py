@@ -481,7 +481,6 @@ class ModuloUsuario(models.Model):
         related_name="usuarios_liberados",
     )
     data_criacao = models.DateTimeField(auto_now_add=True)
-    valido_ate = models.DateTimeField(blank=True, null=True)
 
     def __str__(self):
         return f"{self.usuario.nome} - {self.modulo.nome}"
@@ -499,7 +498,6 @@ class ArquivoUsuario(models.Model):
         related_name="usuarios_liberados",
     )
     data_criacao = models.DateTimeField(auto_now_add=True)
-    valido_ate = models.DateTimeField(blank=True, null=True)
 
     def __str__(self):
         return f"{self.usuario.nome} - {self.arquivo.nome}"
@@ -525,7 +523,6 @@ class PacoteUsuario(models.Model):
         related_name="usuarios_compradores",
     )
     data_criacao = models.DateTimeField(auto_now_add=True)
-    valido_ate = models.DateTimeField(blank=True, null=True)
 
     def __str__(self):
         return f"{self.usuario.nome} - {self.pacote.nome}"

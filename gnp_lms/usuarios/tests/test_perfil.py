@@ -49,17 +49,9 @@ class TestResumoProgresso:
 
         assert resumo_progresso(user).aulas_concluidas == 0
 
-    def test_conta_so_modulos_e_pacotes_vigentes(self, user):
-        agora = timezone.now()
-        ModuloUsuarioFactory.create(usuario=user)
-        ModuloUsuarioFactory.create(usuario=user, valido_ate=agora + timedelta(days=1))
-        ModuloUsuarioFactory.create(usuario=user, valido_ate=agora - timedelta(days=1))
+    def test_conta_modulos_e_pacotes_do_usuario(self, user):
+        ModuloUsuarioFactory.create_batch(2, usuario=user)
         PacoteUsuario.objects.create(usuario=user, pacote=PacoteFactory.create())
-        PacoteUsuario.objects.create(
-            usuario=user,
-            pacote=PacoteFactory.create(),
-            valido_ate=agora - timedelta(days=1),
-        )
 
         resumo = resumo_progresso(user)
 

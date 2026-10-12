@@ -13,9 +13,7 @@ from allauth.account.models import EmailAddress
 from allauth.mfa.models import Authenticator
 from django.db.models import F
 from django.db.models import OuterRef
-from django.db.models import Q
 from django.db.models import Subquery
-from django.utils import timezone
 
 from gnp_lms.conteudos.models import AulaUsuario
 from gnp_lms.conteudos.models import ModuloUsuario
@@ -61,12 +59,7 @@ class Seguranca:
     mfa_ativo: bool
 
 
-def _vigente(agora) -> Q:
-    return Q(valido_ate__isnull=True) | Q(valido_ate__gt=agora)
-
-
 def resumo_progresso(usuario: Usuario) -> ResumoProgresso:
-    agora = timezone.now()
     aulas_liberadas = AulaUsuario.objects.filter(usuario=usuario)
     return ResumoProgresso(
         aulas_liberadas=aulas_liberadas.count(),
@@ -75,8 +68,8 @@ def resumo_progresso(usuario: Usuario) -> ResumoProgresso:
             concluido=True,
             aula__in=aulas_liberadas.values("aula"),
         ).count(),
-        modulos=ModuloUsuario.objects.filter(_vigente(agora), usuario=usuario).count(),
-        pacotes=PacoteUsuario.objects.filter(_vigente(agora), usuario=usuario).count(),
+        modulos=ModuloUsuario.objects.filter(usuario=usuario).count(),
+        pacotes=PacoteUsuario.objects.filter(usuario=usuario).count(),
     )
 
 

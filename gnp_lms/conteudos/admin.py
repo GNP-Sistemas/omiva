@@ -55,7 +55,7 @@ class PacoteArquivoAdmin(admin.ModelAdmin):
 
 @admin.register(PacoteUsuario)
 class PacoteUsuarioAdmin(admin.ModelAdmin):
-    list_display = ["usuario", "pacote", "data_criacao", "valido_ate"]
+    list_display = ["usuario", "pacote", "data_criacao"]
     search_fields = ["usuario__nome", "pacote__nome"]
     ordering = ["data_criacao"]
 
@@ -125,14 +125,14 @@ class VideoAdmin(admin.ModelAdmin):
 
 @admin.register(ModuloUsuario)
 class ModuloUsuarioAdmin(admin.ModelAdmin):
-    list_display = ["usuario", "modulo", "data_criacao", "valido_ate"]
+    list_display = ["usuario", "modulo", "data_criacao"]
     search_fields = ["usuario__nome", "modulo__nome"]
     ordering = ["data_criacao"]
 
 
 @admin.register(ArquivoUsuario)
 class ArquivoUsuarioAdmin(admin.ModelAdmin):
-    list_display = ["usuario", "arquivo", "data_criacao", "valido_ate"]
+    list_display = ["usuario", "arquivo", "data_criacao"]
     search_fields = ["usuario__nome", "arquivo__nome"]
     ordering = ["data_criacao"]
 
