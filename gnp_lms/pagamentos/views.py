@@ -18,7 +18,9 @@ from django.views.decorators.csrf import csrf_exempt
 from django_ratelimit.decorators import ratelimit
 
 from gnp_lms.core.models import ConfiguracaoVendas
+from gnp_lms.pagamentos.gateways import CobrancaConcluida
 from gnp_lms.pagamentos.gateways import CobrancaFalhou
+from gnp_lms.pagamentos.gateways import ConsultaFalhou
 from gnp_lms.pagamentos.gateways import WebhookInvalido
 from gnp_lms.pagamentos.gateways import obter_gateway
 from gnp_lms.pagamentos.models import Pagamento
@@ -26,6 +28,8 @@ from gnp_lms.pagamentos.models import PagamentoEvento
 from gnp_lms.pagamentos.services import aplicar_status
 from gnp_lms.pagamentos.services import conferir_aprovacao
 from gnp_lms.pagamentos.services import registrar_id_transacao
+from gnp_lms.pagamentos.services import sincronizar_cobranca
+from gnp_lms.pagamentos.services import sincronizar_cobrancas_do_pedido
 from gnp_lms.vendas.models import Cupom
 from gnp_lms.vendas.models import Pedido
 
@@ -50,8 +54,10 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
     (select_for_update) durante a requisição — ATOMIC_REQUESTS=True já
     fornece a transação — então POSTs simultâneos (duplo clique, refresh,
     duas abas) são serializados; um pedido já pago ou fora do prazo de
-    pagamento é recusado; e um Pagamento PENDENTE com cobrança ainda aberta
-    no provedor é retomado em vez de gerar uma segunda cobrança.
+    pagamento é recusado; um Pagamento PENDENTE com cobrança ainda aberta
+    no provedor é retomado em vez de gerar uma segunda cobrança; e uma
+    cobrança já concluída pelo cliente (paga, ou boleto/pix aguardando
+    compensação) nunca é cancelada nem substituída (issue #197).
     """
 
     def post(self, request, *args, **kwargs):
@@ -86,10 +92,11 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
 
         gateway = obter_gateway()
 
+        # Travado: um webhook pode estar aprovando este mesmo Pagamento
+        # enquanto decidimos cancelá-lo.
         pendente = (
-            pedido.pagamentos.filter(
-                provedor=gateway.provedor, status=Pagamento.Status.PENDENTE
-            )
+            pedido.pagamentos.select_for_update()
+            .filter(provedor=gateway.provedor, status=Pagamento.Status.PENDENTE)
             .exclude(id_externo="")
             .order_by("-pk")
             .first()
@@ -104,6 +111,8 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
                     exc_info=True,
                 )
                 return self._falha(request, pedido)
+            except CobrancaConcluida:
+                return self._cobranca_concluida(request, gateway, pedido, pendente)
             if cobranca is not None:
                 return self._responder(request, gateway, pedido, pendente, cobranca)
             # A cobrança antiga não pode mais ser paga (expirou/foi encerrada
@@ -163,6 +172,37 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
         return self._responder(request, gateway, pedido, pagamento, cobranca)
 
     @staticmethod
+    def _cobranca_concluida(request, gateway, pedido, pagamento):
+        """O cliente já concluiu a cobrança no provedor: aprova se já foi
+        paga (sem esperar o webhook) e, se não, avisa que o pagamento está
+        em processamento. Nunca cancela o Pagamento nem cria outra cobrança.
+        """
+        try:
+            sincronizar_cobranca(
+                pagamento,
+                gateway,
+                origem=PagamentoEvento.Origem.CHECKOUT,
+                tipo_evento="cobranca_concluida",
+            )
+        except ConsultaFalhou:
+            logger.warning(
+                "Falha ao consultar a cobrança concluída do pagamento #%s.",
+                pagamento.pk,
+                exc_info=True,
+            )
+        if pagamento.status == Pagamento.Status.APROVADO:
+            messages.success(
+                request, "Pagamento confirmado! O conteúdo comprado já está liberado."
+            )
+        else:
+            messages.info(
+                request,
+                "Seu pagamento está em processamento. Não é preciso pagar de novo: "
+                "o acesso é liberado assim que o pagamento for confirmado.",
+            )
+        return redirect("vendas:pedido_detalhar", pk=pedido.pk)
+
+    @staticmethod
     def _cupom_esgotado(pedido):
         """Um pedido antigo pode ter deixado de reservar o uso do cupom
         (ver Cupom.usos_consumidos) e, enquanto isso, outros pedidos o
@@ -219,10 +259,10 @@ class PagamentoRetornoView(LoginRequiredMixin, View):
     """Página de retorno após a confirmação do pagamento no front-end
     (client-side) ou após um redirecionamento do provedor (ex.: 3D Secure).
 
-    Não é a fonte da verdade sobre o status do pagamento — isso é sempre o
-    webhook (PagamentoWebhookView), que pode ainda não ter chegado quando o
-    usuário retorna aqui. Esta página só mostra o status já conhecido no
-    banco no momento da requisição.
+    O webhook (PagamentoWebhookView) pode ainda não ter chegado quando o
+    usuário retorna aqui, então a cobrança é consultada no provedor
+    (`sincronizar_cobrancas_do_pedido`), como a Stripe recomenda para a
+    página de retorno: um pagamento já pago é aprovado na hora.
     """
 
     def get(self, request, *args, **kwargs):
@@ -231,6 +271,9 @@ class PagamentoRetornoView(LoginRequiredMixin, View):
             pk=kwargs["pagamento_pk"],
             pedido__usuario=request.user,
         )
+        if pagamento.status == Pagamento.Status.PENDENTE:
+            sincronizar_cobrancas_do_pedido(pagamento.pedido)
+            pagamento.refresh_from_db()
         return render(
             request, "pagamentos/pagamento_retorno.html", {"pagamento": pagamento}
         )

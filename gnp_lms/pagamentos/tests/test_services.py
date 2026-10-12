@@ -9,6 +9,7 @@ from gnp_lms.conteudos.models import ModuloUsuario
 from gnp_lms.conteudos.tests.factories import ModuloFactory
 from gnp_lms.pagamentos.models import Pagamento
 from gnp_lms.pagamentos.models import PagamentoEvento
+from gnp_lms.pagamentos.services import REABERTURAS
 from gnp_lms.pagamentos.services import TRANSICOES
 from gnp_lms.pagamentos.services import EstornoNaoPermitido
 from gnp_lms.pagamentos.services import aplicar_status
@@ -89,7 +90,10 @@ class TestAplicarStatus:
         assert evento.tipo_evento == "x"
         assert evento.origem == "webhook"
 
-    @pytest.mark.parametrize(("atual", "novo"), TRANSICOES_BLOQUEADAS)
+    @pytest.mark.parametrize(
+        ("atual", "novo"),
+        [par for par in TRANSICOES_BLOQUEADAS if par not in REABERTURAS],
+    )
     def test_transicao_bloqueada_mantem_status_mas_grava_evento(
         self, atual, novo, caplog
     ):
@@ -285,6 +289,20 @@ class TestConferirAprovacao:
         pagamento = PagamentoFactory(status=Status.EM_DISPUTA)
 
         assert conferir_aprovacao(pagamento, Status.APROVADO, None) == Status.APROVADO
+
+    def test_reabertura_de_cancelado_tambem_e_conferida(self, caplog):
+        """CANCELADO -> APROVADO (issue #197) libera acesso como a aprovação
+        inicial, então passa pela mesma conferência; a divergência mantém
+        o status atual."""
+        pagamento = PagamentoFactory(status=Status.CANCELADO)
+
+        with caplog.at_level(logging.ERROR, logger="gnp_lms.pagamentos.services"):
+            resultado = conferir_aprovacao(
+                pagamento, Status.APROVADO, valor_cobrado_de(pagamento, centavos=1)
+            )
+
+        assert resultado == Status.CANCELADO
+        assert "NÃO aprovado" in caplog.text
 
     def test_outros_status_passam_direto(self):
         pagamento = PagamentoFactory()

@@ -25,6 +25,7 @@ from gnp_lms.core.mixins import MensagemFormInvalidoMixin
 from gnp_lms.core.mixins import MensagemSucessoMixin
 from gnp_lms.core.models import ConfiguracaoVendas
 from gnp_lms.pagamentos.models import Pagamento
+from gnp_lms.pagamentos.services import sincronizar_cobrancas_do_pedido
 from gnp_lms.vendas.forms import CarrinhoCupomForm
 from gnp_lms.vendas.forms import CupomForm
 from gnp_lms.vendas.forms import PedidoAdminForm
@@ -319,6 +320,12 @@ class PedidoDetalharView(LoginRequiredMixin, PedidoDoUsuarioMixin, DetailView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        # Antes de olhar o banco: o webhook pode estar atrasado, e oferecer
+        # "Pagar agora" para uma cobrança já paga ou em compensação levaria
+        # o cliente a pagar de novo (issue #197).
+        context["pagamento_em_processamento"] = sincronizar_cobrancas_do_pedido(
+            self.object
+        )
         context["tem_pagamento_aprovado"] = self.object.pagamentos.filter(
             status=Pagamento.Status.APROVADO,
         ).exists()

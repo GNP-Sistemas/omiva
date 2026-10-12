@@ -6,6 +6,7 @@ import stripe
 from django.conf import settings
 from django.utils import timezone
 
+from gnp_lms.pagamentos.gateways.base import CobrancaConcluida
 from gnp_lms.pagamentos.gateways.base import CobrancaCriada
 from gnp_lms.pagamentos.gateways.base import CobrancaFalhou
 from gnp_lms.pagamentos.gateways.base import ConsultaFalhou
@@ -169,9 +170,15 @@ class StripeGateway(PagamentoGateway):
     def recuperar_cobranca(self, pagamento: Pagamento) -> CobrancaCriada | None:
         try:
             session = self._client.v1.checkout.sessions.retrieve(pagamento.id_externo)
+            if session.status == "complete":
+                # Pago, ou aguardando boleto/pix: nada a retomar, e também
+                # nada a substituir — o webhook/reconciliação decidem o status.
+                msg = (
+                    f"A Checkout Session do pagamento #{pagamento.pk} já foi concluída."
+                )
+                raise CobrancaConcluida(msg)
             if session.status != "open":
-                # "complete" (pago ou aguardando boleto/pix) ou "expired":
-                # nada a retomar — o webhook/reconciliação cuidam do status.
+                # "expired": a Stripe garante que nada mais será processado.
                 return None
             client_secret = getattr(session, "client_secret", None)
             if client_secret:
@@ -204,6 +211,7 @@ class StripeGateway(PagamentoGateway):
                 sessao["status"], sessao["payment_status"]
             ),
             cobrado=self._cobrado_da_sessao(sessao),
+            concluida=sessao["status"] == "complete",
         )
 
     def consultar_id_transacao(self, pagamento: Pagamento) -> str:
