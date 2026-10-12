@@ -34,6 +34,11 @@ EMAIL_HOST = env("EMAIL_HOST", default="mailpit")
 # https://docs.djangoproject.com/en/dev/ref/settings/#email-port
 EMAIL_PORT = 1025
 
+# django-allauth
+# ------------------------------------------------------------------------------
+# Por padrão, superuser de desenvolvimento não precisa configurar TOTP.
+STAFF_MFA_OBRIGATORIO = env.bool("DJANGO_STAFF_MFA_OBRIGATORIO", default=False)
+
 # WhiteNoise
 # ------------------------------------------------------------------------------
 # http://whitenoise.evans.io/en/latest/django.html#using-whitenoise-in-development

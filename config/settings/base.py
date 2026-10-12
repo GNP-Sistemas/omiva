@@ -149,6 +149,7 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "allauth.account.middleware.AccountMiddleware",
     "gnp_lms.core.middleware.RatelimitedMiddleware",
+    "gnp_lms.usuarios.middleware.StaffMfaObrigatorioMiddleware",
 ]
 
 # STATIC
@@ -291,8 +292,9 @@ ADMINS = ['"Gustavo Nelson Paganelli" <gustavo@gnpsistemas.com.br>']
 # https://docs.djangoproject.com/en/dev/ref/settings/#managers
 MANAGERS = ADMINS
 # https://cookiecutter-django.readthedocs.io/en/latest/settings.html#other-environment-settings
-# Force the `admin` sign in process to go through the `django-allauth` workflow
-DJANGO_ADMIN_FORCE_ALLAUTH = env.bool("DJANGO_ADMIN_FORCE_ALLAUTH", default=False)
+# Force the `admin` sign in process to go through the `django-allauth` workflow.
+# Ligado por padrão: o login próprio do admin pula o 2FA e o rate limit (#199).
+DJANGO_ADMIN_FORCE_ALLAUTH = env.bool("DJANGO_ADMIN_FORCE_ALLAUTH", default=True)
 
 # LOGGING
 # ------------------------------------------------------------------------------
@@ -393,6 +395,9 @@ ACCOUNT_FORMS = {"signup": "gnp_lms.usuarios.forms.UsuarioSignupForm"}
 SOCIALACCOUNT_ADAPTER = "gnp_lms.usuarios.adapters.SocialAccountAdapter"
 # https://docs.allauth.org/en/latest/socialaccount/configuration.html
 SOCIALACCOUNT_FORMS = {"signup": "gnp_lms.usuarios.forms.UsuarioSocialSignupForm"}
+# Staff e superuser sem TOTP são levados a ativá-lo antes de usar o sistema
+# (ver gnp_lms.usuarios.middleware.StaffMfaObrigatorioMiddleware).
+STAFF_MFA_OBRIGATORIO = env.bool("DJANGO_STAFF_MFA_OBRIGATORIO", default=True)
 
 
 # Your stuff...
