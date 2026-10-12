@@ -128,7 +128,7 @@
                 </li>
                 {% if request.user.is_authenticated %}
                   <li class="nav-item">
-                    <a href="{% url 'conteudos:modulo_usuario_listar' %}" class="nav-link">Meus módulos</a>
+                    <a class="nav-link" href="{% url 'conteudos:meus_conteudos' %}">{% translate 'Meus conteúdos' %}</a>
                   </li>
                   <li class="nav-item">
                     <a class="nav-link" href="{% url 'vendas:pedido_usuario_listar' %}">{% translate 'Meus pedidos' %}</a>
