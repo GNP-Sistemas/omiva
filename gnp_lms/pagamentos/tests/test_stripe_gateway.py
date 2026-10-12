@@ -627,13 +627,25 @@ class TestRecuperarCobranca:
         assert cobranca.client_secret == "cs_1_secret"
         assert expiradas == []
 
-    @pytest.mark.parametrize("status", ["expired", "complete"])
-    def test_sessao_encerrada_nao_e_reaproveitada(self, status):
+    def test_sessao_expirada_nao_e_reaproveitada(self):
         gateway, expiradas = self._gateway(
-            SimpleNamespace(id="cs_2", status=status, client_secret="cs_2_secret")
+            SimpleNamespace(id="cs_2", status="expired", client_secret="cs_2_secret")
         )
 
         assert gateway.recuperar_cobranca(_fake_pagamento(id_externo="cs_2")) is None
+        assert expiradas == []
+
+    def test_sessao_concluida_levanta_cobranca_concluida(self):
+        """Issue #197: "complete" (paga ou boleto/pix aguardando) não pode
+        devolver None, ou a view cancelaria o Pagamento e cobraria de novo."""
+        from gnp_lms.pagamentos.gateways import CobrancaConcluida
+
+        gateway, expiradas = self._gateway(
+            SimpleNamespace(id="cs_2", status="complete", client_secret="cs_2_secret")
+        )
+
+        with pytest.raises(CobrancaConcluida):
+            gateway.recuperar_cobranca(_fake_pagamento(id_externo="cs_2"))
         assert expiradas == []
 
     def test_sessao_aberta_sem_client_secret_e_expirada(self):
@@ -685,6 +697,7 @@ class TestConsultarStatus:
         situacao = gateway.consultar_status(_fake_pagamento(id_externo="cs_1"))
 
         assert situacao.status == esperado
+        assert situacao.concluida == (status == "complete")
 
     def test_informa_o_que_foi_cobrado(self):
         gateway = StripeGateway()
