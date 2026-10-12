@@ -485,6 +485,42 @@ class TestModuloAtualizarView:
 
 
 class TestAulaUpdateView:
+    def test_post_trocando_o_modulo_e_ignorado(self, client):
+        """Issue #202: o acesso à aula vem do módulo; trocá-lo deixaria os
+        compradores do módulo antigo com acesso e os do novo sem. O módulo
+        enviado é ignorado e o resto da edição é salvo."""
+        aula = AulaFactory()
+        modulo_original = aula.modulo
+        dono_do_original = AulaUsuarioFactory(aula=aula).usuario
+        outro_modulo = ModuloFactory()
+        client.force_login(UsuarioFactory(is_superuser=True))
+
+        response = client.post(
+            reverse("conteudos:aula_atualizar", kwargs={"pk": aula.pk}),
+            data={
+                "modulo": outro_modulo.pk,
+                "nome": "Nome novo",
+                "descricao": aula.descricao,
+            },
+        )
+
+        assert response.status_code == HTTPStatus.FOUND
+        aula.refresh_from_db()
+        assert aula.modulo == modulo_original
+        assert aula.nome == "Nome novo"
+        assert aula.aulas_usuarios.filter(usuario=dono_do_original).exists()
+
+    def test_campo_modulo_aparece_desabilitado_na_edicao(self, client):
+        aula = AulaFactory()
+        client.force_login(UsuarioFactory(is_superuser=True))
+
+        response = client.get(
+            reverse("conteudos:aula_atualizar", kwargs={"pk": aula.pk})
+        )
+
+        assert response.context["form"].fields["modulo"].disabled
+        assert "não pode ser trocado" in response.content.decode()
+
     def test_dois_uploads_sequenciais_nao_colidem_no_slug(self, client):
         aula = AulaFactory()
         client.force_login(UsuarioFactory(is_superuser=True))

@@ -74,6 +74,11 @@ class AulaAdmin(admin.ModelAdmin):
     ordering = ["data_atualizacao"]
     prepopulated_fields = {"slug": ("nome",)}
 
+    def get_readonly_fields(self, request, obj=None):
+        # O módulo não pode ser trocado depois de criada a aula (issue #202).
+        readonly = super().get_readonly_fields(request, obj)
+        return [*readonly, "modulo"] if obj else readonly
+
 
 @admin.register(AulaArquivo)
 class AulaArquivoAdmin(admin.ModelAdmin):
