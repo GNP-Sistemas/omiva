@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib
 import posixpath
 import re
+import time
 from http import HTTPStatus
 from pathlib import Path
 from unittest import mock
@@ -422,6 +423,39 @@ class TestAulaEstudarTemplate:
 
         assert "sendo processado".encode() in response.content
         assert b"data-hls-src" not in response.content
+        assert b"data-marca-email" not in response.content
+
+
+class TestMarcaDaguaPlayer:
+    def _abrir_aula(self, client):
+        video = _video_pronto()
+        usuario = _comprador(video)
+        client.force_login(usuario)
+        antes = int(time.time())
+        response = client.get(
+            reverse("conteudos:aula_usuario_estudar", args=[video.aula.pk])
+        )
+        depois = int(time.time())
+        assert response.status_code == HTTPStatus.OK
+        return response.content.decode(), usuario, antes, depois
+
+    def test_player_recebe_dados_da_marca_do_usuario_logado(self, client):
+        html, usuario, antes, depois = self._abrir_aula(client)
+
+        assert f'data-marca-email="{usuario.email}"' in html
+        assert f'data-marca-usuario="{usuario.pk}"' in html
+        assert 'data-marca-fuso="America/Sao_Paulo"' in html
+        inicio = int(re.search(r'data-marca-inicio="(\d+)"', html).group(1))
+        assert antes <= inicio <= depois
+        assert "conteudos/js/marca_dagua.js" in html
+
+    def test_player_bloqueia_saidas_que_escondem_a_marca(self, client):
+        html, *_ = self._abrir_aula(client)
+
+        assert 'controlslist="nodownload nofullscreen"' in html
+        assert "disablepictureinpicture" in html
+        assert "playsinline" in html
+        assert "data-tela-cheia" in html
 
 
 class TestGerarHlsVideo:

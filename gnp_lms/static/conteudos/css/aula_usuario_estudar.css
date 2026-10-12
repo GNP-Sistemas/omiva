@@ -15,6 +15,52 @@
     background-color: #000;
 }
 
+.aula-video-wrapper:fullscreen,
+.aula-video-wrapper:-webkit-full-screen {
+    aspect-ratio: auto;
+    border-radius: 0;
+}
+
+/* Tela cheia simulada para o iPhone, onde só o <video> entra em tela cheia. */
+.aula-video-wrapper--tela-cheia {
+    position: fixed;
+    inset: 0;
+    z-index: 1080;
+    aspect-ratio: auto;
+    width: 100vw;
+    height: 100dvh;
+    border-radius: 0;
+}
+
+body.aula-tela-cheia-ativa {
+    overflow: hidden;
+}
+
+/* Marca d'água (issue #196). Os estilos que a mantêm visível são aplicados
+ * inline pelo marca_dagua.js; aqui fica só a aparência. */
+.aula-marca-dagua {
+    font-weight: 600;
+    line-height: 1.3;
+    text-shadow: 0 0 3px rgba(0, 0, 0, 0.8);
+    transition: top 1.5s ease, left 1.5s ease;
+}
+
+.aula-video-tela-cheia {
+    position: absolute;
+    top: 0.5rem;
+    right: 0.5rem;
+    z-index: 3;
+    color: #fff;
+    background-color: rgba(0, 0, 0, 0.45);
+    border: 0;
+}
+
+.aula-video-tela-cheia:hover,
+.aula-video-tela-cheia:focus-visible {
+    color: #fff;
+    background-color: rgba(0, 0, 0, 0.7);
+}
+
 .aula-video-placeholder {
     width: 100%;
     height: 100%;
