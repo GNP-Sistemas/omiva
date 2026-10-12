@@ -1,0 +1,2 @@
+{% load i18n %}
+{% translate "E-mail removido da sua conta" %}

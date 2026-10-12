@@ -1,0 +1,7 @@
+{% extends "account/email/base_notification.html" %}
+
+{% load i18n %}
+
+{% block notification_message %}
+  {% translate "A verificação em duas etapas com aplicativo autenticador foi desativada na sua conta." %}
+{% endblock notification_message %}

@@ -1,0 +1,8 @@
+{% load i18n %}{% autoescape off %}{% translate "Olá!" %}
+
+{% block content %}{% endblock content %}
+
+--
+{% blocktranslate with nome=sistema.nome_sistema %}Este é um e-mail automático de {{ nome }}.{% endblocktranslate %}
+{% blocktranslate with contato=sistema.email_contato %}Dúvidas? Fale com a gente em {{ contato }}.{% endblocktranslate %}
+{% endautoescape %}

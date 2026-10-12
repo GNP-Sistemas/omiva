@@ -1,0 +1,10 @@
+{% extends "account/email/base_message.txt" %}
+{% load i18n %}
+
+{% block content %}{% autoescape off %}{% block notification_message %}{% endblock notification_message %}
+
+{% translate "Data" %}: {{ timestamp|date:"d/m/Y H:i" }}
+{% translate "Endereço IP" %}: {{ ip }}
+{% translate "Navegador" %}: {{ user_agent }}
+
+{% translate "Não foi você?" %} {% block nao_foi_voce %}{% blocktranslate with contato=sistema.email_contato %}Troque sua senha agora e fale com a gente em {{ contato }}.{% endblocktranslate %}{% endblock nao_foi_voce %}{% endautoescape %}{% endblock content %}
