@@ -42,6 +42,17 @@ class AulaForm(forms.ModelForm):
         model = Aula
         fields = ["modulo", "nome", "descricao"]
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance.pk:
+            # Desabilitado, o Django ignora o módulo enviado no POST e mantém
+            # o atual (ver Aula._impedir_troca_de_modulo, issue #202).
+            self.fields["modulo"].disabled = True
+            self.fields["modulo"].help_text = (
+                "O módulo não pode ser trocado. Para mover a aula, crie-a de "
+                "novo no módulo certo."
+            )
+
 
 class ArquivoForm(forms.ModelForm):
     modulos = forms.ModelMultipleChoiceField(

@@ -2,6 +2,7 @@ import os
 import posixpath
 import uuid
 
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils.text import slugify
 
@@ -345,7 +346,25 @@ class Aula(models.Model):
         if not self.slug:
             self.slug = slugify(self.nome)
 
+        update_fields = kwargs.get("update_fields")
+        if not self._state.adding and (
+            update_fields is None or "modulo" in update_fields
+        ):
+            self._impedir_troca_de_modulo()
+
         super().save(*args, **kwargs)
+
+    def _impedir_troca_de_modulo(self):
+        """O acesso a uma aula (AulaUsuario) é concedido e revogado pelo
+        módulo dela; trocá-lo deixaria os compradores do módulo antigo com
+        acesso e os do novo sem (issue #202). Para mover uma aula, ela deve
+        ser criada de novo no outro módulo."""
+        modulo_id_no_banco = (
+            Aula.objects.filter(pk=self.pk).values_list("modulo_id", flat=True).first()
+        )
+        if modulo_id_no_banco is not None and modulo_id_no_banco != self.modulo_id:
+            msg = "O módulo de uma aula não pode ser trocado depois de criada."
+            raise ValidationError({"modulo": msg})
 
 
 class AulaArquivo(models.Model):
