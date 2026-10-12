@@ -78,8 +78,8 @@ RUN chmod +x /start-celerybeat
 
 # Copy the application from the builder
 COPY --from=python-build-stage --chown=django:django ${APP_HOME} ${APP_HOME}
-# explicitly create the media folder before changing ownership below
-RUN mkdir -p ${APP_HOME}/gnp_lms/media
+# explicitly create the midia folder before changing ownership below
+RUN mkdir -p ${APP_HOME}/gnp_lms/midia
 # Ponto de montagem da mídia protegida (bind mount de MIDIAS_DIR, ver
 # docker-compose.production.yml); o dono vem da pasta no host.
 RUN mkdir -p ${APP_HOME}/midia_protegida && chown django:django ${APP_HOME}/midia_protegida

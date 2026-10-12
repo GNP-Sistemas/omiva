@@ -6,8 +6,8 @@ server {
   listen       80;
   server_name  localhost;
 
-  location /media/ {
-    alias /usr/share/nginx/media/;
+  location /midia/ {
+    alias /usr/share/nginx/midia/;
   }
 
   # Mídia protegida (issue #195). O Traefik manda só este prefixo para cá.

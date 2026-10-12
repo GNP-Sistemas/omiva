@@ -274,9 +274,8 @@ tags
 dump.rdb
 
 ### Project template
-gnp_lms/media/
+gnp_lms/midia/
 midia_protegida/
-protected_media/
 
 .pytest_cache/
 .ipython/

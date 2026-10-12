@@ -1,31 +1,31 @@
 # Mesmo arquivo para produção e homologação, rodando juntas no mesmo servidor
-# e atrás do mesmo Traefik. O que muda entre elas vem do .env do Compose na
-# raiz de cada deploy (ver .env.production.example):
+# e atrás do mesmo Traefik. O que muda entre elas vem do .env na raiz de cada
+# deploy:
 #   - DOMINIO: host atendido pelos routers do Traefik;
 #   - STACK: prefixo único dos routers, middlewares e services do Traefik,
 #     das imagens e do alias interno do Django. Duas stacks com o mesmo STACK
 #     brigam pelos mesmos nomes no Traefik e pelas mesmas tags de imagem;
 #   - COMPOSE_PROJECT_NAME: separa os volumes de cada stack;
 #   - MIDIAS_DIR: diretório do host (ex.: um disco próprio) com as pastas
-#     media/ e protected_media/ desta stack. As pastas precisam existir, com
+#     midia/ e midia_protegida/ desta stack. As pastas precisam existir, com
 #     dono 10001:10001 (usuário django do container), antes do `up`. Cada
 #     stack precisa do próprio MIDIAS_DIR.
 
 volumes:
   production_postgres_data: {}
   production_postgres_data_backups: {}
-  production_django_media:
+  production_midia:
     driver_opts:
       type: none
       o: bind
-      device: ${MIDIAS_DIR:?defina MIDIAS_DIR no .env}/media
-  # Vídeos e arquivos pagos (issue #195): fora do volume servido em /media/.
+      device: ${MIDIAS_DIR:?defina MIDIAS_DIR no .env}/midia
+  # Vídeos e arquivos pagos (issue #195): fora do volume servido em /midia/.
   # O nginx só lê daqui pelo location internal, via X-Accel-Redirect.
   production_midia_protegida:
     driver_opts:
       type: none
       o: bind
-      device: ${MIDIAS_DIR:?defina MIDIAS_DIR no .env}/protected_media
+      device: ${MIDIAS_DIR:?defina MIDIAS_DIR no .env}/midia_protegida
 
 networks:
   traefik-public:
@@ -37,10 +37,10 @@ services:
       context: .
       dockerfile: ./compose/production/django/Dockerfile
     command: python manage.py migrate
-    # A migração conteudos/0012 move a mídia paga de /media/ para o volume
+    # A migração conteudos/0012 move a mídia paga de /midia/ para o volume
     # protegido, então precisa enxergar os dois.
     volumes:
-      - production_django_media:/app/gnp_lms/media
+      - production_midia:/app/gnp_lms/midia
       - production_midia_protegida:/app/midia_protegida
     depends_on:
       postgres:
@@ -57,7 +57,7 @@ services:
     image: ${STACK:?defina STACK no .env}_django
     restart: unless-stopped
     volumes:
-      - production_django_media:/app/gnp_lms/media
+      - production_midia:/app/gnp_lms/midia
       - production_midia_protegida:/app/midia_protegida
     depends_on:
       postgres:
@@ -170,7 +170,7 @@ services:
     depends_on:
       - django
     volumes:
-      - production_django_media:/usr/share/nginx/media:ro
+      - production_midia:/usr/share/nginx/midia:ro
       - production_midia_protegida:/usr/share/nginx/midia_protegida:ro
     # Precisa de MIDIA_PROTEGIDA_SECURE_LINK_SECRET, o mesmo valor do
     # .envs/.production/.django (secure_link_md5 no default.conf.template).
@@ -185,16 +185,16 @@ services:
     labels:
       - traefik.enable=true
       - traefik.docker.network=traefik-public
-      - traefik.http.routers.${STACK}-media.rule=Host(`${DOMINIO:?defina DOMINIO no .env}`) && PathPrefix(`/media/`)
-      - traefik.http.routers.${STACK}-media.entrypoints=websecure
-      - traefik.http.routers.${STACK}-media.tls=true
-      - traefik.http.routers.${STACK}-media.tls.certresolver=letsencrypt
-      - traefik.http.routers.${STACK}-media.service=${STACK}-media
+      - traefik.http.routers.${STACK}-midia.rule=Host(`${DOMINIO:?defina DOMINIO no .env}`) && PathPrefix(`/midia/`)
+      - traefik.http.routers.${STACK}-midia.entrypoints=websecure
+      - traefik.http.routers.${STACK}-midia.tls=true
+      - traefik.http.routers.${STACK}-midia.tls.certresolver=letsencrypt
+      - traefik.http.routers.${STACK}-midia.service=${STACK}-midia
       # Mídia protegida (issue #195): o nginx valida o secure_link e repassa ao
       # Django, que responde com X-Accel-Redirect.
       - traefik.http.routers.${STACK}-midia-protegida.rule=Host(`${DOMINIO}`) && PathPrefix(`/midia-protegida/`)
       - traefik.http.routers.${STACK}-midia-protegida.entrypoints=websecure
       - traefik.http.routers.${STACK}-midia-protegida.tls=true
       - traefik.http.routers.${STACK}-midia-protegida.tls.certresolver=letsencrypt
-      - traefik.http.routers.${STACK}-midia-protegida.service=${STACK}-media
-      - traefik.http.services.${STACK}-media.loadbalancer.server.port=80
+      - traefik.http.routers.${STACK}-midia-protegida.service=${STACK}-midia
+      - traefik.http.services.${STACK}-midia.loadbalancer.server.port=80

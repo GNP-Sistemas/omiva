@@ -29,8 +29,8 @@ esac
 
 # volume antigo -> pasta nova
 declare -A DESTINO=(
-  [production_django_media]=media
-  [production_midia_protegida]=protected_media
+  [production_django_media]=midia
+  [production_midia_protegida]=midia_protegida
 )
 
 existentes=()
