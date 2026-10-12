@@ -50,5 +50,11 @@ CELERY_TASK_EAGER_PROPAGATES = True
 # ligam de volta com override_settings(RATELIMIT_ENABLE=True).
 RATELIMIT_ENABLE = False
 
+# django-allauth
+# ------------------------------------------------------------------------------
+# Mesma lógica: os testes que usam staff (admin_client etc.) não precisam
+# cadastrar TOTP; gnp_lms/usuarios/tests/test_middleware.py liga de volta.
+STAFF_MFA_OBRIGATORIO = False
+
 # Your stuff...
 # ------------------------------------------------------------------------------
