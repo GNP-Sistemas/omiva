@@ -40,7 +40,7 @@ MENU_PERFIL = (
             }
         ),
     ),
-    ItemMenu("conteudos:aula_usuario_listar", "bi-play-circle", _("Minhas aulas")),
+    ItemMenu("conteudos:meus_conteudos", "bi-collection-play", _("Meus conteúdos")),
     ItemMenu("vendas:pedido_usuario_listar", "bi-receipt", _("Meus pedidos")),
 )
 

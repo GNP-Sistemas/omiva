@@ -112,7 +112,7 @@ class TestMenu:
             "E-mail",
             "Senha",
             "Dois fatores (MFA)",
-            "Minhas aulas",
+            "Meus conteúdos",
             "Meus pedidos",
         ]
 

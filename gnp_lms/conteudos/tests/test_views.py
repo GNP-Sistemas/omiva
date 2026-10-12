@@ -6,58 +6,29 @@ from http import HTTPStatus
 import pytest
 from django.contrib.auth.models import Permission
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.urls import reverse_lazy
 
 from gnp_lms.conteudos.models import Arquivo
-from gnp_lms.conteudos.models import Modulo
+from gnp_lms.conteudos.models import AulaArquivo
+from gnp_lms.conteudos.models import ModuloArquivo
+from gnp_lms.conteudos.models import PacoteArquivo
 from gnp_lms.conteudos.models import Video
 from gnp_lms.conteudos.tests.factories import ArquivoFactory
+from gnp_lms.conteudos.tests.factories import ArquivoUsuarioFactory
 from gnp_lms.conteudos.tests.factories import AulaFactory
 from gnp_lms.conteudos.tests.factories import AulaUsuarioFactory
 from gnp_lms.conteudos.tests.factories import ModuloFactory
 from gnp_lms.conteudos.tests.factories import ModuloUsuarioFactory
+from gnp_lms.conteudos.tests.factories import PacoteFactory
 from gnp_lms.conteudos.tests.factories import VideoFactory
 from gnp_lms.usuarios.tests.factories import UsuarioFactory
+from gnp_lms.vendas.models import Pedido
+from gnp_lms.vendas.models import PedidoItem
 
 pytestmark = pytest.mark.django_db
-
-
-class TestAulaUsuarioListarView:
-    def test_anonymous_e_redirecionado_para_login(self, client):
-        response = client.get(reverse("conteudos:aula_usuario_listar"))
-
-        assert response.status_code == HTTPStatus.FOUND
-        assert response.url.startswith(reverse("account_login"))
-
-    def test_usuario_ve_apenas_suas_aulas(self, client):
-        minha_posse = AulaUsuarioFactory()
-        AulaUsuarioFactory()  # aula de outro usuário, não deve aparecer
-        client.force_login(minha_posse.usuario)
-
-        response = client.get(reverse("conteudos:aula_usuario_listar"))
-
-        assert response.status_code == HTTPStatus.OK
-        aulas = list(response.context["aulas"])
-        assert aulas == [minha_posse.aula]
-
-    def test_usuario_sem_nenhuma_aula_ve_lista_vazia(self, client):
-        AulaUsuarioFactory()  # aula de outro usuário
-        client.force_login(UsuarioFactory())
-
-        response = client.get(reverse("conteudos:aula_usuario_listar"))
-
-        assert response.status_code == HTTPStatus.OK
-        assert list(response.context["aulas"]) == []
-
-    def test_superuser_ve_todas_as_aulas(self, client):
-        AulaUsuarioFactory()
-        AulaFactory()  # aula sem nenhum dono, também deve aparecer
-        client.force_login(UsuarioFactory(is_superuser=True))
-
-        response = client.get(reverse("conteudos:aula_usuario_listar"))
-
-        assert response.status_code == HTTPStatus.OK
-        assert len(response.context["aulas"]) == 2
 
 
 class TestAulaUsuarioEstudarView:
@@ -114,37 +85,174 @@ class TestAulaUsuarioEstudarView:
         assert response.status_code == HTTPStatus.OK
 
 
-class TestModuloUsuarioListarView:
-    """Também cobre a regressão: a view chegou a retornar registros
-    ModuloUsuario em vez de instâncias de Modulo, quebrando o template."""
+class TestMeusConteudosView:
+    """Página única com tudo o que o usuário possui (issue #207)."""
 
-    def test_anonymous_e_redirecionado_para_login(self, client):
-        response = client.get(reverse("conteudos:modulo_usuario_listar"))
+    url = reverse_lazy("conteudos:meus_conteudos")
+
+    def test_anonimo_e_redirecionado_para_login(self, client):
+        response = client.get(self.url)
 
         assert response.status_code == HTTPStatus.FOUND
         assert response.url.startswith(reverse("account_login"))
 
-    def test_usuario_ve_apenas_seus_modulos_como_instancias_de_modulo(self, client):
-        minha_posse = ModuloUsuarioFactory()
-        ModuloUsuarioFactory()  # módulo de outro usuário, não deve aparecer
-        client.force_login(minha_posse.usuario)
-
-        response = client.get(reverse("conteudos:modulo_usuario_listar"))
-
-        assert response.status_code == HTTPStatus.OK
-        modulos = list(response.context["modulos"])
-        assert modulos == [minha_posse.modulo]
-        assert all(isinstance(modulo, Modulo) for modulo in modulos)
-        assert minha_posse.modulo.nome.encode() in response.content
-
-    def test_usuario_sem_nenhum_modulo_ve_lista_vazia(self, client):
-        ModuloUsuarioFactory()  # módulo de outro usuário
+    def test_usuario_sem_nada_ve_as_tres_mensagens_de_vazio(self, client):
+        ModuloUsuarioFactory()
+        AulaUsuarioFactory()
+        ArquivoUsuarioFactory()
         client.force_login(UsuarioFactory())
 
-        response = client.get(reverse("conteudos:modulo_usuario_listar"))
+        response = client.get(self.url)
 
         assert response.status_code == HTTPStatus.OK
         assert list(response.context["modulos"]) == []
+        assert list(response.context["aulas"]) == []
+        assert list(response.context["arquivos"]) == []
+        conteudo = response.content.decode()
+        assert "Você ainda não possui nenhum módulo." in conteudo
+        assert "Você ainda não possui nenhuma aula." in conteudo
+        assert "Você ainda não possui nenhum arquivo avulso." in conteudo
+
+    def test_modulo_comprado_aparece_com_link(self, client):
+        posse = ModuloUsuarioFactory()
+        ModuloUsuarioFactory()  # módulo de outro usuário
+        client.force_login(posse.usuario)
+
+        response = client.get(self.url)
+
+        assert list(response.context["modulos"]) == [posse.modulo]
+        url = reverse("conteudos:modulo_detalhar", args=[posse.modulo.pk])
+        assert f'href="{url}"' in response.content.decode()
+
+    def test_aulas_aparecem_agrupadas_por_modulo(self, client):
+        usuario = UsuarioFactory()
+        modulo_b = ModuloFactory(nome="Zeta Grupo")
+        modulo_a = ModuloFactory(nome="Alfa Grupo")
+        aula_b = AulaUsuarioFactory(usuario=usuario, aula__modulo=modulo_b).aula
+        aula_a2 = AulaUsuarioFactory(usuario=usuario, aula__modulo=modulo_a).aula
+        aula_a1 = AulaUsuarioFactory(usuario=usuario, aula__modulo=modulo_a).aula
+        AulaUsuarioFactory(aula__modulo=modulo_a)  # aula de outro usuário
+        client.force_login(usuario)
+
+        response = client.get(self.url)
+
+        assert list(response.context["aulas"]) == [aula_a2, aula_a1, aula_b]
+        conteudo = response.content.decode()
+        assert conteudo.index(">Alfa Grupo</h3>") < conteudo.index(">Zeta Grupo</h3>")
+        url = reverse("conteudos:aula_usuario_estudar", args=[aula_a1.pk])
+        assert f'href="{url}"' in conteudo
+
+    def test_aula_avulsa_sem_o_modulo_aparece(self, client):
+        posse = AulaUsuarioFactory()
+        client.force_login(posse.usuario)
+
+        response = client.get(self.url)
+
+        assert list(response.context["modulos"]) == []
+        assert list(response.context["aulas"]) == [posse.aula]
+
+    def test_arquivo_avulso_aparece_e_o_link_baixa(self, client):
+        posse = ArquivoUsuarioFactory(arquivo__arquivo_url__data=b"%PDF-1.4")
+        ArquivoUsuarioFactory()  # arquivo de outro usuário
+        client.force_login(posse.usuario)
+
+        response = client.get(self.url)
+
+        assert list(response.context["arquivos"]) == [posse.arquivo]
+        url = reverse("conteudos:arquivo_baixar", args=[posse.arquivo.pk])
+        assert f'href="{url}"' in response.content.decode()
+        download = client.get(url, follow=True)
+        assert download.redirect_chain[0][1] == HTTPStatus.FOUND
+        assert download.status_code == HTTPStatus.OK
+        assert b"".join(download.streaming_content) == b"%PDF-1.4"
+
+    def test_arquivo_de_pacote_aparece(self, client):
+        usuario = UsuarioFactory()
+        arquivo = ArquivoFactory()
+        pacote = PacoteFactory()
+        PacoteArquivo.objects.create(pacote=pacote, arquivo=arquivo)
+        pedido = Pedido.objects.create(usuario=usuario)
+        PedidoItem.objects.create(pedido=pedido, pacote=pacote, preco=pacote.preco)
+        pedido.conceder_acesso()
+        client.force_login(usuario)
+
+        response = client.get(self.url)
+
+        assert list(response.context["arquivos"]) == [arquivo]
+
+    def test_material_de_aula_e_modulo_nao_entra_em_arquivos(self, client):
+        posse = ModuloUsuarioFactory()
+        aula = AulaFactory(modulo=posse.modulo)  # signal libera a aula ao dono
+        ModuloArquivo.objects.create(modulo=posse.modulo, arquivo=ArquivoFactory())
+        AulaArquivo.objects.create(aula=aula, arquivo=ArquivoFactory())
+        client.force_login(posse.usuario)
+
+        response = client.get(self.url)
+
+        assert list(response.context["arquivos"]) == []
+
+    def test_conteudo_some_depois_do_estorno(self, client):
+        usuario = UsuarioFactory()
+        modulo = ModuloFactory()
+        AulaFactory(modulo=modulo)
+        arquivo = ArquivoFactory()
+        pedido = Pedido.objects.create(usuario=usuario)
+        PedidoItem.objects.create(pedido=pedido, modulo=modulo, preco=modulo.preco)
+        PedidoItem.objects.create(pedido=pedido, arquivo=arquivo, preco=arquivo.preco)
+        pedido.conceder_acesso()
+        client.force_login(usuario)
+        antes = client.get(self.url).context
+
+        assert list(antes["modulos"]) == [modulo]
+        assert len(antes["aulas"]) == 1
+        assert list(antes["arquivos"]) == [arquivo]
+
+        pedido.revogar_acesso()
+        depois = client.get(self.url).context
+
+        assert list(depois["modulos"]) == []
+        assert list(depois["aulas"]) == []
+        assert list(depois["arquivos"]) == []
+
+    @pytest.mark.parametrize("papel", [{"is_staff": True}, {"is_superuser": True}])
+    def test_equipe_so_ve_o_que_possui(self, client, papel):
+        ModuloUsuarioFactory()
+        AulaUsuarioFactory()
+        ArquivoUsuarioFactory()
+        AulaFactory()
+        client.force_login(UsuarioFactory(**papel))
+
+        response = client.get(self.url)
+
+        assert list(response.context["modulos"]) == []
+        assert list(response.context["aulas"]) == []
+        assert list(response.context["arquivos"]) == []
+
+    def test_consultas_nao_crescem_com_o_numero_de_itens(self, client):
+        usuario = UsuarioFactory()
+        client.force_login(usuario)
+
+        def consultas_com_mais_tres_itens():
+            for _ in range(3):
+                modulo = ModuloUsuarioFactory(usuario=usuario).modulo
+                AulaFactory(modulo=modulo)  # signal libera a aula ao dono
+                ArquivoUsuarioFactory(usuario=usuario)
+            with CaptureQueriesContext(connection) as consultas:
+                client.get(self.url)
+            return len(consultas)
+
+        client.get(self.url)  # aquece cache de configuração/sessão
+        assert consultas_com_mais_tres_itens() == consultas_com_mais_tres_itens()
+
+    @pytest.mark.parametrize(
+        "rota_antiga",
+        ["/conteudos/modulos/meus-modulos/", "/conteudos/aulas/minhas-aulas/"],
+    )
+    def test_rotas_antigas_redirecionam(self, client, rota_antiga):
+        response = client.get(rota_antiga)
+
+        assert response.status_code == HTTPStatus.MOVED_PERMANENTLY
+        assert response.url == reverse("conteudos:meus_conteudos")
 
 
 class TestModuloDetalharView:

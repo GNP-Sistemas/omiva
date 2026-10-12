@@ -23,6 +23,7 @@ from django.views.generic import CreateView
 from django.views.generic import DeleteView
 from django.views.generic import DetailView
 from django.views.generic import ListView
+from django.views.generic import TemplateView
 from django.views.generic import UpdateView
 
 from gnp_lms.conteudos.forms import ArquivoForm
@@ -183,13 +184,33 @@ class ModuloExcluirView(PermissionRequiredMixin, MensagemSucessoMixin, DeleteVie
     success_message = 'Módulo "%(objeto)s" excluído com sucesso.'
 
 
-class ModuloUsuarioListarView(LoginRequiredMixin, ListView):
-    model = Modulo
-    template_name = "conteudos/modulo_usuario_listar.html"
-    context_object_name = "modulos"
+class MeusConteudosView(LoginRequiredMixin, TemplateView):
+    """Tudo o que o usuário possui: módulos, aulas (agrupadas por módulo) e
+    arquivos liberados pelo ArquivoUsuario (compra avulsa ou via pacote).
+    Material anexado a aula/módulo aparece dentro deles. Staff e superuser
+    também só veem o que possuem; a visão completa fica no admin."""
 
-    def get_queryset(self):
-        return Modulo.objects.filter(usuarios=self.request.user)
+    template_name = "conteudos/meus_conteudos.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        usuario = self.request.user
+        context["modulos"] = (
+            Modulo.objects.filter(usuarios_liberados__usuario=usuario)
+            .distinct()
+            .order_by("nome")
+        )
+        context["aulas"] = (
+            Aula.objects.filter(aulas_usuarios__usuario=usuario)
+            .select_related("modulo")
+            .order_by("modulo__nome", "modulo_id", "pk")
+        )
+        context["arquivos"] = (
+            Arquivo.objects.filter(usuarios_liberados__usuario=usuario)
+            .distinct()
+            .order_by("nome")
+        )
+        return context
 
 
 class ModuloUsuarioDetalharView(
@@ -198,12 +219,6 @@ class ModuloUsuarioDetalharView(
     model = ModuloUsuario
     template_name = "conteudos/modulo_usuario_detalhar.html"
     context_object_name = "modulo"
-
-
-class AulaUsuarioListarView(LoginRequiredMixin, AulaUsuarioLiberadoMixin, ListView):
-    model = Aula
-    template_name = "conteudos/aula_usuario_listar.html"
-    context_object_name = "aulas"
 
 
 class AulaUsuarioEstudarView(LoginRequiredMixin, AulaUsuarioLiberadoMixin, DetailView):

@@ -124,7 +124,7 @@ class TestUsuarioPerfilView:
             reverse("meu_perfil_editar"),
             reverse("account_email"),
             reverse("mfa_index"),
-            reverse("conteudos:aula_usuario_listar"),
+            reverse("conteudos:meus_conteudos"),
             reverse("vendas:pedido_usuario_listar"),
         ):
             assert f'href="{url}"' in conteudo
@@ -314,7 +314,7 @@ class TestUsuarioDetalharAdminView:
             reverse("conteudos:aula_usuario_estudar", args=[aula_usuario.aula.pk]),
         ):
             assert f'href="{url}"' not in conteudo
-        # "Minhas aulas" e "Meus pedidos" também ficam no navbar; no corpo
+        # "Meus conteúdos" e "Meus pedidos" também ficam no navbar; no corpo
         # do perfil só aparecem como "Ver todas"/"Ver todos".
         assert "Ver todas" not in conteudo
         assert "Ver todos" not in conteudo
