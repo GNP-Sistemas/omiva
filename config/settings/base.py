@@ -397,7 +397,7 @@ SOCIALACCOUNT_ADAPTER = "gnp_lms.usuarios.adapters.SocialAccountAdapter"
 SOCIALACCOUNT_FORMS = {"signup": "gnp_lms.usuarios.forms.UsuarioSocialSignupForm"}
 # Staff e superuser sem TOTP são levados a ativá-lo antes de usar o sistema
 # (ver gnp_lms.usuarios.middleware.StaffMfaObrigatorioMiddleware).
-STAFF_MFA_OBRIGATORIO = True
+STAFF_MFA_OBRIGATORIO = env.bool("DJANGO_STAFF_MFA_OBRIGATORIO", default=True)
 
 
 # Your stuff...

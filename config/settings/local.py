@@ -36,8 +36,8 @@ EMAIL_PORT = 1025
 
 # django-allauth
 # ------------------------------------------------------------------------------
-# Superuser de desenvolvimento não precisa configurar TOTP.
-STAFF_MFA_OBRIGATORIO = False
+# Por padrão, superuser de desenvolvimento não precisa configurar TOTP.
+STAFF_MFA_OBRIGATORIO = env.bool("DJANGO_STAFF_MFA_OBRIGATORIO", default=False)
 
 # WhiteNoise
 # ------------------------------------------------------------------------------
