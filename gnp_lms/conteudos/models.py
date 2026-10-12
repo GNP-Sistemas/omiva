@@ -34,6 +34,27 @@ def _menor_preco_promocional(preco, promocao_itens):
     return menor_preco
 
 
+class ProdutoQuerySet(models.QuerySet):
+    def a_venda(self):
+        """Só o que pode entrar no carrinho (ver ProdutoAVendaMixin)."""
+        return self.filter(**{self.model.CAMPO_A_VENDA: True}, preco__gt=0)
+
+
+class ProdutoAVendaMixin:
+    """Regra única de "à venda" de Modulo, Arquivo e Pacote: a flag de
+    disponibilidade do produto (`CAMPO_A_VENDA`) ligada e preço maior que
+    zero. Preço 0 nunca é vendido: um produto de graça ou ainda sem preço
+    entraria no carrinho e liberaria conteúdo pago junto com o resto do
+    pedido (issue #198). Vale no carrinho, no checkout e no pagamento.
+    """
+
+    CAMPO_A_VENDA = "ativo"
+
+    @property
+    def a_venda(self):
+        return getattr(self, self.CAMPO_A_VENDA) and self.preco > 0
+
+
 def gerar_caminho_midia_protegida_video(instance, filename):
     """Caminho do .mp4 original de um Video, relativo à mídia protegida.
 
@@ -44,7 +65,7 @@ def gerar_caminho_midia_protegida_video(instance, filename):
     return f"videos/{uuid.uuid4().hex}/original{extensao}"
 
 
-class Modulo(models.Model):
+class Modulo(ProdutoAVendaMixin, models.Model):
     """Representa um módulo de curso
 
     Attributes:
@@ -53,6 +74,8 @@ class Modulo(models.Model):
         nome (str): Nome do módulo
         descricao (str): Descrição do módulo
         foto (ImageField): Foto do módulo
+        ativo (bool): Se o módulo está publicado e à venda. Inativo, some da
+            vitrine e só staff e quem já o possui veem a página dele
         data_criacao (datetime): Data de criação do módulo
         data_atualizacao (datetime): Data de atualização do módulo
     """
@@ -60,6 +83,7 @@ class Modulo(models.Model):
     nome_original = models.CharField(max_length=100, blank=True)
     nome = models.CharField(max_length=100, unique=True)
     em_alta = models.BooleanField(default=False)
+    ativo = models.BooleanField(default=True)
     slug = models.SlugField(max_length=100, unique=True)
     descricao = models.TextField(verbose_name="Descrição")
     foto = models.ImageField(upload_to="modulos/fotos/", blank=True, null=True)
@@ -83,6 +107,8 @@ class Modulo(models.Model):
         blank=True,
     )
 
+    objects = ProdutoQuerySet.as_manager()
+
     def __str__(self):
         return self.nome
 
@@ -104,7 +130,7 @@ class Modulo(models.Model):
         return self.preco_promocional < self.preco
 
 
-class Arquivo(models.Model):
+class Arquivo(ProdutoAVendaMixin, models.Model):
     """Representa um arquivo de arquivo de aula
 
     Attributes:
@@ -130,6 +156,10 @@ class Arquivo(models.Model):
     )
     data_criacao = models.DateTimeField(auto_now_add=True)
     data_atualizacao = models.DateTimeField(auto_now=True)
+
+    objects = ProdutoQuerySet.as_manager()
+
+    CAMPO_A_VENDA = "disponivel_avulso"
 
     def __str__(self):
         return self.nome
@@ -181,7 +211,7 @@ class ModuloArquivo(models.Model):
         return f"{self.modulo} - {self.arquivo}"
 
 
-class Pacote(models.Model):
+class Pacote(ProdutoAVendaMixin, models.Model):
     """Representa um pacote/mix de módulos e arquivos vendidos em conjunto
 
     Attributes:
@@ -218,6 +248,8 @@ class Pacote(models.Model):
     )
     data_criacao = models.DateTimeField(auto_now_add=True)
     data_atualizacao = models.DateTimeField(auto_now=True)
+
+    objects = ProdutoQuerySet.as_manager()
 
     def __str__(self):
         return self.nome

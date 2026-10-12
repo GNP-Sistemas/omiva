@@ -63,7 +63,7 @@ def _gerar_slug_unico_arquivo(nome):
 
 
 class ModuloListarView(ListView):
-    model = Modulo
+    queryset = Modulo.objects.a_venda()
     template_name = "conteudos/modulo_listar.html"
     context_object_name = "modulos"
 
@@ -79,7 +79,18 @@ class ModuloDetalharView(DetailView):
     model = Modulo
     template_name = "conteudos/modulo_detalhar.html"
     context_object_name = "modulo"
-    permission_required = ["conteudos.view_modulo"]
+
+    def get_object(self, queryset=None):
+        """Módulo inativo é rascunho ou saiu de venda: só staff e quem já o
+        possui veem a página (issue #198)."""
+        modulo = super().get_object(queryset)
+        user = self.request.user
+        if not modulo.ativo and not (
+            user.has_perm("conteudos.view_modulo")
+            or ModuloUsuario.objects.filter(usuario=user.pk, modulo=modulo).exists()
+        ):
+            raise Http404
+        return modulo
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)

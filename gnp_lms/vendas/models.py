@@ -716,6 +716,8 @@ class Carrinho(PedidoCarrinhoBase):
         janela de garantia do preço antigo. Quem chama decide o que fazer
         com a mudança (o checkout devolve ao carrinho se o total mudou).
 
+        - o item cujo produto não está mais à venda (ver
+          ProdutoAVendaMixin) é removido do carrinho;
         - `item.preco` passa a ser `produto.preco`;
         - os descontos de item por promoção são refeitos com a promoção
           vigente do produto (mesma regra da vitrine), só onde mudou;
@@ -731,6 +733,10 @@ class Carrinho(PedidoCarrinhoBase):
         itens = self.itens.select_related("modulo", "arquivo", "pacote")
         for item in itens:
             produto = item.produto
+            if not produto.a_venda:
+                resultado.itens_removidos.append(produto)
+                item.delete()
+                continue
             if item.preco != produto.preco:
                 resultado.precos_alterados.append((produto, item.preco, produto.preco))
                 item.preco = produto.preco
@@ -782,6 +788,8 @@ class Reprecificacao:
             algum item (expiraram ou foram superadas por outra)
         promocoes_aplicadas (list): Promoções que passaram a valer para
             algum item
+        itens_removidos (list): Produtos que deixaram de estar à venda e
+            cujos itens saíram do carrinho
     """
 
     preco_anterior: Decimal
@@ -789,6 +797,7 @@ class Reprecificacao:
     precos_alterados: list = field(default_factory=list)
     promocoes_removidas: list = field(default_factory=list)
     promocoes_aplicadas: list = field(default_factory=list)
+    itens_removidos: list = field(default_factory=list)
 
     @property
     def total_mudou(self):

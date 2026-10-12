@@ -15,8 +15,8 @@ pytestmark = pytest.mark.django_db
 
 class TestHomePageView:
     def test_lista_apenas_arquivos_disponiveis_avulso(self, client):
-        disponivel = ArquivoFactory(disponivel_avulso=True)
-        ArquivoFactory(disponivel_avulso=False)
+        disponivel = ArquivoFactory(disponivel_avulso=True, preco=100)
+        ArquivoFactory(disponivel_avulso=False, preco=100)
 
         response = client.get(reverse("paginas:home"))
 
