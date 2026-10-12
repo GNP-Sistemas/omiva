@@ -168,14 +168,14 @@ STATICFILES_FINDERS = [
 # MEDIA
 # ------------------------------------------------------------------------------
 # https://docs.djangoproject.com/en/dev/ref/settings/#media-root
-MEDIA_ROOT = str(APPS_DIR / "media")
+MEDIA_ROOT = str(APPS_DIR / "midia")
 # https://docs.djangoproject.com/en/dev/ref/settings/#media-url
-MEDIA_URL = "/media/"
+MEDIA_URL = "/midia/"
 
 # MÍDIA PROTEGIDA (issue #195)
 # ------------------------------------------------------------------------------
 # Vídeos e arquivos pagos ficam fora de MEDIA_ROOT, num diretório que o nginx
-# não serve em /media/. Só saem por gnp_lms/conteudos/midia_protegida.py, que
+# não serve em /midia/. Só saem por gnp_lms/conteudos/midia_protegida.py, que
 # checa a posse a cada requisição e devolve X-Accel-Redirect.
 MIDIA_PROTEGIDA_ROOT = env(
     "MIDIA_PROTEGIDA_ROOT", default=str(BASE_DIR / "midia_protegida")

@@ -5,7 +5,7 @@ from django.utils.functional import cached_property
 
 
 class MidiaProtegidaStorage(FileSystemStorage):
-    """Storage dos vídeos e arquivos pagos, fora do volume servido em /media/.
+    """Storage dos vídeos e arquivos pagos, fora do volume servido em /midia/.
 
     A raiz vem de settings.MIDIA_PROTEGIDA_ROOT, lida na hora (e não fixada
     em OPTIONS["location"]), para que override_settings nos testes também

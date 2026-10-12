@@ -35,8 +35,11 @@ ARG APP_HOME=/app
 
 WORKDIR ${APP_HOME}
 
-RUN addgroup --system django \
-  && adduser --system --ingroup django --home /home/django django
+# uid/gid fixos: as pastas de mídia são bind mounts do host (MIDIAS_DIR no
+# docker-compose.production.yml) e o dono delas no host precisa bater com o
+# usuário django em qualquer build da imagem.
+RUN addgroup --system --gid 10001 django \
+  && adduser --system --uid 10001 --ingroup django --home /home/django django
 
 
 # Install required system dependencies
@@ -75,10 +78,10 @@ RUN chmod +x /start-celerybeat
 
 # Copy the application from the builder
 COPY --from=python-build-stage --chown=django:django ${APP_HOME} ${APP_HOME}
-# explicitly create the media folder before changing ownership below
-RUN mkdir -p ${APP_HOME}/gnp_lms/media
-# Ponto de montagem do volume de mídia protegida: criado aqui para o volume
-# novo herdar o dono django (ver docker-compose.production.yml).
+# explicitly create the midia folder before changing ownership below
+RUN mkdir -p ${APP_HOME}/gnp_lms/midia
+# Ponto de montagem da mídia protegida (bind mount de MIDIAS_DIR, ver
+# docker-compose.production.yml); o dono vem da pasta no host.
 RUN mkdir -p ${APP_HOME}/midia_protegida && chown django:django ${APP_HOME}/midia_protegida
 
 # make django owner of the WORKDIR directory as well.

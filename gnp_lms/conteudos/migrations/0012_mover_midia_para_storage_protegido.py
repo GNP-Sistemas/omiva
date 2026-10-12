@@ -1,5 +1,5 @@
 """Move os vídeos e arquivos já enviados de MEDIA_ROOT (servido publicamente
-em /media/) para o storage de mídia protegida, com nome uuid (issue #195).
+em /midia/) para o storage de mídia protegida, com nome uuid (issue #195).
 
 Os vídeos ficam com status_hls PENDENTE; o HLS deles é gerado depois pelo
 comando `python manage.py gerar_hls_pendentes` (não dá para depender do
