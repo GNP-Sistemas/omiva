@@ -11,6 +11,7 @@ Welcome to gnp-lms's documentation!
    :caption: Contents:
 
    howto
+   frontend
    users
 
 

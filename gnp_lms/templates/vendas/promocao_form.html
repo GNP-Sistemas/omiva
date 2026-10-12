@@ -1,6 +1,6 @@
 {% extends "base/base.html" %}
 
-{% load i18n %}
+{% load static i18n %}
 {% load crispy_forms_tags %}
 
 {% block title %}
@@ -10,6 +10,10 @@
     {% translate "Nova promoção" %}
   {% endif %}
 {% endblock title %}
+{% block javascript %}
+  {{ block.super }}
+  <script defer src="{% static 'vendas/js/promocao_form.js' %}"></script>
+{% endblock javascript %}
 {% block content %}
   <div class="row justify-content-center">
     <div class="col-lg-8">
@@ -63,35 +67,3 @@
     </div>
   </div>
 {% endblock content %}
-{% block inline_javascript %}
-  <script>
-    window.addEventListener('DOMContentLoaded', () => {
-      const total = document.getElementById('id_itens-TOTAL_FORMS')
-      const linhas = document.getElementById('promocao-itens')
-      const modelo = document.getElementById('promocao-item-vazio')
-
-      // Cada linha aceita um único produto: escolhido um select, os outros
-      // dois da linha ficam desabilitados até ele voltar para vazio.
-      const travarLinha = (linha) => {
-        const selects = [...linha.querySelectorAll('select')]
-        const escolhido = selects.find((select) => select.value)
-        selects.forEach((select) => {
-          select.disabled = Boolean(escolhido) && select !== escolhido
-        })
-      }
-
-      linhas.querySelectorAll('tr').forEach(travarLinha)
-      linhas.addEventListener('change', (event) => {
-        if (event.target.matches('select')) {
-          travarLinha(event.target.closest('tr'))
-        }
-      })
-
-      document.getElementById('promocao-item-adicionar').addEventListener('click', () => {
-        const indice = Number(total.value)
-        linhas.insertAdjacentHTML('beforeend', modelo.innerHTML.replace(/__prefix__/g, indice))
-        total.value = indice + 1
-      })
-    })
-  </script>
-{% endblock inline_javascript %}

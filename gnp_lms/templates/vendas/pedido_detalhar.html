@@ -73,7 +73,7 @@
       </span>
       <form method="post"
             action="{% url 'pagamentos:pagamento_iniciar' pedido.pk %}"
-            onsubmit="this.querySelector('button[type=submit]').disabled = true">
+            data-desabilitar-ao-enviar>
         {% csrf_token %}
         <button type="submit" class="btn btn-brand">
           <i class="bi bi-credit-card me-1"></i>{% translate "Pagar agora" %}
