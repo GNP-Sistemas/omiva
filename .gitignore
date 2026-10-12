@@ -283,6 +283,7 @@ midia_protegida/
 .envs/*
 !.envs/.local/
 .envs/.local/.postgres
+.env.production
 
 # Celery beat (scheduler padrão, em arquivo)
 celerybeat-schedule*
