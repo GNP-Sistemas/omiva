@@ -7,7 +7,8 @@ from django.urls import Resolver404
 from django.urls import resolve
 
 # O que a equipe ainda consegue abrir sem 2FA: as telas para configurá-lo
-# (ativar TOTP pede reautenticação) e o logout.
+# (ativar TOTP pede reautenticação), o logout e o relatório de CSP, que o
+# navegador envia sozinho.
 ROTAS_LIBERADAS_SEM_MFA = frozenset(
     {
         "mfa_index",
@@ -15,6 +16,7 @@ ROTAS_LIBERADAS_SEM_MFA = frozenset(
         "mfa_reauthenticate",
         "account_reauthenticate",
         "account_logout",
+        "csp_relatorio",
     }
 )
 

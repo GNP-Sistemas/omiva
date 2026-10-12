@@ -31,7 +31,9 @@ Exceções:
   CSP; isso é exceção, não padrão.
 
 `gnp_lms/core/tests/test_templates_sem_inline.py` falha se alguma regra for
-quebrada. Detalhes em `docs/frontend.rst`.
+quebrada. A política fica em `CSP_POLITICA` (`config/settings/base.py`) e o
+modo em `DJANGO_CSP_MODO` (`report-only`, `enforce`, `off`). Origem externa
+nova precisa entrar na política. Detalhes em `docs/frontend.rst`.
 
 ## Fluxo de trabalho
 
