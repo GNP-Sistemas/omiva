@@ -1,0 +1,81 @@
+# Changelog
+
+Mudanças relevantes de cada versão do gnp_lms. O formato segue o
+[Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e as versões
+seguem o [Versionamento Semântico](https://semver.org/lang/pt-BR/).
+
+## [Não lançado]
+
+## [1.0.0] - 2026-10-13
+
+Primeira versão estável. Reúne tudo o que foi para a `main` desde a v0.2.0.
+
+### Adicionado
+
+- Página "Meus conteúdos" com os módulos, aulas e arquivos do usuário (#207).
+- Meu perfil redesenhado, com subrotas para editar perfil, e-mail, senha e
+  verificação em duas etapas (#184, #191).
+- Telas de login e de verificação em duas etapas redesenhadas.
+- Painel centralizado de configurações do sistema, com cor principal e textos
+  da home, do login e do rodapé editáveis (#188).
+- Painel para a equipe consultar perfis de usuários (#185).
+- Mensagens do sistema exibidas como toasts (#178).
+- Cadastro de promoções com produtos em inline formset (#177).
+- Pagamentos com a Stripe: reconciliação periódica de pagamentos pendentes,
+  estornos e disputas, estorno total pelo admin, status próprio `CHARGEBACK`
+  para disputa perdida, prazo de pagamento com cancelamento automático e
+  reprecificação do carrinho ao abrir e no checkout.
+- Celery (worker e beat) na stack, com a agenda do beat no banco.
+- Marca d'água dinâmica com o e-mail do usuário nos vídeos (#196).
+- Content Security Policy nativa do Django em modo Report-Only, com relatório
+  de violações (#157).
+
+### Alterado
+
+- Vídeos pagos entregues por HLS em URLs assinadas e arquivos pagos servidos
+  pelo nginx via `X-Accel-Redirect`, fora da pasta de mídia pública (#195).
+- Mídia de produção em bind mount configurável por `MIDIAS_DIR` e caminhos
+  padronizados em português (`midia/`, `midia_protegida/`).
+- `docker-compose.production.yml` parametrizado por `STACK` e `DOMINIO`, para
+  produção e homologação rodarem no mesmo servidor.
+- Configuração de e-mail migrada para `MAILERS` (#171).
+- JS e CSS inline movidos para arquivos estáticos; novo padrão sem inline,
+  verificado por teste (#157).
+- Acesso a conteúdo comprado é vitalício: removido o campo `valido_ate` (#203).
+- Nome do usuário fica só em `Usuario.nome`; `first_name` e `last_name` foram
+  removidos (#180).
+
+### Segurança
+
+- Admin passa pelo login do allauth e a verificação em duas etapas é
+  obrigatória para a equipe (#199).
+- Troca de e-mail exige reautenticação e avisa o dono da conta (#200).
+- Estorno e disputa só são aplicados quando o `payment_intent` é do próprio
+  pagamento (#201).
+- O módulo de uma aula não pode ser trocado depois de criada (#202).
+- O carrinho só aceita produtos à venda (#198).
+- "Pagar agora" não cancela uma cobrança já concluída na Stripe (#197).
+- Pagamento só é aprovado depois de conferir valor, moeda e metadata;
+  HSTS de 1 ano; rate limiting nos endpoints de pagamento e cupom.
+
+### Corrigido
+
+- Webhooks da Stripe voltam a funcionar com `Event` que não é mais `dict`.
+- Conversão para centavos arredonda em vez de truncar.
+- Preço promocional aplicado ao adicionar item no carrinho.
+- Cupom único por carrinho, com lock no uso máximo.
+- Navbar e barra de rolagem estáveis entre páginas curtas e longas (#184).
+
+## [0.2.0] - 2026-09-07
+
+Vendas com integração de pagamentos. Notas em
+<https://github.com/fireb1rdz/gnp_lms/releases/tag/v0.2.0>.
+
+## [0.1.0] - 2026-08-12
+
+Controle de permissões, configurações de banco e dependências.
+
+[Não lançado]: https://github.com/fireb1rdz/gnp_lms/compare/v1.0.0...develop
+[1.0.0]: https://github.com/fireb1rdz/gnp_lms/compare/v0.2.0...v1.0.0
+[0.2.0]: https://github.com/fireb1rdz/gnp_lms/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/fireb1rdz/gnp_lms/releases/tag/v0.1.0

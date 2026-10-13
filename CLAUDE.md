@@ -37,8 +37,23 @@ nova precisa entrar na política. Detalhes em `docs/frontend.rst`.
 
 ## Fluxo de trabalho
 
-- Branches saem de `develop` e os PRs voltam para `develop`. `main` só recebe
-  os PRs de release `develop` → `main`.
+- Git-flow, com versionamento semântico (`vMAJOR.MINOR.PATCH`). `main` é o
+  que está em produção e cada merge nela recebe uma tag; `develop` é a
+  integração da próxima versão. Nenhum commit direto em `main` ou `develop`:
+  tudo entra por PR.
+  - **feature/fix**: `feature/<issue>-<descricao>` ou `fix/<issue>-<descricao>`
+    saem de `develop` e voltam para `develop`.
+  - **release**: `release/X.Y.Z` sai de `develop` quando a versão está
+    fechada. Nela só entram o bump de `version` no `pyproject.toml` (e no
+    `uv.lock`), a seção da versão no `CHANGELOG.md` e correções da
+    estabilização. PR `release/X.Y.Z` → `main`; depois do merge, com o CI
+    verde no commit de merge, tag anotada `vX.Y.Z` nesse commit, GitHub
+    Release com as notas do changelog e PR `main` → `develop` para trazer o
+    bump de volta.
+  - **hotfix**: `hotfix/X.Y.Z` sai de `main` (bug urgente em produção), sobe
+    o PATCH, PR → `main`, tag, e PR `main` → `develop`.
+  - Tags são anotadas e nunca reescritas. Uma versão com problema é corrigida
+    por outra versão.
 - `pre-commit` (ruff, ruff-format, djLint) é gate de CI: rode
   `pre-commit run --files <arquivos>` antes de commitar.
 - djLint reformata o template inteiro de forma errada se um comentário
