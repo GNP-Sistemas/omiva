@@ -9,7 +9,6 @@ from unittest.mock import patch
 
 import pytest
 from django.contrib.messages import get_messages
-from django.core.cache import cache
 from django.db import connection
 from django.test import Client
 from django.urls import reverse
@@ -720,15 +719,8 @@ class TestPagamentoIniciarViewForaDeVenda:
         ).exists()
 
 
+@pytest.mark.usefixtures("ratelimit_ligado")
 class TestPagamentoIniciarViewRateLimit:
-    @pytest.fixture(autouse=True)
-    def _ratelimit_ligado(self, settings):
-        # Desligado por padrão em config/settings/test.py; ligado aqui só
-        # para estes testes. O balde vive no cache, não no banco, então
-        # cache.clear() garante que um teste anterior não vaze pra este.
-        settings.RATELIMIT_ENABLE = True
-        cache.clear()
-
     def test_decimo_primeiro_post_no_minuto_recebe_429(self, client):
         pedido = PedidoFactory(preco=Decimal("100.00"))
         client.force_login(pedido.usuario)

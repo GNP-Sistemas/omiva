@@ -6,7 +6,6 @@ from http import HTTPStatus
 
 import pytest
 from django.contrib.messages import get_messages
-from django.core.cache import cache
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
@@ -668,12 +667,8 @@ class TestUsosConsumidos:
 # ---------------------------------------------------------------------------
 # 6) Rate limiting (issue #109): CarrinhoCupomAplicarView e PedidoCheckoutView
 # ---------------------------------------------------------------------------
+@pytest.mark.usefixtures("ratelimit_ligado")
 class TestCarrinhoCupomAplicarViewRateLimit:
-    @pytest.fixture(autouse=True)
-    def _ratelimit_ligado(self, settings):
-        settings.RATELIMIT_ENABLE = True
-        cache.clear()
-
     def test_decimo_primeiro_post_no_minuto_recebe_429(self, client):
         _adicionar_modulo_ao_carrinho(client)
 
@@ -711,12 +706,8 @@ class TestCarrinhoCupomAplicarViewRateLimit:
         assert response.status_code == HTTPStatus.FOUND
 
 
+@pytest.mark.usefixtures("ratelimit_ligado")
 class TestPedidoCheckoutViewRateLimit:
-    @pytest.fixture(autouse=True)
-    def _ratelimit_ligado(self, settings):
-        settings.RATELIMIT_ENABLE = True
-        cache.clear()
-
     def test_decimo_primeiro_post_no_minuto_recebe_429(self, client):
         client.force_login(UsuarioFactory())
 
