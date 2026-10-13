@@ -28,7 +28,8 @@
     <!-- This file stores project-specific CSS -->
     <link href="{% static 'base/css/base.css' %}" rel="stylesheet" />
     {# cor_primaria só aceita #RRGGBB (validada no modelo), por isso é seguro interpolá-la no CSS. #}
-    <style>
+    {# Única exceção à regra "sem CSS inline" (ver CLAUDE.md): o valor vem do painel, então vai com o nonce da CSP. #}
+    <style {% csp_nonce_attr %}>
       :root {
         --brand-color: {{ sistema.cor_primaria }};
       }
@@ -128,7 +129,7 @@
                 </li>
                 {% if request.user.is_authenticated %}
                   <li class="nav-item">
-                    <a href="{% url 'conteudos:modulo_usuario_listar' %}" class="nav-link">Meus módulos</a>
+                    <a class="nav-link" href="{% url 'conteudos:meus_conteudos' %}">{% translate 'Meus conteúdos' %}</a>
                   </li>
                   <li class="nav-item">
                     <a class="nav-link" href="{% url 'vendas:pedido_usuario_listar' %}">{% translate 'Meus pedidos' %}</a>
@@ -207,13 +208,5 @@
     {% block modal %}
       {% include "vendas/_carrinho_modal.html" %}
     {% endblock modal %}
-    {% block inline_javascript %}
-      {% comment %}Script tags with only code, no src (defer by default). To run with a "defer" so that you run inline code:<script>
-  window.addEventListener('DOMContentLoaded', () => {
-    /* Run whatever you want */
-  })
-</script>
-      {% endcomment %}
-    {% endblock inline_javascript %}
   </body>
 </html>

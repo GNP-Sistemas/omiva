@@ -5,6 +5,7 @@ from pathlib import Path
 
 import environ
 from django.contrib.messages import constants as messages
+from django.utils.csp import CSP
 
 BASE_DIR = Path(__file__).resolve(strict=True).parent.parent.parent
 # gnp_lms/
@@ -139,6 +140,7 @@ AUTH_PASSWORD_VALIDATORS = [
 # https://docs.djangoproject.com/en/dev/ref/settings/#middleware
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "django.middleware.csp.ContentSecurityPolicyMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.locale.LocaleMiddleware",
@@ -149,6 +151,7 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "allauth.account.middleware.AccountMiddleware",
     "gnp_lms.core.middleware.RatelimitedMiddleware",
+    "gnp_lms.usuarios.middleware.StaffMfaObrigatorioMiddleware",
 ]
 
 # STATIC
@@ -168,9 +171,48 @@ STATICFILES_FINDERS = [
 # MEDIA
 # ------------------------------------------------------------------------------
 # https://docs.djangoproject.com/en/dev/ref/settings/#media-root
-MEDIA_ROOT = str(APPS_DIR / "media")
+MEDIA_ROOT = str(APPS_DIR / "midia")
 # https://docs.djangoproject.com/en/dev/ref/settings/#media-url
-MEDIA_URL = "/media/"
+MEDIA_URL = "/midia/"
+
+# MÍDIA PROTEGIDA (issue #195)
+# ------------------------------------------------------------------------------
+# Vídeos e arquivos pagos ficam fora de MEDIA_ROOT, num diretório que o nginx
+# não serve em /midia/. Só saem por gnp_lms/conteudos/midia_protegida.py, que
+# checa a posse a cada requisição e devolve X-Accel-Redirect.
+MIDIA_PROTEGIDA_ROOT = env(
+    "MIDIA_PROTEGIDA_ROOT", default=str(BASE_DIR / "midia_protegida")
+)
+# Prefixo público roteado pelo Traefik ao nginx (secure_link + proxy ao Django).
+MIDIA_PROTEGIDA_URL = "/midia-protegida/"
+# Location `internal` do nginx que aponta para MIDIA_PROTEGIDA_ROOT.
+MIDIA_PROTEGIDA_X_ACCEL_PREFIX = "/_midia_protegida_interna/"
+# Sem nginx na frente (runserver), o próprio Django entrega o arquivo.
+MIDIA_PROTEGIDA_USAR_X_ACCEL = env.bool("MIDIA_PROTEGIDA_USAR_X_ACCEL", default=False)
+# Segredo compartilhado com o secure_link_md5 do nginx. Vazio = deriva do
+# SECRET_KEY (só serve sem nginx); em produção é obrigatório.
+MIDIA_PROTEGIDA_SECURE_LINK_SECRET = env(
+    "MIDIA_PROTEGIDA_SECURE_LINK_SECRET", default=""
+)
+# Validade das URLs assinadas. O player busca a playlist de novo quando elas
+# expiram, então pode ser curta.
+MIDIA_PROTEGIDA_URL_VALIDADE_SEGUNDOS = env.int(
+    "MIDIA_PROTEGIDA_URL_VALIDADE_SEGUNDOS",
+    default=10 * 60,
+)
+
+# https://docs.djangoproject.com/en/dev/ref/settings/#storages
+STORAGES = {
+    "default": {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+    },
+    "staticfiles": {
+        "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+    },
+    "midia_protegida": {
+        "BACKEND": "gnp_lms.conteudos.storage.MidiaProtegidaStorage",
+    },
+}
 
 # TEMPLATES
 # ------------------------------------------------------------------------------
@@ -193,6 +235,7 @@ TEMPLATES = [
                 "django.template.context_processors.media",
                 "django.template.context_processors.static",
                 "django.template.context_processors.tz",
+                "django.template.context_processors.csp",
                 "django.contrib.messages.context_processors.messages",
                 "gnp_lms.usuarios.context_processors.allauth_settings",
                 "gnp_lms.vendas.context_processors.carrinho",
@@ -233,15 +276,69 @@ CSRF_COOKIE_HTTPONLY = True
 # https://docs.djangoproject.com/en/dev/ref/settings/#x-frame-options
 X_FRAME_OPTIONS = "DENY"
 
+# CONTENT SECURITY POLICY (issue #157)
+# ------------------------------------------------------------------------------
+# https://docs.djangoproject.com/en/dev/ref/csp/
+# JS e CSS do projeto ficam em arquivos de static/ (ver docs/frontend.rst), por
+# isso não há 'unsafe-inline'. O nonce em style-src cobre o <style> da cor do
+# painel (base/base.html) e o do admin. Domínios da Stripe conforme
+# https://docs.stripe.com/security/guide#content-security-policy (Stripe.js,
+# 3D Secure em hooks.stripe.com e Link). blob: em media-src/worker-src é do
+# player HLS (MediaSource e worker do hls.js).
+# Sem form-action: o Chrome aplica a diretiva ao redirect depois do POST, e o
+# "Pagar agora" pode redirecionar ao checkout de um provedor
+# (CobrancaCriada.url_pagamento), assim como o login social.
+CSP_URL_RELATORIO = "/csp-relatorio/"
+CSP_POLITICA = {
+    "default-src": [CSP.SELF],
+    "script-src": [
+        CSP.SELF,
+        "https://cdn.jsdelivr.net",
+        "https://js.stripe.com",
+        "https://*.js.stripe.com",
+    ],
+    "style-src": [CSP.SELF, CSP.NONCE, "https://cdn.jsdelivr.net"],
+    "font-src": [CSP.SELF, "https://cdn.jsdelivr.net"],
+    "img-src": [CSP.SELF, "data:", "https://*.stripe.com", "https://*.link.com"],
+    "media-src": [CSP.SELF, "blob:"],
+    "worker-src": [CSP.SELF, "blob:"],
+    "connect-src": [
+        CSP.SELF,
+        "https://api.stripe.com",
+        "https://link.com",
+        "https://*.link.com",
+    ],
+    "frame-src": [
+        "https://js.stripe.com",
+        "https://*.js.stripe.com",
+        "https://hooks.stripe.com",
+        "https://link.com",
+        "https://*.link.com",
+    ],
+    "object-src": [CSP.NONE],
+    "base-uri": [CSP.SELF],
+    "frame-ancestors": [CSP.NONE],
+    "report-uri": [CSP_URL_RELATORIO],
+}
+# report-only: o navegador só relata as violações em CSP_URL_RELATORIO (rollout
+# e desenvolvimento). enforce: bloqueia. off: sem header.
+CSP_MODO = env.str(
+    "DJANGO_CSP_MODO",
+    default="report-only",
+    choices=("report-only", "enforce", "off"),
+)
+SECURE_CSP = CSP_POLITICA if CSP_MODO == "enforce" else {}
+SECURE_CSP_REPORT_ONLY = CSP_POLITICA if CSP_MODO == "report-only" else {}
+
 # EMAIL
 # ------------------------------------------------------------------------------
-# https://docs.djangoproject.com/en/dev/ref/settings/#email-backend
-EMAIL_BACKEND = env(
-    "DJANGO_EMAIL_BACKEND",
-    default="django.core.mail.backends.smtp.EmailBackend",
-)
-# https://docs.djangoproject.com/en/dev/ref/settings/#email-timeout
-EMAIL_TIMEOUT = 5
+# https://docs.djangoproject.com/en/dev/ref/settings/#mailers
+MAILERS = {
+    "default": {
+        "BACKEND": "django.core.mail.backends.smtp.EmailBackend",
+        "OPTIONS": {"timeout": 5},
+    },
+}
 
 # ADMIN
 # ------------------------------------------------------------------------------
@@ -252,8 +349,9 @@ ADMINS = ['"Gustavo Nelson Paganelli" <gustavo@gnpsistemas.com.br>']
 # https://docs.djangoproject.com/en/dev/ref/settings/#managers
 MANAGERS = ADMINS
 # https://cookiecutter-django.readthedocs.io/en/latest/settings.html#other-environment-settings
-# Force the `admin` sign in process to go through the `django-allauth` workflow
-DJANGO_ADMIN_FORCE_ALLAUTH = env.bool("DJANGO_ADMIN_FORCE_ALLAUTH", default=False)
+# Force the `admin` sign in process to go through the `django-allauth` workflow.
+# Ligado por padrão: o login próprio do admin pula o 2FA e o rate limit (#199).
+DJANGO_ADMIN_FORCE_ALLAUTH = env.bool("DJANGO_ADMIN_FORCE_ALLAUTH", default=True)
 
 # LOGGING
 # ------------------------------------------------------------------------------
@@ -320,6 +418,11 @@ CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
 # pagamentos/migrations/0006_agendar_reconciliacoes.py).
 # https://django-celery-beat.readthedocs.io/
 CELERY_BEAT_SCHEDULER = "django_celery_beat.schedulers:DatabaseScheduler"
+# A transcodificação de vídeo vai para uma fila própria, consumida por um
+# worker de concorrência 1 (celeryworker-hls em docker-compose.production.yml).
+CELERY_TASK_ROUTES = {
+    "gnp_lms.conteudos.tasks.gerar_hls_video": {"queue": "hls"},
+}
 
 
 # django-allauth
@@ -333,6 +436,14 @@ ACCOUNT_SIGNUP_FIELDS = ["email*", "password1*", "password2*"]
 ACCOUNT_USER_MODEL_USERNAME_FIELD = None
 # https://docs.allauth.org/en/latest/account/configuration.html
 ACCOUNT_EMAIL_VERIFICATION = "mandatory"
+# Conta com um e-mail só: adicionar um novo vira troca, concluída quando ele é
+# verificado. Trocar e-mail exige reautenticação e o endereço antigo é avisado.
+# https://docs.allauth.org/en/latest/account/configuration.html
+ACCOUNT_CHANGE_EMAIL = True
+# https://docs.allauth.org/en/latest/account/configuration.html
+ACCOUNT_REAUTHENTICATION_REQUIRED = True
+# https://docs.allauth.org/en/latest/account/configuration.html
+ACCOUNT_EMAIL_NOTIFICATIONS = True
 # https://docs.allauth.org/en/latest/account/configuration.html
 ACCOUNT_ADAPTER = "gnp_lms.usuarios.adapters.AccountAdapter"
 # https://docs.allauth.org/en/latest/account/forms.html
@@ -341,6 +452,9 @@ ACCOUNT_FORMS = {"signup": "gnp_lms.usuarios.forms.UsuarioSignupForm"}
 SOCIALACCOUNT_ADAPTER = "gnp_lms.usuarios.adapters.SocialAccountAdapter"
 # https://docs.allauth.org/en/latest/socialaccount/configuration.html
 SOCIALACCOUNT_FORMS = {"signup": "gnp_lms.usuarios.forms.UsuarioSocialSignupForm"}
+# Staff e superuser sem TOTP são levados a ativá-lo antes de usar o sistema
+# (ver gnp_lms.usuarios.middleware.StaffMfaObrigatorioMiddleware).
+STAFF_MFA_OBRIGATORIO = env.bool("DJANGO_STAFF_MFA_OBRIGATORIO", default=True)
 
 
 # Your stuff...

@@ -1,21 +1,23 @@
-{% extends "base/base.html" %}
+{% extends "usuarios/perfil_base.html" %}
 
-{% load crispy_forms_tags %}
+{% load i18n crispy_forms_tags %}
 
 {% block title %}
-  {{ user.nome }}
+  {% translate "Editar perfil" %}
 {% endblock title %}
 {% block content %}
-  <h1>{{ user.nome }}</h1>
-  <form class="form-horizontal"
-        method="post"
-        action="{% url 'usuarios:update' %}">
-    {% csrf_token %}
-    {{ form|crispy }}
-    <div class="control-group">
-      <div class="controls">
-        <button type="submit" class="btn btn-primary">Atualizar</button>
-      </div>
+  <section class="card shadow-sm" aria-labelledby="perfil-editar-titulo">
+    <div class="card-header bg-white py-3">
+      <h2 id="perfil-editar-titulo" class="h5 mb-0">
+        <i class="bi bi-pencil-square text-brand me-1"></i>{% translate "Editar perfil" %}
+      </h2>
     </div>
-  </form>
+    <div class="card-body">
+      <form method="post" action="{% url 'meu_perfil_editar' %}">
+        {% csrf_token %}
+        {{ form|crispy }}
+        <button type="submit" class="btn btn-brand">{% translate "Salvar" %}</button>
+      </form>
+    </div>
+  </section>
 {% endblock content %}

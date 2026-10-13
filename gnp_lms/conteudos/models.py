@@ -1,23 +1,24 @@
 import os
+import posixpath
+import uuid
 
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils.text import slugify
 
+from gnp_lms.conteudos.storage import storage_midia_protegida
 from gnp_lms.usuarios.models import Usuario
 
 
 def gerar_caminho_midia_protegida_arquivo(instance, filename):
-    """Gera o caminho para salvar arquivos de mídia protegida.
+    """Caminho, relativo ao storage de mídia protegida, de um Arquivo.
 
-    Args:
-        instance: A instância do modelo que está salvando o arquivo.
-        filename: O nome original do arquivo.
-
-    Returns:
-        str: O caminho completo para salvar o arquivo.
+    O nome original não entra no caminho (vira uuid): assim não dá para
+    adivinhar o arquivo de outro curso. O nome que o aluno vê no download
+    vem de Arquivo.nome_download.
     """
-    midia_protegida_root = os.environ.get("MIDIA_PROTEGIDA_ROOT")
-    return f"{midia_protegida_root}/arquivos/{filename}"
+    extensao = os.path.splitext(filename)[1].lower()
+    return f"arquivos/{uuid.uuid4().hex}{extensao}"
 
 
 def _menor_preco_promocional(preco, promocao_itens):
@@ -34,21 +35,38 @@ def _menor_preco_promocional(preco, promocao_itens):
     return menor_preco
 
 
-def gerar_caminho_midia_protegida_video(instance, filename):
-    """Gera o caminho para salvar vídeos de mídia protegida.
+class ProdutoQuerySet(models.QuerySet):
+    def a_venda(self):
+        """Só o que pode entrar no carrinho (ver ProdutoAVendaMixin)."""
+        return self.filter(**{self.model.CAMPO_A_VENDA: True}, preco__gt=0)
 
-    Args:
-        instance: A instância do modelo que está salvando o vídeo.
-        filename: O nome original do vídeo.
 
-    Returns:
-        str: O caminho completo para salvar o vídeo.
+class ProdutoAVendaMixin:
+    """Regra única de "à venda" de Modulo, Arquivo e Pacote: a flag de
+    disponibilidade do produto (`CAMPO_A_VENDA`) ligada e preço maior que
+    zero. Preço 0 nunca é vendido: um produto de graça ou ainda sem preço
+    entraria no carrinho e liberaria conteúdo pago junto com o resto do
+    pedido (issue #198). Vale no carrinho, no checkout e no pagamento.
     """
-    midia_protegida_root = os.environ.get("MIDIA_PROTEGIDA_ROOT")
-    return f"{midia_protegida_root}/videos/{filename}"
+
+    CAMPO_A_VENDA = "ativo"
+
+    @property
+    def a_venda(self):
+        return getattr(self, self.CAMPO_A_VENDA) and self.preco > 0
 
 
-class Modulo(models.Model):
+def gerar_caminho_midia_protegida_video(instance, filename):
+    """Caminho do .mp4 original de um Video, relativo à mídia protegida.
+
+    Cada vídeo ganha um diretório próprio (uuid): o original fica ali e o
+    HLS gerado a partir dele em <diretório>/hls/ (ver Video.diretorio_hls).
+    """
+    extensao = os.path.splitext(filename)[1].lower()
+    return f"videos/{uuid.uuid4().hex}/original{extensao}"
+
+
+class Modulo(ProdutoAVendaMixin, models.Model):
     """Representa um módulo de curso
 
     Attributes:
@@ -57,6 +75,8 @@ class Modulo(models.Model):
         nome (str): Nome do módulo
         descricao (str): Descrição do módulo
         foto (ImageField): Foto do módulo
+        ativo (bool): Se o módulo está publicado e à venda. Inativo, some da
+            vitrine e só staff e quem já o possui veem a página dele
         data_criacao (datetime): Data de criação do módulo
         data_atualizacao (datetime): Data de atualização do módulo
     """
@@ -64,6 +84,7 @@ class Modulo(models.Model):
     nome_original = models.CharField(max_length=100, blank=True)
     nome = models.CharField(max_length=100, unique=True)
     em_alta = models.BooleanField(default=False)
+    ativo = models.BooleanField(default=True)
     slug = models.SlugField(max_length=100, unique=True)
     descricao = models.TextField(verbose_name="Descrição")
     foto = models.ImageField(upload_to="modulos/fotos/", blank=True, null=True)
@@ -87,6 +108,8 @@ class Modulo(models.Model):
         blank=True,
     )
 
+    objects = ProdutoQuerySet.as_manager()
+
     def __str__(self):
         return self.nome
 
@@ -108,7 +131,7 @@ class Modulo(models.Model):
         return self.preco_promocional < self.preco
 
 
-class Arquivo(models.Model):
+class Arquivo(ProdutoAVendaMixin, models.Model):
     """Representa um arquivo de arquivo de aula
 
     Attributes:
@@ -121,7 +144,10 @@ class Arquivo(models.Model):
     nome = models.CharField(max_length=100)
     slug = models.SlugField(max_length=100, unique=True)
     arquivo_url = models.FileField(
-        upload_to=gerar_caminho_midia_protegida_arquivo, verbose_name="Arquivo"
+        upload_to=gerar_caminho_midia_protegida_arquivo,
+        storage=storage_midia_protegida,
+        max_length=255,
+        verbose_name="Arquivo",
     )
     preco = models.DecimalField(
         max_digits=10, decimal_places=2, default=0.00, verbose_name="Preço"
@@ -132,6 +158,10 @@ class Arquivo(models.Model):
     data_criacao = models.DateTimeField(auto_now_add=True)
     data_atualizacao = models.DateTimeField(auto_now=True)
 
+    objects = ProdutoQuerySet.as_manager()
+
+    CAMPO_A_VENDA = "disponivel_avulso"
+
     def __str__(self):
         return self.nome
 
@@ -139,6 +169,14 @@ class Arquivo(models.Model):
         if not self.slug:
             self.slug = slugify(self.nome)
         super().save(*args, **kwargs)
+
+    @property
+    def nome_download(self):
+        """Nome sugerido no download: o nome do Arquivo com a extensão real."""
+        extensao = os.path.splitext(self.arquivo_url.name)[1]
+        if extensao and not self.nome.lower().endswith(extensao.lower()):
+            return f"{self.nome}{extensao}"
+        return self.nome
 
     @property
     def preco_promocional(self):
@@ -174,7 +212,7 @@ class ModuloArquivo(models.Model):
         return f"{self.modulo} - {self.arquivo}"
 
 
-class Pacote(models.Model):
+class Pacote(ProdutoAVendaMixin, models.Model):
     """Representa um pacote/mix de módulos e arquivos vendidos em conjunto
 
     Attributes:
@@ -211,6 +249,8 @@ class Pacote(models.Model):
     )
     data_criacao = models.DateTimeField(auto_now_add=True)
     data_atualizacao = models.DateTimeField(auto_now=True)
+
+    objects = ProdutoQuerySet.as_manager()
 
     def __str__(self):
         return self.nome
@@ -306,7 +346,25 @@ class Aula(models.Model):
         if not self.slug:
             self.slug = slugify(self.nome)
 
+        update_fields = kwargs.get("update_fields")
+        if not self._state.adding and (
+            update_fields is None or "modulo" in update_fields
+        ):
+            self._impedir_troca_de_modulo()
+
         super().save(*args, **kwargs)
+
+    def _impedir_troca_de_modulo(self):
+        """O acesso a uma aula (AulaUsuario) é concedido e revogado pelo
+        módulo dela; trocá-lo deixaria os compradores do módulo antigo com
+        acesso e os do novo sem (issue #202). Para mover uma aula, ela deve
+        ser criada de novo no outro módulo."""
+        modulo_id_no_banco = (
+            Aula.objects.filter(pk=self.pk).values_list("modulo_id", flat=True).first()
+        )
+        if modulo_id_no_banco is not None and modulo_id_no_banco != self.modulo_id:
+            msg = "O módulo de uma aula não pode ser trocado depois de criada."
+            raise ValidationError({"modulo": msg})
 
 
 class AulaArquivo(models.Model):
@@ -358,12 +416,23 @@ class AulaUsuario(models.Model):
 class Video(models.Model):
     """Representa um vídeo de arquivo de aula
 
+    O .mp4 enviado (video_url) nunca é servido: na ingestão, a task
+    gerar_hls_video gera uma playlist HLS em diretorio_hls, e o aluno só
+    recebe a playlist e os segmentos pelas views de mídia protegida.
+
     Attributes:
         nome (str): Nome do vídeo
-        video_url (FileField): Path do vídeo
+        video_url (FileField): Path do vídeo original
+        status_hls (str): Situação da geração do HLS
         data_criacao (datetime): Data de criação do vídeo
         data_atualizacao (datetime): Data de atualização do vídeo
     """
+
+    class StatusHLS(models.TextChoices):
+        PENDENTE = "PENDENTE", "Pendente"
+        PROCESSANDO = "PROCESSANDO", "Processando"
+        PRONTO = "PRONTO", "Pronto"
+        ERRO = "ERRO", "Erro"
 
     aula = models.ForeignKey(
         Aula,
@@ -371,12 +440,33 @@ class Video(models.Model):
         related_name="videos",
     )
     nome = models.CharField(max_length=100)
-    video_url = models.FileField(upload_to=gerar_caminho_midia_protegida_video)
+    video_url = models.FileField(
+        upload_to=gerar_caminho_midia_protegida_video,
+        storage=storage_midia_protegida,
+        max_length=255,
+    )
+    status_hls = models.CharField(
+        max_length=11,
+        choices=StatusHLS.choices,
+        default=StatusHLS.PENDENTE,
+        verbose_name="Status do HLS",
+    )
     data_criacao = models.DateTimeField(auto_now_add=True)
     data_atualizacao = models.DateTimeField(auto_now=True)
 
+    PLAYLIST_HLS = "index.m3u8"
+
     def __str__(self):
         return self.nome
+
+    @property
+    def diretorio_hls(self):
+        """Diretório do HLS, relativo ao storage de mídia protegida."""
+        return posixpath.join(posixpath.dirname(self.video_url.name), "hls")
+
+    @property
+    def hls_pronto(self):
+        return self.status_hls == self.StatusHLS.PRONTO
 
 
 class ModuloUsuario(models.Model):
@@ -391,7 +481,6 @@ class ModuloUsuario(models.Model):
         related_name="usuarios_liberados",
     )
     data_criacao = models.DateTimeField(auto_now_add=True)
-    valido_ate = models.DateTimeField(blank=True, null=True)
 
     def __str__(self):
         return f"{self.usuario.nome} - {self.modulo.nome}"
@@ -409,7 +498,6 @@ class ArquivoUsuario(models.Model):
         related_name="usuarios_liberados",
     )
     data_criacao = models.DateTimeField(auto_now_add=True)
-    valido_ate = models.DateTimeField(blank=True, null=True)
 
     def __str__(self):
         return f"{self.usuario.nome} - {self.arquivo.nome}"
@@ -435,7 +523,6 @@ class PacoteUsuario(models.Model):
         related_name="usuarios_compradores",
     )
     data_criacao = models.DateTimeField(auto_now_add=True)
-    valido_ate = models.DateTimeField(blank=True, null=True)
 
     def __str__(self):
         return f"{self.usuario.nome} - {self.pacote.nome}"

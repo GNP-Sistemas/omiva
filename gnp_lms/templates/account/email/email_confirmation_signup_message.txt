@@ -1,0 +1,8 @@
+{% extends "account/email/base_message.txt" %}
+{% load i18n %}
+
+{% block content %}{% autoescape off %}{% translate "Boas-vindas! Para ativar sua conta, confirme que este e-mail é seu." %}
+
+{{ activate_url }}
+
+{% translate "Se você não fez esse cadastro, ignore esta mensagem." %}{% endautoescape %}{% endblock content %}

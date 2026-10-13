@@ -16,6 +16,7 @@ from decimal import ROUND_HALF_UP
 from decimal import Decimal
 
 from django.conf import settings
+from django.core.mail import mail_admins
 from django.db import transaction
 from django.db.models import Exists
 from django.db.models import OuterRef
@@ -24,6 +25,9 @@ from django.utils import timezone
 from gnp_lms.core.models import ConfiguracaoVendas
 from gnp_lms.pagamentos.gateways import GATEWAYS
 from gnp_lms.pagamentos.gateways import ConsultaFalhou
+from gnp_lms.pagamentos.gateways import EventoWebhook
+from gnp_lms.pagamentos.gateways import PagamentoGateway
+from gnp_lms.pagamentos.gateways import SituacaoCobranca
 from gnp_lms.pagamentos.gateways import ValorCobrado
 from gnp_lms.pagamentos.gateways import obter_gateway
 from gnp_lms.pagamentos.models import Pagamento
@@ -40,6 +44,11 @@ _CENTAVOS = Decimal("0.01")
 # Moeda de toda cobrança do app (código ISO em minúsculas, como a Stripe usa).
 MOEDA = "brl"
 
+# Chave do metadata que identifica o ambiente que criou a cobrança/estorno
+# (issue #201). O valor é o mesmo prefixo das idempotency keys
+# (`STRIPE_IDEMPOTENCY_PREFIX`), que já distingue os ambientes.
+CHAVE_AMBIENTE = "ambiente"
+
 
 def para_centavos(valor) -> int:
     """Converte um valor monetário em reais para a quantidade inteira de
@@ -54,25 +63,50 @@ def para_centavos(valor) -> int:
     return int(Decimal(valor).quantize(_CENTAVOS, rounding=ROUND_HALF_UP) * 100)
 
 
+def metadata_da_cobranca(pagamento: Pagamento) -> dict[str, str]:
+    """Metadata enviado ao provedor em toda cobrança/estorno de `pagamento`:
+    é por ele que os eventos de estorno/disputa chegam ao Pagamento (ver
+    `conferir_transacao`) e que a aprovação é conferida
+    (`conferir_aprovacao`)."""
+    return {
+        "pagamento_id": str(pagamento.pk),
+        "pedido_id": str(pagamento.pedido_id),
+        CHAVE_AMBIENTE: settings.STRIPE_IDEMPOTENCY_PREFIX,
+    }
+
+
+def de_outro_ambiente(metadata: dict) -> bool:
+    """True se o metadata foi gravado por outro ambiente que usa a mesma
+    conta e o mesmo modo da Stripe. Sem a chave (cobranças anteriores à
+    issue #201) não há como saber: não é tratado como de outro ambiente."""
+    ambiente = metadata.get(CHAVE_AMBIENTE)
+    return ambiente is not None and ambiente != settings.STRIPE_IDEMPOTENCY_PREFIX
+
+
 def conferir_aprovacao(
     pagamento: Pagamento, novo_status: str, cobrado: ValorCobrado | None
 ) -> str:
     """Confere, antes de aprovar um Pagamento PENDENTE, se o que o provedor
-    diz ter cobrado é esta cobrança: valor, moeda e metadata (`pagamento_id`
-    e `pedido_id` enviados em `criar_cobranca`). O valor é definido
+    diz ter cobrado é esta cobrança: valor, moeda e metadata (`pagamento_id`,
+    `pedido_id` e o ambiente, enviados em `criar_cobranca`). O valor é definido
     server-side, então uma divergência só aparece por bug nosso (sessão de
     outro pedido, conversão de centavos, metadata trocado) — e aprovar nesse
     caso liberaria acesso por um valor que não foi pago.
 
-    Só a aprovação inicial (PENDENTE -> APROVADO) é conferida: as demais
-    transições para APROVADO (ex.: disputa ganha) não trazem a cobrança.
+    Só a aprovação que vem da cobrança é conferida — a inicial
+    (PENDENTE -> APROVADO) e a reabertura de um CANCELADO (ver
+    `aplicar_status`): as demais transições para APROVADO (ex.: disputa
+    ganha) não trazem a cobrança.
 
     Returns:
-        `novo_status`, ou PENDENTE se houver divergência (logada em ERROR a
-        cada vez que for detectada: o cliente pagou e está sem acesso até
-        alguém resolver manualmente).
+        `novo_status`, ou o status atual do Pagamento se houver divergência
+        (logada em ERROR a cada vez que for detectada: o cliente pagou e
+        está sem acesso até alguém resolver manualmente).
     """
-    if novo_status != Status.APROVADO or pagamento.status != Status.PENDENTE:
+    if novo_status != Status.APROVADO or pagamento.status not in (
+        Status.PENDENTE,
+        Status.CANCELADO,
+    ):
         return novo_status
 
     if cobrado is None:
@@ -84,6 +118,12 @@ def conferir_aprovacao(
             "pagamento_id": (str(pagamento.pk), cobrado.metadata.get("pagamento_id")),
             "pedido_id": (str(pagamento.pedido_id), cobrado.metadata.get("pedido_id")),
         }
+        if CHAVE_AMBIENTE in cobrado.metadata:
+            # Cobranças anteriores à issue #201 não têm a chave.
+            comparacoes["ambiente"] = (
+                settings.STRIPE_IDEMPOTENCY_PREFIX,
+                cobrado.metadata[CHAVE_AMBIENTE],
+            )
         divergencias = [
             f"{campo}: esperado {valor_esperado!r}, recebido {recebido!r}"
             for campo, (valor_esperado, recebido) in comparacoes.items()
@@ -99,7 +139,7 @@ def conferir_aprovacao(
         pagamento.pk,
         "; ".join(divergencias),
     )
-    return Status.PENDENTE
+    return pagamento.status
 
 
 def chave_idempotencia(pagamento: Pagamento, operacao: str) -> str:
@@ -125,6 +165,8 @@ def chave_idempotencia(pagamento: Pagamento, operacao: str) -> str:
 # APROVADO -> CHARGEBACK é permitido porque o "charge.dispute.created" pode
 # se perder ou chegar depois do "charge.dispute.closed" (a Stripe não
 # garante ordem), e a reconciliação pode encontrar a disputa já perdida.
+#
+# A única exceção é REABERTURAS, abaixo.
 TRANSICOES: dict[str, frozenset[str]] = {
     Status.PENDENTE: frozenset({Status.APROVADO, Status.RECUSADO, Status.CANCELADO}),
     Status.APROVADO: frozenset(
@@ -135,6 +177,21 @@ TRANSICOES: dict[str, frozenset[str]] = {
     Status.CANCELADO: frozenset(),
     Status.ESTORNADO: frozenset(),
     Status.CHARGEBACK: frozenset(),
+}
+
+# Transições fora da tabela acima, aceitas só quando o novo status vem do
+# próprio provedor (webhook ou reconciliação), nunca de uma ação do app.
+#
+# CANCELADO -> APROVADO: o CANCELADO de um Pagamento com cobrança é uma
+# decisão nossa (ex.: "Pagar agora" achou a sessão encerrada), e a Stripe
+# nunca aprova uma sessão que ela mesma expirou. Se uma aprovação chega
+# mesmo assim, o cliente pagou: o acesso é concedido e a equipe é avisada
+# por e-mail, porque provavelmente há outra cobrança paga no mesmo pedido
+# para estornar (issue #197).
+REABERTURAS: dict[tuple[str, str], frozenset[str]] = {
+    (Status.CANCELADO, Status.APROVADO): frozenset(
+        {PagamentoEvento.Origem.WEBHOOK, PagamentoEvento.Origem.RECONCILIACAO}
+    ),
 }
 
 # Como cada status de Pagamento aparece no histórico do Pedido
@@ -149,8 +206,12 @@ _STATUS_PEDIDO = {
 }
 
 
-def transicao_permitida(status_atual: str, novo_status: str) -> bool:
-    return novo_status in TRANSICOES.get(status_atual, frozenset())
+def transicao_permitida(
+    status_atual: str, novo_status: str, *, origem: str = ""
+) -> bool:
+    return novo_status in TRANSICOES.get(status_atual, frozenset()) or (
+        origem in REABERTURAS.get((status_atual, novo_status), frozenset())
+    )
 
 
 def registrar_id_transacao(pagamento: Pagamento, id_transacao_externo: str) -> bool:
@@ -166,6 +227,49 @@ def registrar_id_transacao(pagamento: Pagamento, id_transacao_externo: str) -> b
     pagamento.id_transacao_externo = id_transacao_externo
     pagamento.save(update_fields=["id_transacao_externo"])
     return True
+
+
+def conferir_transacao(
+    gateway: PagamentoGateway, pagamento: Pagamento, evento: EventoWebhook
+) -> bool:
+    """Confere, antes de aplicar um evento localizado por `pagamento_id`
+    (estorno/disputa, cujo vínculo vem só do metadata), se a transação do
+    evento é a deste Pagamento (issue #201). Sem isso, o metadata
+    `pagamento_id=42` de outro ambiente ou sistema na mesma conta da Stripe
+    estornaria o Pagamento #42 daqui, de outro cliente.
+
+    Sem `id_transacao_externo` gravado (pagamento antigo, ou webhook de
+    checkout ainda não processado), consulta a cobrança deste próprio
+    Pagamento no provedor e grava a transação antes de comparar. Eventos
+    localizados por `id_externo` (checkout) já são da cobrança certa e
+    passam direto.
+
+    Returns:
+        True se o evento pode ser aplicado; False (logado em WARNING) se a
+        transação diverge ou não pôde ser determinada.
+
+    Raises:
+        ConsultaFalhou: a consulta ao provedor falhou — quem chama decide
+            se reentrega (webhook) ou tenta na próxima execução.
+    """
+    if evento.pagamento_id is None:
+        return True
+    if not pagamento.id_transacao_externo:
+        registrar_id_transacao(pagamento, gateway.consultar_id_transacao(pagamento))
+    if (
+        evento.id_transacao_externo
+        and evento.id_transacao_externo == pagamento.id_transacao_externo
+    ):
+        return True
+    logger.warning(
+        "Evento %s (%s) ignorado: a transação do evento (%r) não é a do pagamento #%s (%r).",
+        evento.id_evento_externo,
+        evento.tipo_evento,
+        evento.id_transacao_externo,
+        pagamento.pk,
+        pagamento.id_transacao_externo,
+    )
+    return False
 
 
 def aplicar_status(
@@ -204,7 +308,7 @@ def aplicar_status(
     if novo_status == status_anterior:
         return False
 
-    if not transicao_permitida(status_anterior, novo_status):
+    if not transicao_permitida(status_anterior, novo_status, origem=origem):
         logger.warning(
             "Transição de status ignorada para o pagamento #%s: %s -> %s (origem=%s, evento=%s).",
             pagamento.pk,
@@ -254,10 +358,63 @@ def aplicar_status(
         # Idempotente: também cobre EM_DISPUTA -> APROVADO (disputa ganha),
         # caso em que o acesso nunca chegou a ser revogado.
         pedido.conceder_acesso()
+        if status_anterior == Status.CANCELADO:
+            _alertar_aprovacao_de_cancelado(pagamento, origem, tipo_evento)
     elif novo_status in (Status.ESTORNADO, Status.CHARGEBACK):
         pagamento.pedido.revogar_acesso()
 
     return True
+
+
+def _alertar_aprovacao_de_cancelado(
+    pagamento: Pagamento, origem: str, tipo_evento: str
+) -> None:
+    """Avisa a equipe (ADMINS) que um Pagamento CANCELADO foi reaberto como
+    APROVADO (ver REABERTURAS): o cliente já tem acesso, mas alguém precisa
+    conferir no provedor se ele pagou duas vezes e estornar a cobrança extra.
+
+    O e-mail sai explicitamente por `mail_admins`, depois do commit (só avisa
+    do que foi gravado). O log fica em WARNING de propósito: em produção um
+    ERROR de `gnp_lms.pagamentos` já vira e-mail para ADMINS pelo LOGGING, e
+    a equipe receberia o mesmo alerta duas vezes.
+    """
+    pedido = pagamento.pedido
+    linhas = [
+        f"- Pagamento #{p.pk}: {p.get_status_display()}, R$ {p.valor}, "
+        f"cobrança {p.id_externo or '-'}, transação {p.id_transacao_externo or '-'}"
+        for p in pedido.pagamentos.order_by("pk")
+    ]
+    assunto = (
+        f"Pagamento #{pagamento.pk} aprovado depois de cancelado "
+        f"(pedido #{pedido.pk}): confira cobrança em dobro"
+    )
+    mensagem = "\n".join(
+        [
+            f"O pagamento #{pagamento.pk} do pedido #{pedido.pk} "
+            f"({pedido.usuario.email}) estava CANCELADO e o provedor confirmou "
+            f"a cobrança (origem={origem}, evento={tipo_evento}).",
+            "O pagamento foi reaberto como APROVADO e o acesso foi concedido.",
+            "",
+            "Confira no provedor se o cliente pagou mais de uma vez este pedido "
+            "e, se sim, estorne a cobrança extra. Pagamentos do pedido:",
+            *linhas,
+        ]
+    )
+    logger.warning("%s\n%s", assunto, mensagem)
+
+    def _enviar():
+        try:
+            mail_admins(assunto, mensagem)
+        except Exception:
+            # O pagamento já foi gravado: uma falha de SMTP não pode virar
+            # 500 no webhook (a reentrega cairia na deduplicação e o alerta
+            # se perderia do mesmo jeito). Fica no log para alguém ver.
+            logger.exception(
+                "Falha ao enviar o alerta de aprovação do pagamento cancelado #%s.",
+                pagamento.pk,
+            )
+
+    transaction.on_commit(_enviar)
 
 
 # Reconciliação periódica
@@ -298,39 +455,14 @@ def reconciliar_pagamento(pagamento_id: int) -> bool:
         if pagamento is None:
             return False
 
-        gateway = obter_gateway(pagamento.provedor)
-        situacao = gateway.consultar_status(pagamento)
-        status_consultado = conferir_aprovacao(
-            pagamento, situacao.status, situacao.cobrado
-        )
-        if status_consultado == pagamento.status:
-            # Nada a corrigir: não gera PagamentoEvento (a cada 10 min isso
-            # encheria a tabela para um boleto legitimamente em aberto).
-            return False
-
-        if status_consultado == Status.APROVADO:
-            # O webhook de checkout.session.completed traria o PaymentIntent;
-            # como ele não chegou, buscamos aqui para o estorno pelo app
-            # continuar possível. Falhar nesta consulta não impede a
-            # aprovação (o command preencher_id_transacao_externo cobre).
-            try:
-                registrar_id_transacao(
-                    pagamento, gateway.consultar_id_transacao(pagamento)
-                )
-            except ConsultaFalhou:
-                logger.warning(
-                    "Reconciliação: não foi possível obter o id da transação do pagamento #%s.",
-                    pagamento.pk,
-                    exc_info=True,
-                )
-
-        aplicado = aplicar_status(
+        status_anterior = pagamento.status
+        sincronizar_cobranca(
             pagamento,
-            status_consultado,
+            obter_gateway(pagamento.provedor),
             origem=PagamentoEvento.Origem.RECONCILIACAO,
             tipo_evento="reconciliacao",
-            payload={"status_consultado": status_consultado},
         )
+        aplicado = pagamento.status != status_anterior
         if aplicado:
             # WARNING de propósito: se a reconciliação corrige com frequência,
             # o webhook está quebrado e alguém precisa olhar.
@@ -339,9 +471,111 @@ def reconciliar_pagamento(pagamento_id: int) -> bool:
                 "Se isso se repete, o webhook do provedor não está chegando.",
                 pagamento.pk,
                 pagamento.provedor,
-                status_consultado,
+                pagamento.status,
             )
         return aplicado
+
+
+def sincronizar_cobranca(
+    pagamento: Pagamento,
+    gateway: PagamentoGateway,
+    *,
+    origem: str,
+    tipo_evento: str,
+) -> SituacaoCobranca:
+    """Consulta no provedor a cobrança de um Pagamento PENDENTE e aplica o
+    status consultado pela máquina de estados: aprova uma cobrança paga
+    (com a conferência de `conferir_aprovacao`) e cancela uma expirada.
+
+    Mesmo critério da reconciliação periódica, usado também com o cliente
+    presente (página do pedido, "Pagar agora" com a sessão já concluída),
+    como a Stripe recomenda para não depender só do webhook, que pode
+    atrasar. Aprovar duas vezes é inofensivo: `aplicar_status` é no-op no
+    mesmo status e `conceder_acesso` é idempotente.
+
+    Deve ser chamada com o Pagamento travado (`select_for_update`) dentro de
+    `transaction.atomic()`. Não grava PagamentoEvento quando o status não
+    muda (um boleto em aberto seria consultado a cada visita à página).
+
+    Returns:
+        A situação consultada; `situacao.concluida` com o Pagamento ainda
+        PENDENTE é um pagamento em processamento (boleto/pix aguardando
+        compensação, ou valor divergente aguardando alguém resolver).
+
+    Raises:
+        ConsultaFalhou: o provedor não respondeu.
+    """
+    situacao = gateway.consultar_status(pagamento)
+    status_consultado = conferir_aprovacao(pagamento, situacao.status, situacao.cobrado)
+    if status_consultado == pagamento.status:
+        return situacao
+
+    if status_consultado == Status.APROVADO:
+        # O webhook de checkout.session.completed traria o PaymentIntent;
+        # como ele não chegou, buscamos aqui para o estorno pelo app
+        # continuar possível. Falhar nesta consulta não impede a
+        # aprovação (o command preencher_id_transacao_externo cobre).
+        try:
+            registrar_id_transacao(pagamento, gateway.consultar_id_transacao(pagamento))
+        except ConsultaFalhou:
+            logger.warning(
+                "Não foi possível obter o id da transação do pagamento #%s (origem=%s).",
+                pagamento.pk,
+                origem,
+                exc_info=True,
+            )
+
+    aplicar_status(
+        pagamento,
+        status_consultado,
+        origem=origem,
+        tipo_evento=tipo_evento,
+        payload={"status_consultado": status_consultado},
+    )
+    return situacao
+
+
+def sincronizar_cobrancas_do_pedido(pedido: Pedido) -> bool:
+    """Sincroniza com o provedor (`sincronizar_cobranca`) cada Pagamento
+    PENDENTE com cobrança do pedido, para a página do pedido mostrar a
+    situação real com o cliente presente: aprova o que já foi pago, cancela
+    o que expirou e identifica o pagamento em processamento.
+
+    As linhas são travadas com `skip_locked=True`: um webhook ou "Pagar
+    agora" processando o mesmo Pagamento vence, e a página só mostra o que
+    já está no banco. Falha do provedor também não derruba a página — o
+    "Pagar agora" refaz a consulta e nunca cancela uma cobrança concluída.
+
+    Returns:
+        True se algum Pagamento continua PENDENTE com a cobrança concluída
+        no provedor (pagamento em processamento: não oferecer "Pagar agora").
+    """
+    em_processamento = False
+    pendentes = (
+        Pagamento.objects.select_for_update(skip_locked=True)
+        .filter(pedido=pedido, status=Status.PENDENTE, provedor__in=list(GATEWAYS))
+        .exclude(id_externo="")
+        .order_by("pk")
+    )
+    for pagamento in pendentes:
+        try:
+            situacao = sincronizar_cobranca(
+                pagamento,
+                obter_gateway(pagamento.provedor),
+                origem=PagamentoEvento.Origem.CHECKOUT,
+                tipo_evento="consulta_pedido",
+            )
+        except ConsultaFalhou:
+            logger.warning(
+                "Falha ao consultar a cobrança do pagamento #%s ao abrir o pedido #%s.",
+                pagamento.pk,
+                pedido.pk,
+                exc_info=True,
+            )
+            continue
+        if pagamento.status == Status.PENDENTE and situacao.concluida:
+            em_processamento = True
+    return em_processamento
 
 
 def reconciliar_pagamentos_pendentes(
@@ -648,16 +882,16 @@ def reconciliar_eventos_nao_entregues(
 
         resultado["verificados"] += len(eventos)
         for evento in eventos:
-            if _aplicar_evento_nao_entregue(provedor, evento):
+            if _aplicar_evento_nao_entregue(gateway, evento):
                 resultado["corrigidos"] += 1
     return resultado
 
 
-def _aplicar_evento_nao_entregue(provedor: str, evento) -> bool:
+def _aplicar_evento_nao_entregue(gateway: PagamentoGateway, evento) -> bool:
     """Localiza o Pagamento de um EventoWebhook buscado por
     `eventos_nao_entregues`, trava a linha, deduplica por `id_evento_externo`
-    (mesma checagem de `PagamentoWebhookView.post`) e aplica o status pela
-    máquina de estados.
+    e confere a transação (mesmas checagens de `PagamentoWebhookView.post`)
+    e aplica o status pela máquina de estados.
 
     Lock com `skip_locked=True`: se um webhook estiver processando a mesma
     linha neste instante, esta reconciliação pula em vez de esperar — o
@@ -666,6 +900,7 @@ def _aplicar_evento_nao_entregue(provedor: str, evento) -> bool:
     if evento.ignorar:
         return False
 
+    provedor = gateway.provedor
     with transaction.atomic():
         pagamentos = Pagamento.objects.select_for_update(skip_locked=True).filter(
             provedor=provedor
@@ -693,6 +928,19 @@ def _aplicar_evento_nao_entregue(provedor: str, evento) -> bool:
                 id_evento_externo=evento.id_evento_externo
             ).exists()
         ):
+            return False
+
+        try:
+            if not conferir_transacao(gateway, pagamento, evento):
+                return False
+        except ConsultaFalhou:
+            logger.warning(
+                "Reconciliação de eventos não entregues: falha ao consultar a transação "
+                "do pagamento #%s para conferir o evento %s; tenta de novo na próxima execução.",
+                pagamento.pk,
+                evento.id_evento_externo,
+                exc_info=True,
+            )
             return False
 
         registrar_id_transacao(pagamento, evento.id_transacao_externo)

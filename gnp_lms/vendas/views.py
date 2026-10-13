@@ -25,6 +25,7 @@ from gnp_lms.core.mixins import MensagemFormInvalidoMixin
 from gnp_lms.core.mixins import MensagemSucessoMixin
 from gnp_lms.core.models import ConfiguracaoVendas
 from gnp_lms.pagamentos.models import Pagamento
+from gnp_lms.pagamentos.services import sincronizar_cobrancas_do_pedido
 from gnp_lms.vendas.forms import CarrinhoCupomForm
 from gnp_lms.vendas.forms import CupomForm
 from gnp_lms.vendas.forms import PedidoAdminForm
@@ -66,6 +67,11 @@ def _redirect_carrinho(request):
 
 def _avisar_reprecificacao(request, reprecificacao):
     """Transforma o resultado de Carrinho.reprecificar em mensagens."""
+    for produto in reprecificacao.itens_removidos:
+        messages.warning(
+            request,
+            f'"{produto}" não está mais à venda e foi removido do carrinho.',
+        )
     for produto, anterior, novo in reprecificacao.precos_alterados:
         messages.warning(
             request,
@@ -109,7 +115,12 @@ class CarrinhoItemAdicionarView(CarrinhoMixin, View):
             return redirect("vendas:carrinho_detalhar")
 
         campo, produto_id = produto_campo
-        produto = get_object_or_404(PRODUTO_MODELS[campo], pk=produto_id)
+        produto = PRODUTO_MODELS[campo].objects.a_venda().filter(pk=produto_id).first()
+        if produto is None:
+            # Mesma resposta para pk inexistente e produto fora de venda: não
+            # revela o nome de rascunhos/pacotes inativos a quem chuta pks.
+            messages.error(request, "Este produto não está disponível para venda.")
+            return redirect("vendas:carrinho_detalhar")
 
         with transaction.atomic():
             item = CarrinhoItem(
@@ -222,7 +233,7 @@ class PedidoCheckoutView(LoginRequiredMixin, CarrinhoMixin, View):
             # pagar (em vez de ser cobrado diferente sem aviso).
             reprecificacao = carrinho.reprecificar()
             _avisar_reprecificacao(request, reprecificacao)
-            if reprecificacao.total_mudou:
+            if reprecificacao.total_mudou or reprecificacao.itens_removidos:
                 return redirect("vendas:carrinho_detalhar")
             if not self._revalidar_cupons(request, carrinho):
                 return redirect("vendas:carrinho_detalhar")
@@ -319,6 +330,12 @@ class PedidoDetalharView(LoginRequiredMixin, PedidoDoUsuarioMixin, DetailView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        # Antes de olhar o banco: o webhook pode estar atrasado, e oferecer
+        # "Pagar agora" para uma cobrança já paga ou em compensação levaria
+        # o cliente a pagar de novo (issue #197).
+        context["pagamento_em_processamento"] = sincronizar_cobrancas_do_pedido(
+            self.object
+        )
         context["tem_pagamento_aprovado"] = self.object.pagamentos.filter(
             status=Pagamento.Status.APROVADO,
         ).exists()

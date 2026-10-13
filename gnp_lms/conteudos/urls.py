@@ -1,13 +1,14 @@
 from django.urls import path
+from django.views.generic import RedirectView
 
 from gnp_lms.conteudos.views import ArquivoAtualizarView
 from gnp_lms.conteudos.views import ArquivoCriarView
 from gnp_lms.conteudos.views import ArquivoExcluirView
 from gnp_lms.conteudos.views import ArquivoListarAdminView
+from gnp_lms.conteudos.views import MeusConteudosView
 from gnp_lms.conteudos.views import AulaCriarView
 from gnp_lms.conteudos.views import AulaExcluirView
 from gnp_lms.conteudos.views import AulaListarAdminView
-from gnp_lms.conteudos.views import AulaUsuarioListarView
 from gnp_lms.conteudos.views import AulaUsuarioEstudarView
 from gnp_lms.conteudos.views import AulaUpdateView
 from gnp_lms.conteudos.views import ModuloAtualizarView
@@ -16,11 +17,12 @@ from gnp_lms.conteudos.views import ModuloDetalharView
 from gnp_lms.conteudos.views import ModuloExcluirView
 from gnp_lms.conteudos.views import ModuloListarView
 from gnp_lms.conteudos.views import ModuloListarAdminView
-from gnp_lms.conteudos.views import ModuloUsuarioListarView
 from gnp_lms.conteudos.views import PacoteAtualizarView
 from gnp_lms.conteudos.views import PacoteCriarView
 from gnp_lms.conteudos.views import PacoteExcluirView
 from gnp_lms.conteudos.views import PacoteListarAdminView
+from gnp_lms.conteudos.views import arquivo_baixar
+from gnp_lms.conteudos.views import playlist_hls
 
 app_name = "conteudos"
 urlpatterns = [
@@ -42,10 +44,11 @@ urlpatterns = [
         ModuloExcluirView.as_view(),
         name="modulo_excluir",
     ),
+    path("meus-conteudos/", MeusConteudosView.as_view(), name="meus_conteudos"),
+    # Rotas antigas de "Meus módulos" e "Minhas aulas" (issue #207).
     path(
         "modulos/meus-modulos/",
-        ModuloUsuarioListarView.as_view(),
-        name="modulo_usuario_listar",
+        RedirectView.as_view(pattern_name="conteudos:meus_conteudos", permanent=True),
     ),
     path("aulas/listar/", AulaListarAdminView.as_view(), name="aula_listar_admin"),
     path("aulas/criar/", AulaCriarView.as_view(), name="aula_criar"),
@@ -53,11 +56,20 @@ urlpatterns = [
     path("aulas/<int:pk>/excluir/", AulaExcluirView.as_view(), name="aula_excluir"),
     path(
         "aulas/minhas-aulas/",
-        AulaUsuarioListarView.as_view(),
-        name="aula_usuario_listar",
+        RedirectView.as_view(pattern_name="conteudos:meus_conteudos", permanent=True),
     ),
     path(
         "aulas/<int:pk>/", AulaUsuarioEstudarView.as_view(), name="aula_usuario_estudar"
+    ),
+    path(
+        "aulas/videos/<int:pk>/playlist.m3u8",
+        playlist_hls,
+        name="video_playlist_hls",
+    ),
+    path(
+        "arquivos/<int:pk>/baixar/",
+        arquivo_baixar,
+        name="arquivo_baixar",
     ),
     path(
         "arquivos/listar/",

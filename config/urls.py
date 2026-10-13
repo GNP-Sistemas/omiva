@@ -4,8 +4,10 @@ from django.contrib import admin
 from django.urls import include
 from django.urls import path
 from django.views import defaults as default_views
+from django.views.generic import RedirectView
 
-from gnp_lms.usuarios.views import usuario_perfil_view
+from gnp_lms.core.views import csp_relatorio
+from gnp_lms.usuarios.urls_perfil import ROTAS_ANTIGAS_CONTAS
 
 urlpatterns = [
     path("", include("gnp_lms.paginas.urls")),
@@ -13,13 +15,26 @@ urlpatterns = [
     path(settings.ADMIN_URL, admin.site.urls),
     # User management
     path("usuarios/", include("gnp_lms.usuarios.urls")),
-    path("meu-perfil/", usuario_perfil_view, name="meu_perfil"),
+    *(
+        path(
+            f"contas/{antiga}",
+            RedirectView.as_view(pattern_name=nome, query_string=True),
+        )
+        for antiga, nome in ROTAS_ANTIGAS_CONTAS.items()
+    ),
     path("contas/", include("allauth.urls")),
+    # Depois do allauth: reusa nomes de rota dele (ver usuarios/urls_perfil.py).
+    path("meu-perfil/", include("gnp_lms.usuarios.urls_perfil")),
     # Your stuff: custom urls includes go here
     path("conteudos/", include("gnp_lms.conteudos.urls")),
+    path(
+        settings.MIDIA_PROTEGIDA_URL.lstrip("/"),
+        include("gnp_lms.conteudos.urls_midia_protegida"),
+    ),
     path("vendas/", include("gnp_lms.vendas.urls")),
     path("pagamentos/", include("gnp_lms.pagamentos.urls")),
     path("sistema/", include("gnp_lms.core.urls")),
+    path(settings.CSP_URL_RELATORIO.lstrip("/"), csp_relatorio, name="csp_relatorio"),
     # Media files
     *static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT),
 ]

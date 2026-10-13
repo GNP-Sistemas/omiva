@@ -1,0 +1,2 @@
+{% load i18n %}
+{% translate "Já existe uma conta com este e-mail" %}

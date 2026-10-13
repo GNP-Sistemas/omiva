@@ -1,0 +1,45 @@
+# Processado pelo envsubst da imagem oficial do nginx na subida do container
+# (/etc/nginx/templates/*.template -> /etc/nginx/conf.d/). Só variáveis com
+# prefixo MIDIA_PROTEGIDA_ são substituídas (NGINX_ENVSUBST_FILTER no
+# docker-compose.production.yml); as variáveis do nginx ficam intactas.
+server {
+  listen       80;
+  server_name  localhost;
+
+  location /midia/ {
+    alias /usr/share/nginx/midia/;
+  }
+
+  # Mídia protegida (issue #195). O Traefik manda só este prefixo para cá.
+  # 1. secure_link: rejeita URL forjada ou expirada sem chegar ao Django
+  #    (mesmo cálculo de gnp_lms/conteudos/midia_protegida.py).
+  # 2. O Django confere sessão, token e posse e responde com X-Accel-Redirect.
+  location /midia-protegida/ {
+    secure_link $arg_s,$arg_e;
+    secure_link_md5 "$secure_link_expires$uri ${MIDIA_PROTEGIDA_SECURE_LINK_SECRET}";
+    if ($secure_link = "") {
+      return 403;
+    }
+    if ($secure_link = "0") {
+      return 410;
+    }
+
+    # Alias exclusivo desta stack (MIDIA_PROTEGIDA_DJANGO_UPSTREAM, ver
+    # docker-compose.production.yml). Via variável + resolver do Docker o nome
+    # é resolvido de novo a cada 10 s; com o host fixo o nginx guardaria o IP
+    # da subida e daria 502 depois que o Django fosse recriado num deploy.
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    set $django_upstream http://${MIDIA_PROTEGIDA_DJANGO_UPSTREAM};
+    proxy_pass $django_upstream;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+  }
+
+  # 3. Só alcançável por X-Accel-Redirect vindo do Django; requisição direta
+  #    a este caminho recebe 404.
+  location /_midia_protegida_interna/ {
+    internal;
+    alias /usr/share/nginx/midia_protegida/;
+  }
+}

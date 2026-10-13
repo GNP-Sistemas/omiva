@@ -1,0 +1,10 @@
+{% extends "account/email/base_message.html" %}
+
+{% load i18n %}
+
+{% block content %}
+  <p style="margin:0 0 16px">{% translate "Boas-vindas! Para ativar sua conta, confirme que este e-mail é seu." %}</p>
+  {% translate "Confirmar e-mail" as texto %}
+  {% include "account/email/_botao.html" with url=activate_url %}
+  <p style="margin:0;font-size:13px;color:#6c757d">{% translate "Se você não fez esse cadastro, ignore esta mensagem." %}</p>
+{% endblock content %}

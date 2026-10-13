@@ -18,14 +18,19 @@ from django.views.decorators.csrf import csrf_exempt
 from django_ratelimit.decorators import ratelimit
 
 from gnp_lms.core.models import ConfiguracaoVendas
+from gnp_lms.pagamentos.gateways import CobrancaConcluida
 from gnp_lms.pagamentos.gateways import CobrancaFalhou
+from gnp_lms.pagamentos.gateways import ConsultaFalhou
 from gnp_lms.pagamentos.gateways import WebhookInvalido
 from gnp_lms.pagamentos.gateways import obter_gateway
 from gnp_lms.pagamentos.models import Pagamento
 from gnp_lms.pagamentos.models import PagamentoEvento
 from gnp_lms.pagamentos.services import aplicar_status
 from gnp_lms.pagamentos.services import conferir_aprovacao
+from gnp_lms.pagamentos.services import conferir_transacao
 from gnp_lms.pagamentos.services import registrar_id_transacao
+from gnp_lms.pagamentos.services import sincronizar_cobranca
+from gnp_lms.pagamentos.services import sincronizar_cobrancas_do_pedido
 from gnp_lms.vendas.models import Cupom
 from gnp_lms.vendas.models import Pedido
 
@@ -50,8 +55,12 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
     (select_for_update) durante a requisição — ATOMIC_REQUESTS=True já
     fornece a transação — então POSTs simultâneos (duplo clique, refresh,
     duas abas) são serializados; um pedido já pago ou fora do prazo de
-    pagamento é recusado; e um Pagamento PENDENTE com cobrança ainda aberta
-    no provedor é retomado em vez de gerar uma segunda cobrança.
+    pagamento é recusado; um Pagamento PENDENTE com cobrança ainda aberta
+    no provedor é retomado em vez de gerar uma segunda cobrança; e uma
+    cobrança já concluída pelo cliente (paga, ou boleto/pix aguardando
+    compensação) nunca é cancelada nem substituída (issue #197). Um pedido
+    com item que deixou de estar à venda não retoma nem abre cobrança
+    (issue #198).
     """
 
     def post(self, request, *args, **kwargs):
@@ -84,12 +93,14 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
             )
             return redirect("vendas:pedido_detalhar", pk=pedido.pk)
 
+        fora_de_venda = self._itens_fora_de_venda(pedido)
         gateway = obter_gateway()
 
+        # Travado: um webhook pode estar aprovando este mesmo Pagamento
+        # enquanto decidimos cancelá-lo.
         pendente = (
-            pedido.pagamentos.filter(
-                provedor=gateway.provedor, status=Pagamento.Status.PENDENTE
-            )
+            pedido.pagamentos.select_for_update()
+            .filter(provedor=gateway.provedor, status=Pagamento.Status.PENDENTE)
             .exclude(id_externo="")
             .order_by("-pk")
             .first()
@@ -104,7 +115,11 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
                     exc_info=True,
                 )
                 return self._falha(request, pedido)
+            except CobrancaConcluida:
+                return self._cobranca_concluida(request, gateway, pedido, pendente)
             if cobranca is not None:
+                if fora_de_venda:
+                    return self._fora_de_venda(request, pedido, fora_de_venda)
                 return self._responder(request, gateway, pedido, pendente, cobranca)
             # A cobrança antiga não pode mais ser paga (expirou/foi encerrada
             # pelo gateway): fecha o Pagamento e segue para criar um novo.
@@ -114,6 +129,9 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
                 origem=PagamentoEvento.Origem.CHECKOUT,
                 tipo_evento="cobranca_encerrada",
             )
+
+        if fora_de_venda:
+            return self._fora_de_venda(request, pedido, fora_de_venda)
 
         cupom_esgotado = self._cupom_esgotado(pedido)
         if cupom_esgotado is not None:
@@ -161,6 +179,57 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
         pagamento.save(update_fields=["id_externo"])
 
         return self._responder(request, gateway, pedido, pagamento, cobranca)
+
+    @staticmethod
+    def _cobranca_concluida(request, gateway, pedido, pagamento):
+        """O cliente já concluiu a cobrança no provedor: aprova se já foi
+        paga (sem esperar o webhook) e, se não, avisa que o pagamento está
+        em processamento. Nunca cancela o Pagamento nem cria outra cobrança.
+        """
+        try:
+            sincronizar_cobranca(
+                pagamento,
+                gateway,
+                origem=PagamentoEvento.Origem.CHECKOUT,
+                tipo_evento="cobranca_concluida",
+            )
+        except ConsultaFalhou:
+            logger.warning(
+                "Falha ao consultar a cobrança concluída do pagamento #%s.",
+                pagamento.pk,
+                exc_info=True,
+            )
+        if pagamento.status == Pagamento.Status.APROVADO:
+            messages.success(
+                request, "Pagamento confirmado! O conteúdo comprado já está liberado."
+            )
+        else:
+            messages.info(
+                request,
+                "Seu pagamento está em processamento. Não é preciso pagar de novo: "
+                "o acesso é liberado assim que o pagamento for confirmado.",
+            )
+        return redirect("vendas:pedido_detalhar", pk=pedido.pk)
+
+    @staticmethod
+    def _itens_fora_de_venda(pedido):
+        """Produtos do pedido que deixaram de estar à venda (ver
+        ProdutoAVendaMixin) depois do checkout. Barram retomar ou abrir
+        cobrança, mas nunca uma cobrança que o cliente já concluiu: o que já
+        foi pago é honrado (issue #198).
+        """
+        itens = pedido.itens.select_related("modulo", "arquivo", "pacote")
+        return [item.produto for item in itens if not item.produto.a_venda]
+
+    @staticmethod
+    def _fora_de_venda(request, pedido, produtos):
+        nomes = ", ".join(f'"{produto}"' for produto in produtos)
+        messages.error(
+            request,
+            f"Este pedido tem itens que não estão mais à venda: {nomes}. Adicione "
+            "ao carrinho os itens disponíveis e finalize a compra de novo.",
+        )
+        return redirect("vendas:pedido_detalhar", pk=pedido.pk)
 
     @staticmethod
     def _cupom_esgotado(pedido):
@@ -219,10 +288,10 @@ class PagamentoRetornoView(LoginRequiredMixin, View):
     """Página de retorno após a confirmação do pagamento no front-end
     (client-side) ou após um redirecionamento do provedor (ex.: 3D Secure).
 
-    Não é a fonte da verdade sobre o status do pagamento — isso é sempre o
-    webhook (PagamentoWebhookView), que pode ainda não ter chegado quando o
-    usuário retorna aqui. Esta página só mostra o status já conhecido no
-    banco no momento da requisição.
+    O webhook (PagamentoWebhookView) pode ainda não ter chegado quando o
+    usuário retorna aqui, então a cobrança é consultada no provedor
+    (`sincronizar_cobrancas_do_pedido`), como a Stripe recomenda para a
+    página de retorno: um pagamento já pago é aprovado na hora.
     """
 
     def get(self, request, *args, **kwargs):
@@ -231,6 +300,9 @@ class PagamentoRetornoView(LoginRequiredMixin, View):
             pk=kwargs["pagamento_pk"],
             pedido__usuario=request.user,
         )
+        if pagamento.status == Pagamento.Status.PENDENTE:
+            sincronizar_cobrancas_do_pedido(pagamento.pedido)
+            pagamento.refresh_from_db()
         return render(
             request, "pagamentos/pagamento_retorno.html", {"pagamento": pagamento}
         )
@@ -318,6 +390,24 @@ class PagamentoWebhookView(View):
                     evento.tipo_evento,
                     pagamento.pk,
                 )
+                return HttpResponse(status=200)
+
+            try:
+                transacao_confere = conferir_transacao(gateway, pagamento, evento)
+            except ConsultaFalhou:
+                # 500: a Stripe reentrega e a consulta é tentada de novo.
+                logger.warning(
+                    "Webhook %s: falha ao consultar a transação do pagamento #%s "
+                    "para conferir o evento %s.",
+                    gateway.provedor,
+                    pagamento.pk,
+                    evento.id_evento_externo,
+                    exc_info=True,
+                )
+                return HttpResponse(status=500)
+            if not transacao_confere:
+                # 200: reentregar não muda a transação do evento. Nada é
+                # gravado no Pagamento — o evento é de outra cobrança.
                 return HttpResponse(status=200)
 
             # Antes de aplicar o status, para que o id da transação fique

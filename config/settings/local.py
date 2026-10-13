@@ -1,8 +1,4 @@
-import os
-from pathlib import Path
-
 from .base import *  # noqa: F403
-from .base import BASE_DIR
 from .base import INSTALLED_APPS
 from .base import MIDDLEWARE
 from .base import env
@@ -33,10 +29,22 @@ CACHES = {
 
 # EMAIL
 # ------------------------------------------------------------------------------
-# https://docs.djangoproject.com/en/dev/ref/settings/#email-host
-EMAIL_HOST = env("EMAIL_HOST", default="mailpit")
-# https://docs.djangoproject.com/en/dev/ref/settings/#email-port
-EMAIL_PORT = 1025
+# https://docs.djangoproject.com/en/dev/ref/settings/#mailers
+MAILERS = {
+    "default": {
+        "BACKEND": "django.core.mail.backends.smtp.EmailBackend",
+        "OPTIONS": {
+            "host": env("EMAIL_HOST", default="mailpit"),
+            "port": 1025,
+            "timeout": 5,
+        },
+    },
+}
+
+# django-allauth
+# ------------------------------------------------------------------------------
+# Por padrão, superuser de desenvolvimento não precisa configurar TOTP.
+STAFF_MFA_OBRIGATORIO = env.bool("DJANGO_STAFF_MFA_OBRIGATORIO", default=False)
 
 # WhiteNoise
 # ------------------------------------------------------------------------------
@@ -83,20 +91,3 @@ INSTALLED_APPS += ["django_extensions"]
 
 # Your stuff...
 # ------------------------------------------------------------------------------
-STORAGES = {
-    "default": {
-        "BACKEND": "django.core.files.storage.FileSystemStorage",
-    },
-    "staticfiles": {
-        "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
-    },
-    "midia_protegida": {
-        "BACKEND": "django.core.files.storage.FileSystemStorage",
-        "OPTIONS": {
-            "location": os.environ.get(
-                "MIDIA_PROTEGIDA_ROOT",
-                Path(BASE_DIR) / "midia_protegida",
-            ),
-        },
-    },
-}

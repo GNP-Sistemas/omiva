@@ -20,7 +20,9 @@
           {% translate "Novo módulo" %}
         {% endif %}
       </h1>
-      <form method="post" enctype="multipart/form-data" id="modulo-form">
+      <form method="post"
+            enctype="multipart/form-data"
+            data-confirmar-remocao="{% translate 'Tem certeza que deseja excluir os arquivos selecionados? Essa ação não pode ser desfeita.' %}">
         {% csrf_token %}
         {{ form|crispy }}
         {% if object %}
@@ -37,7 +39,7 @@
                              value="{{ arquivo.pk }}"
                              id="remover_arquivo_{{ arquivo.pk }}" />
                       <label class="form-check-label" for="remover_arquivo_{{ arquivo.pk }}">
-                        <a href="{{ arquivo.arquivo_url.url }}" target="_blank" rel="noopener">{{ arquivo.nome }}</a>
+                        <a href="{% url 'conteudos:arquivo_baixar' arquivo.pk %}">{{ arquivo.nome }}</a>
                       </label>
                     </div>
                   </li>
@@ -58,16 +60,3 @@
     </div>
   </div>
 {% endblock content %}
-{% block inline_javascript %}
-  <script>
-    window.addEventListener('DOMContentLoaded', () => {
-      const form = document.getElementById('modulo-form')
-      form.addEventListener('submit', (event) => {
-        const marcados = form.querySelectorAll('input[name="arquivos_remover"]:checked')
-        if (marcados.length > 0 && !window.confirm('Tem certeza que deseja excluir os arquivos selecionados? Essa ação não pode ser desfeita.')) {
-          event.preventDefault()
-        }
-      })
-    })
-  </script>
-{% endblock inline_javascript %}

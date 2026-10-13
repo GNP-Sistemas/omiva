@@ -1,0 +1,77 @@
+{% extends "account/base_manage_email.html" %}
+
+{% load i18n allauth %}
+
+{% comment %}
+  Troca de e-mail (ACCOUNT_CHANGE_EMAIL): a conta tem um e-mail só. O novo
+  fica pendente até ser verificado e então substitui o atual. Cópia do
+  template do allauth sem o style= inline (CSP).
+{% endcomment %}
+{% block head_title %}
+  {% translate "E-mail" %}
+{% endblock head_title %}
+{% block content %}
+  {% element h1 %}
+  {% translate "E-mail" %}
+{% endelement %}
+{% if not emailaddresses %}
+  {% include "account/snippets/warn_no_email.html" %}
+{% endif %}
+{% url 'account_email' as action_url %}
+{% element form method="post" action=action_url %}
+{% slot body %}
+{% csrf_token %}
+{% if current_emailaddress %}
+  {% element field id="current_email" disabled=True type="email" value=current_emailaddress.email %}
+  {% slot label %}
+  {% translate "E-mail atual" %}
+{% endslot %}
+{% endelement %}
+{% endif %}
+{% if new_emailaddress %}
+  {% element field id="new_email" value=new_emailaddress.email disabled=True type="email" %}
+  {% slot label %}
+  {% if not current_emailaddress %}
+    {% translate "E-mail atual" %}
+  {% else %}
+    {% translate "Trocando para" %}
+  {% endif %}
+{% endslot %}
+{% slot help_text %}
+{% translate "Este e-mail ainda não foi verificado. A troca só é concluída quando você abrir o link que enviamos para ele." %}
+{% element button form="pending-email" type="submit" name="action_send" tags="minor,secondary" %}
+{% translate "Reenviar verificação" %}
+{% endelement %}
+{% if current_emailaddress %}
+  {% element button form="pending-email" type="submit" name="action_remove" tags="danger,minor" %}
+  {% translate "Cancelar troca" %}
+{% endelement %}
+{% endif %}
+{% endslot %}
+{% endelement %}
+{% endif %}
+{% element field id=form.email.auto_id name="email" value=form.email.value errors=form.email.errors type="email" %}
+{% slot label %}
+{% translate "Novo e-mail" %}
+{% endslot %}
+{% slot help_text %}
+{% translate "Por segurança, vamos pedir sua senha e avisar o e-mail atual sobre a troca." %}
+{% endslot %}
+{% endelement %}
+{% endslot %}
+{% slot actions %}
+{% element button name="action_add" type="submit" %}
+{% translate "Trocar e-mail" %}
+{% endelement %}
+{% endslot %}
+{% endelement %}
+{% if new_emailaddress %}
+  <form hidden
+        id="pending-email"
+        method="post"
+        action="{% url 'account_email' %}">
+    {% csrf_token %}
+    <input type="hidden" name="email" value="{{ new_emailaddress.email }}" />
+  </form>
+{% endif %}
+{% endblock content %}

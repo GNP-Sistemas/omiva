@@ -1,0 +1,2 @@
+{% load i18n %}
+{% translate "Verificação em duas etapas desativada" %}

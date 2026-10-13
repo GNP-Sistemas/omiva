@@ -9,7 +9,9 @@
 {% block content %}
   <div class="container py-4">
     <h1 class="h2 mb-4">{% translate "Nova Aula" %}</h1>
-    <form method="post" enctype="multipart/form-data" id="aula-form">
+    <form method="post"
+          enctype="multipart/form-data"
+          data-confirmar-remocao="{% translate 'Tem certeza que deseja excluir os itens selecionados? Essa ação não pode ser desfeita.' %}">
       {% csrf_token %}
       {{ form.modulo | as_crispy_field }}
       {{ form.nome | as_crispy_field }}
@@ -28,7 +30,7 @@
                            value="{{ arquivo.pk }}"
                            id="remover_arquivo_{{ arquivo.pk }}" />
                     <label class="form-check-label" for="remover_arquivo_{{ arquivo.pk }}">
-                      <a href="{{ arquivo.arquivo_url.url }}" target="_blank" rel="noopener">{{ arquivo.nome }}</a>
+                      <a href="{% url 'conteudos:arquivo_baixar' arquivo.pk %}">{{ arquivo.nome }}</a>
                     </label>
                   </div>
                 </li>
@@ -52,7 +54,8 @@
                            value="{{ video.pk }}"
                            id="remover_video_{{ video.pk }}" />
                     <label class="form-check-label" for="remover_video_{{ video.pk }}">
-                      <a href="{{ video.video_url.url }}" target="_blank" rel="noopener">{{ video.nome }}</a>
+                      {{ video.nome }}
+                      <span class="badge {% if video.hls_pronto %}bg-success{% elif video.status_hls == 'ERRO' %}bg-danger{% else %}bg-secondary{% endif %} ms-1">{{ video.get_status_hls_display }}</span>
                     </label>
                   </div>
                 </li>
@@ -71,16 +74,3 @@
     </form>
   </div>
 {% endblock content %}
-{% block inline_javascript %}
-  <script>
-    window.addEventListener('DOMContentLoaded', () => {
-      const form = document.getElementById('aula-form')
-      form.addEventListener('submit', (event) => {
-        const marcados = form.querySelectorAll('input[name="arquivos_remover"]:checked, input[name="videos_remover"]:checked')
-        if (marcados.length > 0 && !window.confirm('Tem certeza que deseja excluir os itens selecionados? Essa ação não pode ser desfeita.')) {
-          event.preventDefault()
-        }
-      })
-    })
-  </script>
-{% endblock inline_javascript %}

@@ -23,8 +23,15 @@ PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 
 # EMAIL
 # ------------------------------------------------------------------------------
-# https://docs.djangoproject.com/en/dev/ref/settings/#email-backend
-EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+# https://docs.djangoproject.com/en/dev/ref/settings/#mailers
+MAILERS = {"default": {"BACKEND": "django.core.mail.backends.locmem.EmailBackend"}}
+
+# STATIC
+# ------------------------------------------------------------------------------
+# O collectstatic não roda nos testes; sem isto o WhiteNoise avisa que o
+# STATIC_ROOT não existe. Os arquivos vêm dos finders, como em desenvolvimento.
+# https://whitenoise.readthedocs.io/en/stable/django.html#WHITENOISE_AUTOREFRESH
+WHITENOISE_AUTOREFRESH = True
 
 # DEBUGGING FOR TEMPLATES
 # ------------------------------------------------------------------------------
@@ -49,6 +56,15 @@ CELERY_TASK_EAGER_PROPAGATES = True
 # repetidos no mesmo teste, por exemplo); os próprios testes de rate limit
 # ligam de volta com override_settings(RATELIMIT_ENABLE=True).
 RATELIMIT_ENABLE = False
+
+# django-allauth
+# ------------------------------------------------------------------------------
+# Mesma lógica: os testes que usam staff (admin_client etc.) não precisam
+# cadastrar TOTP; gnp_lms/usuarios/tests/test_middleware.py liga de volta.
+STAFF_MFA_OBRIGATORIO = False
+# Fixo para os testes de login do admin não dependerem do .envs local
+# (gnp_lms/usuarios/admin.py lê o valor na importação).
+DJANGO_ADMIN_FORCE_ALLAUTH = True
 
 # Your stuff...
 # ------------------------------------------------------------------------------

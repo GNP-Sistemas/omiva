@@ -6,16 +6,30 @@ from allauth.account.adapter import DefaultAccountAdapter
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter
 from django.conf import settings
 
+from gnp_lms.core.models import ConfiguracaoSistema
+
 if typing.TYPE_CHECKING:
     from allauth.socialaccount.models import SocialLogin
     from django.http import HttpRequest
 
-    from gnp_lms.usuarios.models import User
+    from gnp_lms.usuarios.models import Usuario
 
 
 class AccountAdapter(DefaultAccountAdapter):
     def is_open_for_signup(self, request: HttpRequest) -> bool:
         return getattr(settings, "ACCOUNT_ALLOW_REGISTRATION", True)
+
+    def send_mail(
+        self,
+        template_prefix: str,
+        email: str,
+        context: dict[str, typing.Any],
+    ) -> None:
+        """Os templates de e-mail usam nome, cor e contato do sistema. O
+        context processor `sistema` só roda quando há request, então a
+        configuração entra explicitamente no contexto."""
+        context = {"sistema": ConfiguracaoSistema.carregar(), **context}
+        super().send_mail(template_prefix, email, context)
 
 
 class SocialAccountAdapter(DefaultSocialAccountAdapter):
@@ -31,18 +45,18 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
         request: HttpRequest,
         sociallogin: SocialLogin,
         data: dict[str, typing.Any],
-    ) -> User:
+    ) -> Usuario:
         """
         Populates user information from social provider info.
 
         See: https://docs.allauth.org/en/latest/socialaccount/advanced.html#creating-and-populating-user-instances
         """
         user = super().populate_user(request, sociallogin, data)
-        if not user.name:
+        if not user.nome:
             if name := data.get("name"):
-                user.name = name
+                user.nome = name
             elif first_name := data.get("first_name"):
-                user.name = first_name
+                user.nome = first_name
                 if last_name := data.get("last_name"):
-                    user.name += f" {last_name}"
+                    user.nome += f" {last_name}"
         return user

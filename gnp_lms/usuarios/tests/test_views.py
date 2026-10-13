@@ -53,7 +53,7 @@ class TestUsuarioUpdateView:
         request.user = user
 
         view.request = request
-        assert view.get_success_url() == "/meu-perfil/"
+        assert view.get_success_url() == "/meu-perfil/editar/"
 
     def test_get_object(self, user: Usuario, rf: RequestFactory):
         view = UsuarioUpdateView()
@@ -86,7 +86,7 @@ class TestUsuarioUpdateView:
 
     def test_post_valido_mostra_toast_de_sucesso(self, user: Usuario, client):
         client.force_login(user)
-        response = client.post(reverse("usuarios:update"), {"nome": "Novo Nome"})
+        response = client.post(reverse("meu_perfil_editar"), {"nome": "Novo Nome"})
 
         assert response.status_code == HTTPStatus.FOUND
         msgs = [(m.level_tag, str(m)) for m in get_messages(response.wsgi_request)]
@@ -94,7 +94,7 @@ class TestUsuarioUpdateView:
 
     def test_post_invalido_mostra_toast_de_erro(self, user: Usuario, client):
         client.force_login(user)
-        response = client.post(reverse("usuarios:update"), {"nome": "x" * 256})
+        response = client.post(reverse("meu_perfil_editar"), {"nome": "x" * 256})
 
         assert response.status_code == HTTPStatus.OK
         msgs = [(m.level_tag, str(m)) for m in get_messages(response.wsgi_request)]
@@ -121,10 +121,10 @@ class TestUsuarioPerfilView:
         conteudo = response.content.decode()
         assert user.iniciais in conteudo
         for url in (
-            reverse("usuarios:update"),
+            reverse("meu_perfil_editar"),
             reverse("account_email"),
             reverse("mfa_index"),
-            reverse("conteudos:aula_usuario_listar"),
+            reverse("conteudos:meus_conteudos"),
             reverse("vendas:pedido_usuario_listar"),
         ):
             assert f'href="{url}"' in conteudo
@@ -308,13 +308,13 @@ class TestUsuarioDetalharAdminView:
         conteudo = client.get(self._url(consultado)).content.decode()
 
         for url in (
-            reverse("usuarios:update"),
+            reverse("meu_perfil_editar"),
             reverse("account_email"),
             reverse("mfa_index"),
             reverse("conteudos:aula_usuario_estudar", args=[aula_usuario.aula.pk]),
         ):
             assert f'href="{url}"' not in conteudo
-        # "Minhas aulas" e "Meus pedidos" também ficam no navbar; no corpo
+        # "Meus conteúdos" e "Meus pedidos" também ficam no navbar; no corpo
         # do perfil só aparecem como "Ver todas"/"Ver todos".
         assert "Ver todas" not in conteudo
         assert "Ver todos" not in conteudo

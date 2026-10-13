@@ -1,0 +1,10 @@
+{% extends "account/email/base_notification.html" %}
+
+{% load i18n %}
+
+{% block notification_message %}
+  {% blocktranslate %}O e-mail da sua conta foi trocado de {{ from_email }} para {{ to_email }}. A partir de agora, o login, os avisos e a recuperação de senha usam o novo endereço.{% endblocktranslate %}
+{% endblock notification_message %}
+{% block nao_foi_voce %}
+  {% blocktranslate with contato=sistema.email_contato %}Fale com a gente imediatamente em <a href="mailto:{{ contato }}">{{ contato }}</a>: este endereço não recebe mais a recuperação de senha da conta.{% endblocktranslate %}
+{% endblock nao_foi_voce %}

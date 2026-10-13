@@ -1,7 +1,31 @@
+# Mesmo arquivo para produção e homologação, rodando juntas no mesmo servidor
+# e atrás do mesmo Traefik. O que muda entre elas vem do .env na raiz de cada
+# deploy:
+#   - DOMINIO: host atendido pelos routers do Traefik;
+#   - STACK: prefixo único dos routers, middlewares e services do Traefik,
+#     das imagens e do alias interno do Django. Duas stacks com o mesmo STACK
+#     brigam pelos mesmos nomes no Traefik e pelas mesmas tags de imagem;
+#   - COMPOSE_PROJECT_NAME: separa os volumes de cada stack;
+#   - MIDIAS_DIR: diretório do host (ex.: um disco próprio) com as pastas
+#     midia/ e midia_protegida/ desta stack. As pastas precisam existir, com
+#     dono 10001:10001 (usuário django do container), antes do `up`. Cada
+#     stack precisa do próprio MIDIAS_DIR.
+
 volumes:
   production_postgres_data: {}
   production_postgres_data_backups: {}
-  production_django_media: {}
+  production_midia:
+    driver_opts:
+      type: none
+      o: bind
+      device: ${MIDIAS_DIR:?defina MIDIAS_DIR no .env}/midia
+  # Vídeos e arquivos pagos (issue #195): fora do volume servido em /midia/.
+  # O nginx só lê daqui pelo location internal, via X-Accel-Redirect.
+  production_midia_protegida:
+    driver_opts:
+      type: none
+      o: bind
+      device: ${MIDIAS_DIR:?defina MIDIAS_DIR no .env}/midia_protegida
 
 networks:
   traefik-public:
@@ -13,6 +37,11 @@ services:
       context: .
       dockerfile: ./compose/production/django/Dockerfile
     command: python manage.py migrate
+    # A migração conteudos/0012 move a mídia paga de /midia/ para o volume
+    # protegido, então precisa enxergar os dois.
+    volumes:
+      - production_midia:/app/gnp_lms/midia
+      - production_midia_protegida:/app/midia_protegida
     depends_on:
       postgres:
         condition: service_healthy
@@ -25,9 +54,11 @@ services:
       context: .
       dockerfile: ./compose/production/django/Dockerfile
 
-    image: gnp_lms_production_django
+    image: ${STACK:?defina STACK no .env}_django
+    restart: unless-stopped
     volumes:
-      - production_django_media:/app/gnp_lms/media
+      - production_midia:/app/gnp_lms/midia
+      - production_midia_protegida:/app/midia_protegida
     depends_on:
       postgres:
         condition: service_healthy
@@ -38,37 +69,46 @@ services:
       - ./.envs/.production/.postgres
     command: /start
     networks:
-      - default
-      - traefik-public
+      default:
+        # Nome pelo qual o nginx desta stack chega ao Django. O "django" puro
+        # não serve: o nginx também está na traefik-public, onde o Django da
+        # outra stack responde pelo mesmo nome.
+        aliases:
+          - ${STACK:?defina STACK no .env}-django
+      traefik-public: {}
     labels:
       - traefik.enable=true
-      - traefik.http.routers.gnp-lms.rule=Host(`gnpsistemas.com.br`)
-      - traefik.http.routers.gnp-lms.entrypoints=websecure
-      - traefik.http.routers.gnp-lms.tls=true
-      - traefik.http.routers.gnp-lms.tls.certresolver=letsencrypt
-      - traefik.http.routers.gnp-lms.service=gnp-lms-django
+      # O container está em duas redes; sem isto o Traefik pode escolher o IP
+      # da default, que ele não alcança (502 intermitente).
+      - traefik.docker.network=traefik-public
+      - traefik.http.routers.${STACK}.rule=Host(`${DOMINIO:?defina DOMINIO no .env}`)
+      - traefik.http.routers.${STACK}.entrypoints=websecure
+      - traefik.http.routers.${STACK}.tls=true
+      - traefik.http.routers.${STACK}.tls.certresolver=letsencrypt
+      - traefik.http.routers.${STACK}.service=${STACK}-django
       # Issue #109: limite generoso e só aqui — a Stripe reenvia webhook em
       # caso de falha e desativa o endpoint sozinha se ele começar a levar
       # 4xx/5xx, então não pode cair no rate limit por usuário/IP das views
       # normais (esse fica só no Django, ver gnp_lms/pagamentos/views.py).
       # Regra mais específica que a do router acima (Host + PathPrefix vs.
       # só Host), então o Traefik já prioriza esta automaticamente.
-      - traefik.http.middlewares.gnp-lms-webhook-ratelimit.ratelimit.average=300
-      - traefik.http.middlewares.gnp-lms-webhook-ratelimit.ratelimit.period=1m
-      - traefik.http.middlewares.gnp-lms-webhook-ratelimit.ratelimit.burst=100
-      - traefik.http.routers.gnp-lms-webhook.rule=Host(`gnpsistemas.com.br`) && PathPrefix(`/pagamentos/webhook/`)
-      - traefik.http.routers.gnp-lms-webhook.entrypoints=websecure
-      - traefik.http.routers.gnp-lms-webhook.tls=true
-      - traefik.http.routers.gnp-lms-webhook.tls.certresolver=letsencrypt
-      - traefik.http.routers.gnp-lms-webhook.middlewares=gnp-lms-webhook-ratelimit
-      - traefik.http.routers.gnp-lms-webhook.service=gnp-lms-django
-      - traefik.http.services.gnp-lms-django.loadbalancer.server.port=5000
+      - traefik.http.middlewares.${STACK}-webhook-ratelimit.ratelimit.average=300
+      - traefik.http.middlewares.${STACK}-webhook-ratelimit.ratelimit.period=1m
+      - traefik.http.middlewares.${STACK}-webhook-ratelimit.ratelimit.burst=100
+      - traefik.http.routers.${STACK}-webhook.rule=Host(`${DOMINIO}`) && PathPrefix(`/pagamentos/webhook/`)
+      - traefik.http.routers.${STACK}-webhook.entrypoints=websecure
+      - traefik.http.routers.${STACK}-webhook.tls=true
+      - traefik.http.routers.${STACK}-webhook.tls.certresolver=letsencrypt
+      - traefik.http.routers.${STACK}-webhook.middlewares=${STACK}-webhook-ratelimit
+      - traefik.http.routers.${STACK}-webhook.service=${STACK}-django
+      - traefik.http.services.${STACK}-django.loadbalancer.server.port=5000
 
   postgres:
     build:
       context: .
       dockerfile: ./compose/production/postgres/Dockerfile
-    image: gnp_lms_production_postgres
+    image: ${STACK:?defina STACK no .env}_postgres
+    restart: unless-stopped
     volumes:
       # Ver comentário equivalente em docker-compose.local.yml: a partir da
       # 18 a imagem espera o volume em /var/lib/postgresql (sem "/data").
@@ -88,11 +128,25 @@ services:
 
   redis:
     image: docker.io/redis:8.10
+    restart: unless-stopped
 
+  # Os workers só ficam na rede default: se herdassem o alias do Django,
+  # o nginx poderia mandar requisição para um container que não escuta HTTP.
   celeryworker:
     <<: *django
-    image: gnp_lms_production_celeryworker
+    image: ${STACK:?defina STACK no .env}_celeryworker
     command: /start-celeryworker
+    networks:
+      - default
+    labels: []
+
+  # Fila "hls" (conteudos.tasks.gerar_hls_video, ver CELERY_TASK_ROUTES): um
+  # ffmpeg por vez neste worker, para a transcodificação não disputar a CPU
+  # com o site — o servidor é compartilhado com a outra stack.
+  celeryworker-hls:
+    <<: *django
+    image: ${STACK:?defina STACK no .env}_celeryworker
+    command: celery -A config.celery_app worker -l INFO -Q hls --concurrency 1 --prefetch-multiplier 1 -n hls@%h
     networks:
       - default
     labels: []
@@ -101,30 +155,46 @@ services:
   # periódica é agendada em dobro.
   celerybeat:
     <<: *django
-    image: gnp_lms_production_celerybeat
+    image: ${STACK:?defina STACK no .env}_celerybeat
     command: /start-celerybeat
     networks:
       - default
     labels: []
 
-
   nginx:
     build:
       context: .
       dockerfile: ./compose/production/nginx/Dockerfile
-    image: gnp_lms_production_nginx
+    image: ${STACK:?defina STACK no .env}_nginx
+    restart: unless-stopped
     depends_on:
       - django
     volumes:
-      - production_django_media:/usr/share/nginx/media:ro
+      - production_midia:/usr/share/nginx/midia:ro
+      - production_midia_protegida:/usr/share/nginx/midia_protegida:ro
+    # Precisa de MIDIA_PROTEGIDA_SECURE_LINK_SECRET, o mesmo valor do
+    # .envs/.production/.django (secure_link_md5 no default.conf.template).
+    env_file:
+      - ./.envs/.production/.nginx
+    environment:
+      NGINX_ENVSUBST_FILTER: ^MIDIA_PROTEGIDA_
+      MIDIA_PROTEGIDA_DJANGO_UPSTREAM: ${STACK:?defina STACK no .env}-django:5000
     networks:
       - default
       - traefik-public
     labels:
       - traefik.enable=true
-      - traefik.http.routers.gnp-lms-media.rule=Host(`gnpsistemas.com.br`) && PathPrefix(`/media/`)
-      - traefik.http.routers.gnp-lms-media.entrypoints=websecure
-      - traefik.http.routers.gnp-lms-media.tls=true
-      - traefik.http.routers.gnp-lms-media.tls.certresolver=letsencrypt
-      - traefik.http.routers.gnp-lms-media.service=gnp-lms-media
-      - traefik.http.services.gnp-lms-media.loadbalancer.server.port=80
+      - traefik.docker.network=traefik-public
+      - traefik.http.routers.${STACK}-midia.rule=Host(`${DOMINIO:?defina DOMINIO no .env}`) && PathPrefix(`/midia/`)
+      - traefik.http.routers.${STACK}-midia.entrypoints=websecure
+      - traefik.http.routers.${STACK}-midia.tls=true
+      - traefik.http.routers.${STACK}-midia.tls.certresolver=letsencrypt
+      - traefik.http.routers.${STACK}-midia.service=${STACK}-midia
+      # Mídia protegida (issue #195): o nginx valida o secure_link e repassa ao
+      # Django, que responde com X-Accel-Redirect.
+      - traefik.http.routers.${STACK}-midia-protegida.rule=Host(`${DOMINIO}`) && PathPrefix(`/midia-protegida/`)
+      - traefik.http.routers.${STACK}-midia-protegida.entrypoints=websecure
+      - traefik.http.routers.${STACK}-midia-protegida.tls=true
+      - traefik.http.routers.${STACK}-midia-protegida.tls.certresolver=letsencrypt
+      - traefik.http.routers.${STACK}-midia-protegida.service=${STACK}-midia
+      - traefik.http.services.${STACK}-midia.loadbalancer.server.port=80

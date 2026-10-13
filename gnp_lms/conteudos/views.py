@@ -1,6 +1,13 @@
+import mimetypes
+import posixpath
+import re
 import uuid
 
 from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
+from django.http import Http404
+from django.http import HttpResponse
 from django.contrib.auth.mixins import PermissionRequiredMixin
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.utils.text import slugify
@@ -8,18 +15,26 @@ from gnp_lms.conteudos.mixins import ModuloUsuarioLiberadoMixin
 from gnp_lms.conteudos.mixins import AulaUsuarioLiberadoMixin
 
 from django.db.models import ProtectedError
+from django.shortcuts import get_object_or_404
 from django.shortcuts import redirect
+from django.urls import reverse
 from django.urls import reverse_lazy
 from django.views.generic import CreateView
 from django.views.generic import DeleteView
 from django.views.generic import DetailView
 from django.views.generic import ListView
+from django.views.generic import TemplateView
 from django.views.generic import UpdateView
 
 from gnp_lms.conteudos.forms import ArquivoForm
 from gnp_lms.conteudos.forms import AulaForm
 from gnp_lms.conteudos.forms import ModuloForm
 from gnp_lms.conteudos.forms import PacoteForm
+from gnp_lms.conteudos.midia_protegida import assinar_url
+from gnp_lms.conteudos.midia_protegida import pode_assistir_aula
+from gnp_lms.conteudos.midia_protegida import pode_baixar_arquivo
+from gnp_lms.conteudos.midia_protegida import resposta_midia_protegida
+from gnp_lms.conteudos.midia_protegida import url_assinada_valida
 from gnp_lms.conteudos.models import Aula
 from gnp_lms.conteudos.models import Video
 from gnp_lms.conteudos.models import Arquivo
@@ -30,6 +45,10 @@ from gnp_lms.conteudos.models import ModuloUsuario
 from gnp_lms.conteudos.models import Pacote
 from gnp_lms.core.mixins import MensagemFormInvalidoMixin
 from gnp_lms.core.mixins import MensagemSucessoMixin
+
+# Nome dos segmentos gerados por conteudos.tasks.gerar_hls_video. Só nomes
+# nesse formato saem da playlist ou são aceitos na URL do segmento.
+SEGMENTO_HLS_RE = re.compile(r"^seg_\d{5,}\.ts$")
 
 
 def _gerar_slug_unico_arquivo(nome):
@@ -45,7 +64,7 @@ def _gerar_slug_unico_arquivo(nome):
 
 
 class ModuloListarView(ListView):
-    model = Modulo
+    queryset = Modulo.objects.a_venda()
     template_name = "conteudos/modulo_listar.html"
     context_object_name = "modulos"
 
@@ -61,7 +80,18 @@ class ModuloDetalharView(DetailView):
     model = Modulo
     template_name = "conteudos/modulo_detalhar.html"
     context_object_name = "modulo"
-    permission_required = ["conteudos.view_modulo"]
+
+    def get_object(self, queryset=None):
+        """Módulo inativo é rascunho ou saiu de venda: só staff e quem já o
+        possui veem a página (issue #198)."""
+        modulo = super().get_object(queryset)
+        user = self.request.user
+        if not modulo.ativo and not (
+            user.has_perm("conteudos.view_modulo")
+            or ModuloUsuario.objects.filter(usuario=user.pk, modulo=modulo).exists()
+        ):
+            raise Http404
+        return modulo
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -154,13 +184,33 @@ class ModuloExcluirView(PermissionRequiredMixin, MensagemSucessoMixin, DeleteVie
     success_message = 'Módulo "%(objeto)s" excluído com sucesso.'
 
 
-class ModuloUsuarioListarView(LoginRequiredMixin, ListView):
-    model = Modulo
-    template_name = "conteudos/modulo_usuario_listar.html"
-    context_object_name = "modulos"
+class MeusConteudosView(LoginRequiredMixin, TemplateView):
+    """Tudo o que o usuário possui: módulos, aulas (agrupadas por módulo) e
+    arquivos liberados pelo ArquivoUsuario (compra avulsa ou via pacote).
+    Material anexado a aula/módulo aparece dentro deles. Staff e superuser
+    também só veem o que possuem; a visão completa fica no admin."""
 
-    def get_queryset(self):
-        return Modulo.objects.filter(usuarios=self.request.user)
+    template_name = "conteudos/meus_conteudos.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        usuario = self.request.user
+        context["modulos"] = (
+            Modulo.objects.filter(usuarios_liberados__usuario=usuario)
+            .distinct()
+            .order_by("nome")
+        )
+        context["aulas"] = (
+            Aula.objects.filter(aulas_usuarios__usuario=usuario)
+            .select_related("modulo")
+            .order_by("modulo__nome", "modulo_id", "pk")
+        )
+        context["arquivos"] = (
+            Arquivo.objects.filter(usuarios_liberados__usuario=usuario)
+            .distinct()
+            .order_by("nome")
+        )
+        return context
 
 
 class ModuloUsuarioDetalharView(
@@ -169,12 +219,6 @@ class ModuloUsuarioDetalharView(
     model = ModuloUsuario
     template_name = "conteudos/modulo_usuario_detalhar.html"
     context_object_name = "modulo"
-
-
-class AulaUsuarioListarView(LoginRequiredMixin, AulaUsuarioLiberadoMixin, ListView):
-    model = Aula
-    template_name = "conteudos/aula_usuario_listar.html"
-    context_object_name = "aulas"
 
 
 class AulaUsuarioEstudarView(LoginRequiredMixin, AulaUsuarioLiberadoMixin, DetailView):
@@ -196,6 +240,12 @@ class AulaDetalharView(LoginRequiredMixin, AulaUsuarioLiberadoMixin, DetailView)
     context_object_name = "aula"
 
 
+def _salvar_video_enviado(aula, request):
+    video = request.FILES.get("video")
+    if video:
+        Video.objects.create(aula=aula, nome=video.name, video_url=video)
+
+
 class AulaCriarView(
     LoginRequiredMixin,
     PermissionRequiredMixin,
@@ -209,6 +259,11 @@ class AulaCriarView(
     success_url = reverse_lazy("conteudos:aula_listar_admin")
     permission_required = ["conteudos.add_aula"]
     success_message = 'Aula "%(objeto)s" criada com sucesso.'
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        _salvar_video_enviado(self.object, self.request)
+        return response
 
 
 class AulaUpdateView(
@@ -267,16 +322,9 @@ class AulaUpdateView(
                 pk__in=videos_remover_ids,
                 aula=self.object,
             )
-            for video_remover in videos_remover:
-                video_remover.video_url.delete(save=False)
+            # Os arquivos (original e HLS) saem no post_delete de Video.
             videos_remover.delete()
-        video = self.request.FILES.get("video")
-        if video:
-            Video.objects.create(
-                aula=self.object,
-                nome=video.name,
-                video_url=video,
-            )
+        _salvar_video_enviado(self.object, self.request)
         return response
 
 
@@ -437,3 +485,85 @@ class PacoteExcluirView(
                 "pode ser excluído. Desative-o para tirá-lo da venda.",
             )
             return redirect("conteudos:pacote_listar_admin")
+
+
+# Mídia protegida (issue #195) — ver gnp_lms/conteudos/midia_protegida.py.
+# Nenhuma destas views redireciona para o login: são chamadas pelo player e
+# por links já assinados, então anônimo e não comprador recebem 403.
+
+
+def _exigir_requisicao_de_midia_valida(request):
+    if not request.user.is_authenticated or not url_assinada_valida(request):
+        raise PermissionDenied
+
+
+def playlist_hls(request, pk):
+    """Playlist HLS do vídeo, com cada segmento numa URL assinada nova.
+
+    Não é assinada em si: vale enquanto a sessão tiver acesso à aula. O
+    player busca esta URL de novo quando as dos segmentos expiram.
+    """
+    if not request.user.is_authenticated:
+        raise PermissionDenied
+    video = get_object_or_404(Video, pk=pk)
+    if not pode_assistir_aula(request.user, video.aula_id):
+        raise PermissionDenied
+    if not video.hls_pronto:
+        raise Http404
+
+    storage = video.video_url.storage
+    with storage.open(posixpath.join(video.diretorio_hls, Video.PLAYLIST_HLS)) as f:
+        linhas = f.read().decode().splitlines()
+
+    playlist = []
+    for linha in linhas:
+        if linha and not linha.startswith("#"):
+            if not SEGMENTO_HLS_RE.match(linha):
+                raise Http404
+            linha = assinar_url(
+                request, reverse("midia_protegida:segmento_hls", args=[pk, linha])
+            )
+        playlist.append(linha)
+
+    response = HttpResponse(
+        "\n".join(playlist) + "\n", content_type="application/vnd.apple.mpegurl"
+    )
+    response["Cache-Control"] = "private, no-store"
+    return response
+
+
+def segmento_hls(request, pk, segmento):
+    _exigir_requisicao_de_midia_valida(request)
+    video = get_object_or_404(Video, pk=pk)
+    if not pode_assistir_aula(request.user, video.aula_id):
+        raise PermissionDenied
+    if not video.hls_pronto or not SEGMENTO_HLS_RE.match(segmento):
+        raise Http404
+    return resposta_midia_protegida(
+        posixpath.join(video.diretorio_hls, segmento), content_type="video/mp2t"
+    )
+
+
+@login_required
+def arquivo_baixar(request, pk):
+    """Link estável dos templates: confere a posse e redireciona para a URL
+    assinada (curta) que de fato entrega o arquivo."""
+    arquivo = get_object_or_404(Arquivo, pk=pk)
+    if not pode_baixar_arquivo(request.user, arquivo):
+        raise PermissionDenied
+    return redirect(
+        assinar_url(request, reverse("midia_protegida:arquivo", args=[arquivo.pk]))
+    )
+
+
+def arquivo_servir(request, pk):
+    _exigir_requisicao_de_midia_valida(request)
+    arquivo = get_object_or_404(Arquivo, pk=pk)
+    if not pode_baixar_arquivo(request.user, arquivo):
+        raise PermissionDenied
+    content_type, _ = mimetypes.guess_type(arquivo.arquivo_url.name)
+    return resposta_midia_protegida(
+        arquivo.arquivo_url.name,
+        content_type=content_type or "application/octet-stream",
+        nome_download=arquivo.nome_download,
+    )

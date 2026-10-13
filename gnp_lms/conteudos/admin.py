@@ -14,6 +14,7 @@ from gnp_lms.conteudos.models import ModuloArquivo
 from gnp_lms.conteudos.models import ModuloUsuario
 from gnp_lms.conteudos.models import Progresso
 from gnp_lms.conteudos.models import Video
+from gnp_lms.conteudos.tasks import gerar_hls_video
 
 
 @admin.register(Arquivo)
@@ -54,7 +55,7 @@ class PacoteArquivoAdmin(admin.ModelAdmin):
 
 @admin.register(PacoteUsuario)
 class PacoteUsuarioAdmin(admin.ModelAdmin):
-    list_display = ["usuario", "pacote", "data_criacao", "valido_ate"]
+    list_display = ["usuario", "pacote", "data_criacao"]
     search_fields = ["usuario__nome", "pacote__nome"]
     ordering = ["data_criacao"]
 
@@ -72,6 +73,11 @@ class AulaAdmin(admin.ModelAdmin):
     search_fields = ["nome"]
     ordering = ["data_atualizacao"]
     prepopulated_fields = {"slug": ("nome",)}
+
+    def get_readonly_fields(self, request, obj=None):
+        # O módulo não pode ser trocado depois de criada a aula (issue #202).
+        readonly = super().get_readonly_fields(request, obj)
+        return [*readonly, "modulo"] if obj else readonly
 
 
 @admin.register(AulaArquivo)
@@ -97,21 +103,36 @@ class AulaUsuarioAdmin(admin.ModelAdmin):
 
 @admin.register(Video)
 class VideoAdmin(admin.ModelAdmin):
-    list_display = ["nome", "aula", "video_url", "data_criacao", "data_atualizacao"]
+    list_display = [
+        "nome",
+        "aula",
+        "status_hls",
+        "data_criacao",
+        "data_atualizacao",
+    ]
+    list_filter = ["status_hls"]
+    readonly_fields = ["status_hls"]
     search_fields = ["nome"]
     ordering = ["data_atualizacao"]
+    actions = ["reprocessar_hls"]
+
+    @admin.action(description="Gerar o HLS de novo")
+    def reprocessar_hls(self, request, queryset):
+        for video in queryset.exclude(video_url=""):
+            gerar_hls_video.delay(video.pk)
+        self.message_user(request, f"{queryset.count()} vídeo(s) enfileirado(s).")
 
 
 @admin.register(ModuloUsuario)
 class ModuloUsuarioAdmin(admin.ModelAdmin):
-    list_display = ["usuario", "modulo", "data_criacao", "valido_ate"]
+    list_display = ["usuario", "modulo", "data_criacao"]
     search_fields = ["usuario__nome", "modulo__nome"]
     ordering = ["data_criacao"]
 
 
 @admin.register(ArquivoUsuario)
 class ArquivoUsuarioAdmin(admin.ModelAdmin):
-    list_display = ["usuario", "arquivo", "data_criacao", "valido_ate"]
+    list_display = ["usuario", "arquivo", "data_criacao"]
     search_fields = ["usuario__nome", "arquivo__nome"]
     ordering = ["data_criacao"]
 

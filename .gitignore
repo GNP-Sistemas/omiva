@@ -274,7 +274,8 @@ tags
 dump.rdb
 
 ### Project template
-gnp_lms/media/
+gnp_lms/midia/
+midia_protegida/
 
 .pytest_cache/
 .ipython/
@@ -282,6 +283,7 @@ gnp_lms/media/
 .envs/*
 !.envs/.local/
 .envs/.local/.postgres
+.env.production
 
 # Celery beat (scheduler padrão, em arquivo)
 celerybeat-schedule*

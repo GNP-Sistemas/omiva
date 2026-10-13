@@ -20,10 +20,13 @@ from gnp_lms.conteudos.models import ModuloUsuario
 from gnp_lms.conteudos.tests.factories import ArquivoFactory
 from gnp_lms.conteudos.tests.factories import ModuloFactory
 from gnp_lms.core.models import ConfiguracaoVendas
+from gnp_lms.pagamentos.gateways import CobrancaConcluida
 from gnp_lms.pagamentos.gateways import CobrancaCriada
 from gnp_lms.pagamentos.gateways import CobrancaFalhou
 from gnp_lms.pagamentos.gateways import EventoWebhook
+from gnp_lms.pagamentos.gateways import ConsultaFalhou
 from gnp_lms.pagamentos.gateways import PagamentoGateway
+from gnp_lms.pagamentos.gateways import SituacaoCobranca
 from gnp_lms.pagamentos.gateways import WebhookInvalido
 from gnp_lms.pagamentos.models import Pagamento
 from gnp_lms.pagamentos.models import PagamentoEvento
@@ -43,8 +46,11 @@ URL_WEBHOOK = reverse("pagamentos:pagamento_webhook", kwargs={"provedor": "strip
 
 
 class GatewayFake(PagamentoGateway):
-    """Gateway de teste, sem SDK nenhum: devolve o EventoWebhook e as
-    CobrancaCriada configuradas e registra as chamadas recebidas."""
+    """Gateway de teste, sem SDK nenhum: devolve o EventoWebhook, as
+    CobrancaCriada e a SituacaoCobranca configuradas e registra as chamadas
+    recebidas. `recuperar_concluida` faz recuperar_cobranca levantar
+    CobrancaConcluida; `situacao` e `id_transacao` podem ser uma exceção a
+    levantar."""
 
     provedor = Pagamento.Provedor.STRIPE
 
@@ -57,8 +63,12 @@ class GatewayFake(PagamentoGateway):
         recuperada=None,
         criar_falha=False,
         recuperar_falha=False,
+        recuperar_concluida=False,
+        situacao=None,
+        id_transacao="pi_consultado",
     ):
         self.evento = evento
+        self.id_transacao = id_transacao
         self.invalido = invalido
         self.cobranca = cobranca or CobrancaCriada(
             id_externo="cs_nova", client_secret="secret_nova"
@@ -66,6 +76,8 @@ class GatewayFake(PagamentoGateway):
         self.recuperada = recuperada
         self.criar_falha = criar_falha
         self.recuperar_falha = recuperar_falha
+        self.recuperar_concluida = recuperar_concluida
+        self.situacao = situacao
         self.criadas = []
         self.expiracoes = []
         self.recuperadas = []
@@ -81,13 +93,21 @@ class GatewayFake(PagamentoGateway):
         self.recuperadas.append(pagamento)
         if self.recuperar_falha:
             raise CobrancaFalhou
+        if self.recuperar_concluida:
+            raise CobrancaConcluida
         return self.recuperada
 
     def consultar_status(self, pagamento):
-        raise NotImplementedError
+        if self.situacao is None:
+            raise NotImplementedError
+        if isinstance(self.situacao, Exception):
+            raise self.situacao
+        return self.situacao
 
     def consultar_id_transacao(self, pagamento):
-        raise NotImplementedError
+        if isinstance(self.id_transacao, Exception):
+            raise self.id_transacao
+        return self.id_transacao
 
     def estornar(self, pagamento):
         raise NotImplementedError
@@ -315,6 +335,180 @@ class TestPagamentoIniciarView:
         assert response.url == "https://pagar.example.com/x"
 
 
+def _situacao_concluida(pagamento, status):
+    return SituacaoCobranca(
+        status=status, cobrado=valor_cobrado_de(pagamento), concluida=True
+    )
+
+
+class TestPagamentoIniciarViewCobrancaConcluida:
+    """Issue #197: "Pagar agora" com a Checkout Session já concluída nunca
+    cancela o Pagamento nem cria outra cobrança."""
+
+    def _setup(self, client):
+        pedido = PedidoFactory(preco=Decimal("100.00"))
+        pagamento = PagamentoFactory(pedido=pedido, id_externo="cs_concluida")
+        modulo = ModuloFactory()
+        PedidoItem.objects.create(pedido=pedido, modulo=modulo, preco=modulo.preco)
+        client.force_login(pedido.usuario)
+        return pedido, pagamento, modulo
+
+    def test_sessao_paga_sem_webhook_aprova_na_hora(self, client):
+        pedido, pagamento, modulo = self._setup(client)
+        gateway = GatewayFake(
+            recuperar_concluida=True,
+            situacao=_situacao_concluida(pagamento, Status.APROVADO),
+        )
+
+        response = _post_iniciar(client, gateway, pedido)
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert response.url == reverse(
+            "vendas:pedido_detalhar", kwargs={"pk": pedido.pk}
+        )
+        assert "Pagamento confirmado! O conteúdo comprado já está liberado." in (
+            _mensagens(response)
+        )
+        pagamento.refresh_from_db()
+        assert pagamento.status == Status.APROVADO
+        assert pagamento.id_transacao_externo == "pi_consultado"
+        assert ModuloUsuario.objects.filter(
+            usuario=pedido.usuario, modulo=modulo
+        ).exists()
+        assert gateway.criadas == []
+        assert pedido.pagamentos.count() == 1
+
+    def test_boleto_aguardando_mostra_em_processamento(self, client):
+        pedido, pagamento, modulo = self._setup(client)
+        gateway = GatewayFake(
+            recuperar_concluida=True,
+            situacao=_situacao_concluida(pagamento, Status.PENDENTE),
+        )
+
+        response = _post_iniciar(client, gateway, pedido)
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert any("em processamento" in m for m in _mensagens(response))
+        pagamento.refresh_from_db()
+        assert pagamento.status == Status.PENDENTE
+        assert not pagamento.eventos.exists()
+        assert gateway.criadas == []
+        assert pedido.pagamentos.count() == 1
+        assert not ModuloUsuario.objects.filter(
+            usuario=pedido.usuario, modulo=modulo
+        ).exists()
+
+    def test_falha_ao_consultar_a_sessao_concluida_nao_cancela(self, client, caplog):
+        pedido, pagamento, _modulo = self._setup(client)
+        gateway = GatewayFake(
+            recuperar_concluida=True, situacao=ConsultaFalhou("fora do ar")
+        )
+
+        with caplog.at_level(logging.WARNING, logger="gnp_lms.pagamentos.views"):
+            response = _post_iniciar(client, gateway, pedido)
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert any("em processamento" in m for m in _mensagens(response))
+        pagamento.refresh_from_db()
+        assert pagamento.status == Status.PENDENTE
+        assert gateway.criadas == []
+        assert "Falha ao consultar a cobrança concluída" in caplog.text
+
+    def test_aprovacao_tardia_de_pagamento_cancelado_concede_acesso_e_alerta(
+        self, client, mailoutbox, django_capture_on_commit_callbacks
+    ):
+        """Fallback: um CANCELADO (ex.: pelo bug antigo) cuja cobrança a
+        Stripe aprovou é reaberto pelo webhook e a equipe é avisada."""
+        pedido, pagamento, modulo = self._setup(client)
+        Pagamento.objects.filter(pk=pagamento.pk).update(status=Status.CANCELADO)
+        pagamento.refresh_from_db()
+
+        with django_capture_on_commit_callbacks(execute=True):
+            response = _post_webhook(
+                client, GatewayFake(_evento(pagamento, Status.APROVADO))
+            )
+
+        assert response.status_code == HTTPStatus.OK
+        pagamento.refresh_from_db()
+        assert pagamento.status == Status.APROVADO
+        assert ModuloUsuario.objects.filter(
+            usuario=pedido.usuario, modulo=modulo
+        ).exists()
+        assert len(mailoutbox) == 1
+        assert "aprovado depois de cancelado" in mailoutbox[0].subject
+
+
+def _get_com_gateway(client, url, gateway):
+    with patch("gnp_lms.pagamentos.services.obter_gateway", return_value=gateway):
+        return client.get(url)
+
+
+class TestPedidoDetalharConsultaCobranca:
+    """A página do pedido consulta a cobrança pendente a cada abertura
+    (issue #197), para nunca oferecer "Pagar agora" sobre uma cobrança já
+    paga ou aguardando compensação."""
+
+    def _setup(self, client):
+        pagamento = PagamentoFactory(id_externo="cs_1")
+        client.force_login(pagamento.pedido.usuario)
+        url = reverse("vendas:pedido_detalhar", kwargs={"pk": pagamento.pedido.pk})
+        return pagamento, url
+
+    def test_boleto_aguardando_esconde_o_botao(self, client):
+        pagamento, url = self._setup(client)
+        gateway = GatewayFake(situacao=_situacao_concluida(pagamento, Status.PENDENTE))
+
+        response = _get_com_gateway(client, url, gateway)
+
+        assert response.context["pagamento_em_processamento"]
+        assert "Pagamento em processamento." in response.content.decode()
+        assert _url_iniciar(pagamento.pedido) not in response.content.decode()
+
+    def test_sessao_paga_aprova_ao_abrir_a_pagina(self, client):
+        pagamento, url = self._setup(client)
+        gateway = GatewayFake(situacao=_situacao_concluida(pagamento, Status.APROVADO))
+
+        response = _get_com_gateway(client, url, gateway)
+
+        pagamento.refresh_from_db()
+        assert pagamento.status == Status.APROVADO
+        assert response.context["tem_pagamento_aprovado"]
+        assert _url_iniciar(pagamento.pedido) not in response.content.decode()
+
+    def test_sessao_aberta_mostra_o_botao(self, client):
+        pagamento, url = self._setup(client)
+        gateway = GatewayFake(
+            situacao=SituacaoCobranca(
+                status=Status.PENDENTE, cobrado=valor_cobrado_de(pagamento)
+            )
+        )
+
+        response = _get_com_gateway(client, url, gateway)
+
+        assert not response.context["pagamento_em_processamento"]
+        assert _url_iniciar(pagamento.pedido) in response.content.decode()
+
+    def test_falha_do_provedor_mostra_o_botao(self, client):
+        pagamento, url = self._setup(client)
+        gateway = GatewayFake(situacao=ConsultaFalhou("fora do ar"))
+
+        response = _get_com_gateway(client, url, gateway)
+
+        assert response.status_code == HTTPStatus.OK
+        assert _url_iniciar(pagamento.pedido) in response.content.decode()
+
+    def test_retorno_aprova_sessao_paga(self, client):
+        pagamento, _url = self._setup(client)
+        gateway = GatewayFake(situacao=_situacao_concluida(pagamento, Status.APROVADO))
+        url = reverse(
+            "pagamentos:pagamento_retorno", kwargs={"pagamento_pk": pagamento.pk}
+        )
+
+        response = _get_com_gateway(client, url, gateway)
+
+        assert "Pagamento aprovado!" in response.content.decode()
+
+
 class TestPagamentoIniciarViewPrazo:
     """Issue #155: o pedido guarda os preços do checkout só até o fim do
     prazo de pagamento (ConfiguracaoVendas.pedido_prazo_pagamento_horas)."""
@@ -451,6 +645,81 @@ class TestPagamentoIniciarViewCupomEsgotado:
         assert gateway.criadas == []
 
 
+class TestPagamentoIniciarViewForaDeVenda:
+    """Issue #198: pedido com item que saiu de venda depois do checkout não
+    retoma nem abre cobrança, mas o que o cliente já pagou é honrado."""
+
+    def _pedido(self, client, **modulo):
+        pedido = PedidoFactory(preco=Decimal("100.00"))
+        modulo = ModuloFactory(**{"preco": Decimal("100.00"), **modulo})
+        PedidoItem.objects.create(pedido=pedido, modulo=modulo, preco=modulo.preco)
+        client.force_login(pedido.usuario)
+        return pedido, modulo
+
+    def _assert_bloqueado(self, response, pedido, modulo):
+        assert response.url == reverse(
+            "vendas:pedido_detalhar", kwargs={"pk": pedido.pk}
+        )
+        assert (
+            f'Este pedido tem itens que não estão mais à venda: "{modulo}". '
+            "Adicione ao carrinho os itens disponíveis e finalize a compra de novo."
+        ) in _mensagens(response)
+
+    def test_item_a_venda_permite_pagar(self, client):
+        pedido, _ = self._pedido(client)
+        gateway = GatewayFake()
+
+        response = _post_iniciar(client, gateway, pedido)
+
+        assert response.status_code == HTTPStatus.OK
+        assert gateway.criadas == [pedido.pagamentos.get()]
+
+    @pytest.mark.parametrize(
+        "modulo",
+        [{"ativo": False}, {"preco": Decimal("0.00")}],
+        ids=["inativo", "preco_zero"],
+    )
+    def test_item_fora_de_venda_nao_cria_cobranca(self, client, modulo):
+        pedido, modulo = self._pedido(client, **modulo)
+        gateway = GatewayFake()
+
+        response = _post_iniciar(client, gateway, pedido)
+
+        self._assert_bloqueado(response, pedido, modulo)
+        assert not pedido.pagamentos.exists()
+        assert gateway.criadas == []
+
+    def test_item_fora_de_venda_nao_retoma_sessao_aberta(self, client):
+        pedido, modulo = self._pedido(client, ativo=False)
+        pagamento = PagamentoFactory(pedido=pedido, id_externo="cs_aberta")
+        gateway = GatewayFake(
+            recuperada=CobrancaCriada(id_externo="cs_aberta", client_secret="s")
+        )
+
+        response = _post_iniciar(client, gateway, pedido)
+
+        self._assert_bloqueado(response, pedido, modulo)
+        pagamento.refresh_from_db()
+        assert pagamento.status == Status.PENDENTE
+        assert gateway.criadas == []
+
+    def test_sessao_ja_paga_e_aprovada_mesmo_com_item_fora_de_venda(self, client):
+        pedido, modulo = self._pedido(client, ativo=False)
+        pagamento = PagamentoFactory(pedido=pedido, id_externo="cs_concluida")
+        gateway = GatewayFake(
+            recuperar_concluida=True,
+            situacao=_situacao_concluida(pagamento, Status.APROVADO),
+        )
+
+        _post_iniciar(client, gateway, pedido)
+
+        pagamento.refresh_from_db()
+        assert pagamento.status == Status.APROVADO
+        assert ModuloUsuario.objects.filter(
+            usuario=pedido.usuario, modulo=modulo
+        ).exists()
+
+
 class TestPagamentoIniciarViewRateLimit:
     @pytest.fixture(autouse=True)
     def _ratelimit_ligado(self, settings):
@@ -555,6 +824,20 @@ def _evento(
         payload={"id": id_evento},
         id_evento_externo=id_evento,
         cobrado=cobrado or valor_cobrado_de(pagamento),
+    )
+
+
+def _evento_estorno(pagamento, id_transacao, *, id_evento="evt_ref"):
+    """Refund total localizado pelo metadata `pagamento_id`, trazendo o
+    PaymentIntent `id_transacao`."""
+    return EventoWebhook(
+        id_externo="",
+        pagamento_id=pagamento.pk,
+        status=Status.ESTORNADO,
+        tipo_evento="refund.created",
+        payload={},
+        id_evento_externo=id_evento,
+        id_transacao_externo=id_transacao,
     )
 
 
@@ -731,21 +1014,91 @@ class TestPagamentoWebhookView:
         assert pagamento.id_transacao_externo == "pi_original"
 
     def test_evento_localizado_por_pagamento_id(self, client):
-        pagamento = PagamentoFactory(status=Status.APROVADO)
-        evento = EventoWebhook(
-            id_externo="",
-            pagamento_id=pagamento.pk,
-            status=Status.ESTORNADO,
-            tipo_evento="refund.created",
-            payload={},
-            id_evento_externo="evt_ref",
+        pagamento = PagamentoFactory(
+            status=Status.APROVADO, id_transacao_externo="pi_ref"
         )
+        evento = _evento_estorno(pagamento, "pi_ref")
 
         response = _post_webhook(client, GatewayFake(evento))
 
         assert response.status_code == HTTPStatus.OK
         pagamento.refresh_from_db()
         assert pagamento.status == Status.ESTORNADO
+
+    def test_estorno_de_outra_transacao_e_ignorado(self, client, caplog):
+        """Issue #201: `pagamento_id` válido, mas o PaymentIntent do evento
+        não é o deste Pagamento (ex.: estorno do #42 feito em outro ambiente
+        na mesma conta da Stripe). Não estorna, não revoga acesso e não
+        grava o evento no Pagamento."""
+        pagamento = PagamentoFactory(
+            status=Status.APROVADO, id_transacao_externo="pi_daqui"
+        )
+        modulo = ModuloFactory()
+        PedidoItem.objects.create(
+            pedido=pagamento.pedido, modulo=modulo, preco=modulo.preco
+        )
+        pagamento.pedido.conceder_acesso()
+
+        with caplog.at_level(logging.WARNING, logger="gnp_lms.pagamentos.services"):
+            response = _post_webhook(
+                client, GatewayFake(_evento_estorno(pagamento, "pi_de_la"))
+            )
+
+        assert response.status_code == HTTPStatus.OK
+        pagamento.refresh_from_db()
+        assert pagamento.status == Status.APROVADO
+        assert not pagamento.eventos.exists()
+        assert ModuloUsuario.objects.filter(
+            usuario=pagamento.pedido.usuario, modulo=modulo
+        ).exists()
+        assert "não é a do pagamento" in caplog.text
+
+    def test_estorno_sem_transacao_no_evento_e_ignorado(self, client):
+        pagamento = PagamentoFactory(
+            status=Status.APROVADO, id_transacao_externo="pi_daqui"
+        )
+
+        _post_webhook(client, GatewayFake(_evento_estorno(pagamento, "")))
+
+        pagamento.refresh_from_db()
+        assert pagamento.status == Status.APROVADO
+
+    def test_sem_transacao_gravada_consulta_o_provedor_antes_de_comparar(self, client):
+        pagamento = PagamentoFactory(status=Status.APROVADO)
+
+        _post_webhook(client, GatewayFake(_evento_estorno(pagamento, "pi_consultado")))
+
+        pagamento.refresh_from_db()
+        assert pagamento.id_transacao_externo == "pi_consultado"
+        assert pagamento.status == Status.ESTORNADO
+
+    def test_sem_transacao_gravada_nao_adota_a_do_evento(self, client):
+        """A transação de um evento alheio nunca é gravada no Pagamento: só
+        a da cobrança dele, consultada no provedor."""
+        pagamento = PagamentoFactory(status=Status.APROVADO)
+
+        _post_webhook(
+            client,
+            GatewayFake(_evento_estorno(pagamento, "pi_de_la"), id_transacao=""),
+        )
+
+        pagamento.refresh_from_db()
+        assert pagamento.id_transacao_externo == ""
+        assert pagamento.status == Status.APROVADO
+
+    def test_falha_ao_consultar_a_transacao_responde_500(self, client):
+        """500 para a Stripe reentregar: a consulta é tentada de novo."""
+        pagamento = PagamentoFactory(status=Status.APROVADO)
+        gateway = GatewayFake(
+            _evento_estorno(pagamento, "pi_x"), id_transacao=ConsultaFalhou("rede")
+        )
+
+        response = _post_webhook(client, gateway)
+
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+        pagamento.refresh_from_db()
+        assert pagamento.status == Status.APROVADO
+        assert not pagamento.eventos.exists()
 
     def test_pagamento_desconhecido_retorna_200_e_loga(self, client, caplog):
         """200, não 404: a Stripe reentregaria por até 3 dias um evento cujo

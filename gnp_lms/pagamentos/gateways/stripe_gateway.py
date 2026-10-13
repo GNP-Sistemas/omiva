@@ -6,6 +6,7 @@ import stripe
 from django.conf import settings
 from django.utils import timezone
 
+from gnp_lms.pagamentos.gateways.base import CobrancaConcluida
 from gnp_lms.pagamentos.gateways.base import CobrancaCriada
 from gnp_lms.pagamentos.gateways.base import CobrancaFalhou
 from gnp_lms.pagamentos.gateways.base import ConsultaFalhou
@@ -16,8 +17,11 @@ from gnp_lms.pagamentos.gateways.base import SituacaoCobranca
 from gnp_lms.pagamentos.gateways.base import ValorCobrado
 from gnp_lms.pagamentos.gateways.base import WebhookInvalido
 from gnp_lms.pagamentos.models import Pagamento
+from gnp_lms.pagamentos.services import CHAVE_AMBIENTE
 from gnp_lms.pagamentos.services import MOEDA
 from gnp_lms.pagamentos.services import chave_idempotencia
+from gnp_lms.pagamentos.services import de_outro_ambiente
+from gnp_lms.pagamentos.services import metadata_da_cobranca
 from gnp_lms.pagamentos.services import para_centavos
 
 logger = logging.getLogger(__name__)
@@ -112,10 +116,7 @@ class StripeGateway(PagamentoGateway):
     def criar_cobranca(
         self, pagamento: Pagamento, return_url: str, *, expira_em: datetime
     ) -> CobrancaCriada:
-        metadata = {
-            "pagamento_id": str(pagamento.pk),
-            "pedido_id": str(pagamento.pedido_id),
-        }
+        metadata = metadata_da_cobranca(pagamento)
         try:
             session = self._client.v1.checkout.sessions.create(
                 {
@@ -169,9 +170,15 @@ class StripeGateway(PagamentoGateway):
     def recuperar_cobranca(self, pagamento: Pagamento) -> CobrancaCriada | None:
         try:
             session = self._client.v1.checkout.sessions.retrieve(pagamento.id_externo)
+            if session.status == "complete":
+                # Pago, ou aguardando boleto/pix: nada a retomar, e também
+                # nada a substituir — o webhook/reconciliação decidem o status.
+                msg = (
+                    f"A Checkout Session do pagamento #{pagamento.pk} já foi concluída."
+                )
+                raise CobrancaConcluida(msg)
             if session.status != "open":
-                # "complete" (pago ou aguardando boleto/pix) ou "expired":
-                # nada a retomar — o webhook/reconciliação cuidam do status.
+                # "expired": a Stripe garante que nada mais será processado.
                 return None
             client_secret = getattr(session, "client_secret", None)
             if client_secret:
@@ -204,6 +211,7 @@ class StripeGateway(PagamentoGateway):
                 sessao["status"], sessao["payment_status"]
             ),
             cobrado=self._cobrado_da_sessao(sessao),
+            concluida=sessao["status"] == "complete",
         )
 
     def consultar_id_transacao(self, pagamento: Pagamento) -> str:
@@ -224,10 +232,7 @@ class StripeGateway(PagamentoGateway):
             refund = self._client.v1.refunds.create(
                 {
                     "payment_intent": pagamento.id_transacao_externo,
-                    "metadata": {
-                        "pagamento_id": str(pagamento.pk),
-                        "pedido_id": str(pagamento.pedido_id),
-                    },
+                    "metadata": metadata_da_cobranca(pagamento),
                 },
                 options={
                     "idempotency_key": chave_idempotencia(pagamento, "refund-total")
@@ -330,7 +335,7 @@ class StripeGateway(PagamentoGateway):
                 evento_dict = evento.to_dict()
                 # Isolado por evento: a normalização de um único evento pode
                 # levantar StripeError ao buscar o Charge/PaymentIntent
-                # associado (_carregar_charge_do_refund/_resolver_pagamento_id
+                # associado (_carregar_charge_do_refund/_metadata_da_cobranca
                 # deixam propagar de propósito para o caminho do webhook,
                 # onde isso vira 500 e a Stripe reentrega). Aqui, um evento
                 # problemático não pode derrubar o lote inteiro — pula só
@@ -437,19 +442,29 @@ class StripeGateway(PagamentoGateway):
         # Um Refund não herda o metadata do Charge/PaymentIntent (ao
         # contrário do Charge, que herda do PaymentIntent) — por isso, para
         # os eventos de Refund, buscamos o Charge na API uma única vez e o
-        # usamos tanto para resolver o pagamento_id quanto para saber se o
+        # usamos tanto para ler o metadata quanto para saber se o
         # estorno é parcial ou total (Charge.refunded).
         charge = (
             self._carregar_charge_do_refund(objeto)
             if tipo_evento in _EVENTOS_REFUND
             else None
         )
-        pagamento_id = self._resolver_pagamento_id(tipo_evento, objeto, charge=charge)
-        if pagamento_id is None:
+        metadata = self._metadata_da_cobranca(tipo_evento, objeto, charge=charge)
+        pagamento_id = metadata.get("pagamento_id")
+        if pagamento_id is None or de_outro_ambiente(metadata):
             # Sem o metadata esperado não há como saber a qual Pagamento o
-            # evento se refere; ignoramos em vez de falhar (o webhook faria
-            # a Stripe reentregar o mesmo evento indefinidamente; a
-            # reconciliação de eventos não entregues simplesmente pula).
+            # evento se refere; de outro ambiente na mesma conta da Stripe,
+            # o Pagamento não é daqui (issue #201). Ignoramos em vez de
+            # falhar (o webhook faria a Stripe reentregar o mesmo evento
+            # indefinidamente; a reconciliação de eventos não entregues
+            # simplesmente pula).
+            if pagamento_id is not None:
+                logger.info(
+                    "Evento %s (%s) ignorado: cobrança de outro ambiente (%r).",
+                    id_evento,
+                    tipo_evento,
+                    metadata.get(CHAVE_AMBIENTE),
+                )
             return EventoWebhook(
                 id_externo="",
                 status=Pagamento.Status.PENDENTE,
@@ -459,11 +474,16 @@ class StripeGateway(PagamentoGateway):
             )
         return EventoWebhook(
             id_externo="",
-            pagamento_id=pagamento_id,
+            pagamento_id=int(pagamento_id),
             status=self._status_da_disputa(tipo_evento, objeto, charge=charge),
             tipo_evento=tipo_evento,
             payload=evento_dict,
             id_evento_externo=id_evento,
+            # Refund e Dispute trazem o PaymentIntent; confrontado com o do
+            # Pagamento antes de aplicar o status (services.conferir_transacao).
+            id_transacao_externo=objeto.get("payment_intent")
+            or (charge or {}).get("payment_intent")
+            or "",
         )
 
     @staticmethod
@@ -570,15 +590,16 @@ class StripeGateway(PagamentoGateway):
             )
             raise
 
-    def _resolver_pagamento_id(
+    def _metadata_da_cobranca(
         self,
         tipo_evento: str,
         objeto: dict,
         *,
         charge: dict | None = None,
-    ) -> int | None:
-        """Resolve o pk do Pagamento a partir do metadata de `pagamento_id`
-        definido em `criar_cobranca` (payment_intent_data.metadata).
+    ) -> dict:
+        """Devolve o metadata definido em `criar_cobranca`
+        (payment_intent_data.metadata) — `pagamento_id`, `pedido_id` e o
+        ambiente — da cobrança a que um evento de estorno/disputa se refere.
 
         Um Charge criado a partir de um PaymentIntent herda o metadata do
         PaymentIntent. Nem um Refund nem um Dispute herdam esse metadata —
@@ -587,14 +608,11 @@ class StripeGateway(PagamentoGateway):
         metadata (ver `_carregar_charge_do_refund` para o caso de Refund).
         """
         if tipo_evento in _EVENTOS_REFUND:
-            metadata = (charge or {}).get("metadata") or {}
-            pagamento_id = metadata.get("pagamento_id")
-            return int(pagamento_id) if pagamento_id is not None else None
+            return (charge or {}).get("metadata") or {}
 
         metadata = objeto.get("metadata") or {}
-        pagamento_id = metadata.get("pagamento_id")
 
-        if pagamento_id is None and tipo_evento.startswith("charge.dispute."):
+        if "pagamento_id" not in metadata and tipo_evento.startswith("charge.dispute."):
             payment_intent_id = objeto.get("payment_intent")
             if payment_intent_id:
                 try:
@@ -610,6 +628,5 @@ class StripeGateway(PagamentoGateway):
                     )
                     raise
                 metadata = payment_intent.to_dict().get("metadata") or {}
-                pagamento_id = metadata.get("pagamento_id")
 
-        return int(pagamento_id) if pagamento_id is not None else None
+        return metadata

@@ -710,6 +710,7 @@ class TestReconciliarEventosNaoEntregues:
                     tipo_evento="refund.updated",
                     payload={"tipo": "duplicado"},
                     id_evento_externo="evt_dup",
+                    id_transacao_externo="pi_dup",
                 ),
             ]
         )
@@ -728,7 +729,7 @@ class TestReconciliarEventosNaoEntregues:
     def test_evento_sem_cobranca_nao_aprova_pagamento_pendente(self):
         """Um refund.failed (status APROVADO) sobre um Pagamento ainda
         PENDENTE não traz a cobrança: não pode aprovar."""
-        pagamento = PagamentoFactory()
+        pagamento = PagamentoFactory(id_transacao_externo="pi_pendente")
         gateway = GatewayConsultaFake(
             eventos=[
                 EventoWebhook(
@@ -738,6 +739,7 @@ class TestReconciliarEventosNaoEntregues:
                     tipo_evento="refund.failed",
                     payload={},
                     id_evento_externo="evt_falhou",
+                    id_transacao_externo="pi_pendente",
                 ),
             ]
         )
@@ -789,6 +791,89 @@ class TestReconciliarEventosNaoEntregues:
 
         assert resultado == {"verificados": 1, "corrigidos": 0, "falhas": 0}
         assert "pagamento não encontrado" in caplog.text.lower()
+
+    def test_evento_com_transacao_de_outro_pagamento_e_ignorado(self, caplog):
+        """Issue #201: `pagamento_id` válido, mas o PaymentIntent do evento
+        não é o deste Pagamento (ex.: estorno do #42 de outro ambiente na
+        mesma conta da Stripe)."""
+        pagamento = PagamentoFactory(
+            status=Status.APROVADO, id_transacao_externo="pi_daqui"
+        )
+        gateway = GatewayConsultaFake(
+            eventos=[
+                EventoWebhook(
+                    id_externo="",
+                    pagamento_id=pagamento.pk,
+                    status=Status.ESTORNADO,
+                    tipo_evento="refund.created",
+                    payload={},
+                    id_evento_externo="evt_alheio",
+                    id_transacao_externo="pi_de_la",
+                ),
+            ]
+        )
+
+        with (
+            _com_gateway(gateway),
+            caplog.at_level(logging.WARNING, logger="gnp_lms.pagamentos.services"),
+        ):
+            resultado = services.reconciliar_eventos_nao_entregues()
+
+        assert resultado == {"verificados": 1, "corrigidos": 0, "falhas": 0}
+        pagamento.refresh_from_db()
+        assert pagamento.status == Status.APROVADO
+        assert not pagamento.eventos.exists()
+        assert "não é a do pagamento" in caplog.text
+
+    def test_sem_transacao_gravada_consulta_e_aplica_se_bater(self):
+        pagamento = PagamentoFactory(status=Status.APROVADO, id_transacao_externo="")
+        gateway = GatewayConsultaFake(
+            ids_transacao={pagamento.id_externo: "pi_consultado"},
+            eventos=[
+                EventoWebhook(
+                    id_externo="",
+                    pagamento_id=pagamento.pk,
+                    status=Status.ESTORNADO,
+                    tipo_evento="refund.created",
+                    payload={},
+                    id_evento_externo="evt_sem_pi",
+                    id_transacao_externo="pi_consultado",
+                ),
+            ],
+        )
+
+        with _com_gateway(gateway):
+            resultado = services.reconciliar_eventos_nao_entregues()
+
+        assert resultado["corrigidos"] == 1
+        pagamento.refresh_from_db()
+        assert pagamento.id_transacao_externo == "pi_consultado"
+        assert pagamento.status == Status.ESTORNADO
+
+    def test_falha_ao_consultar_transacao_pula_o_evento(self):
+        pagamento = PagamentoFactory(status=Status.APROVADO, id_transacao_externo="")
+        gateway = GatewayConsultaFake(
+            ids_transacao={pagamento.id_externo: ConsultaFalhou("rede")},
+            eventos=[
+                EventoWebhook(
+                    id_externo="",
+                    pagamento_id=pagamento.pk,
+                    status=Status.ESTORNADO,
+                    tipo_evento="refund.created",
+                    payload={},
+                    id_evento_externo="evt_falha",
+                    id_transacao_externo="pi_x",
+                ),
+            ],
+        )
+
+        with _com_gateway(gateway):
+            resultado = services.reconciliar_eventos_nao_entregues()
+
+        assert resultado["corrigidos"] == 0
+        pagamento.refresh_from_db()
+        assert pagamento.status == Status.APROVADO
+        assert not pagamento.eventos.exists()
 
     def test_falha_ao_listar_eventos_conta_como_falha(self):
         gateway = GatewayConsultaFake(eventos=ConsultaFalhou("rede"))
@@ -853,6 +938,7 @@ class TestTaskEComandoEstornosDisputas:
                     tipo_evento="refund.updated",
                     payload={},
                     id_evento_externo="evt_task",
+                    id_transacao_externo="pi_evt",
                 ),
             ]
         )
@@ -886,6 +972,7 @@ class TestTaskEComandoEstornosDisputas:
                     tipo_evento="refund.updated",
                     payload={},
                     id_evento_externo="evt_cmd",
+                    id_transacao_externo="pi_evt_cmd",
                 ),
             ]
         )

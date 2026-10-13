@@ -1,0 +1,24 @@
+{% extends "account/base_entrance.html" %}
+
+{% load i18n %}
+
+{% comment %}
+  O allauth usa o layout "manage" aqui, que agora é o do perfil; a
+  confirmação de saída fica no layout de entrada, sem a sidebar.
+{% endcomment %}
+{% block head_title %}
+  {% translate "Sair" %}
+{% endblock head_title %}
+{% block content %}
+  <div class="mb-4">
+    <h1 class="h3">{% translate "Sair" %}</h1>
+    <p class="fs-6 text-secondary m-0">{% translate "Tem certeza de que deseja sair?" %}</p>
+  </div>
+  <form method="post" action="{% url 'account_logout' %}">
+    {% csrf_token %}
+    {{ redirect_field }}
+    <div class="d-grid">
+      <button class="btn btn-brand btn-lg" type="submit">{% translate "Sair" %}</button>
+    </div>
+  </form>
+{% endblock content %}

@@ -34,6 +34,16 @@ class EstornoFalhou(Exception):
     """
 
 
+class CobrancaConcluida(Exception):
+    """Levantada por `PagamentoGateway.recuperar_cobranca` quando o cliente
+    já concluiu a cobrança no provedor: pagou, ou escolheu um meio
+    assíncrono (boleto/pix) que aguarda compensação. A cobrança não pode
+    ser retomada nem substituída por outra — o Pagamento não deve ser
+    cancelado, ou a aprovação que chegar depois seria perdida e o cliente
+    poderia pagar duas vezes (issue #197).
+    """
+
+
 class ConsultaFalhou(Exception):
     """Levantada quando o provedor não consegue responder a uma consulta de
     status (erro de rede, autenticação, rate limit, etc.). A reconciliação
@@ -86,10 +96,16 @@ class SituacaoCobranca:
     Attributes:
         status (str): Um dos valores de `Pagamento.Status`.
         cobrado (ValorCobrado): O que o provedor diz ter cobrado.
+        concluida (bool): O cliente já concluiu a cobrança no provedor —
+            pagou, ou aguarda a compensação de um meio assíncrono
+            (boleto/pix). Com `status` PENDENTE, significa "pagamento em
+            processamento": não há o que retomar nem motivo para cobrar de
+            novo.
     """
 
     status: str
     cobrado: ValorCobrado
+    concluida: bool = False
 
 
 @dataclass(frozen=True)
@@ -118,8 +134,10 @@ class EventoWebhook:
         id_transacao_externo (str): Identificador da transação cobrada no
             provedor (ex.: PaymentIntent `pi_...` na Stripe), quando o evento
             o traz. Gravado em `Pagamento.id_transacao_externo` para que o
-            estorno pelo app seja possível depois. Vazio se o evento não o
-            informa.
+            estorno pelo app seja possível depois. Num evento localizado por
+            `pagamento_id` (estorno/disputa), é a prova de que o evento é
+            deste Pagamento (ver `services.conferir_transacao`). Vazio se o
+            evento não o informa.
         cobrado (ValorCobrado | None): O que o provedor diz ter cobrado,
             quando o evento é sobre a própria cobrança (ex.: checkout
             session). None nos demais (estorno/disputa) — e, sem ele, um
@@ -172,10 +190,14 @@ class PagamentoGateway(ABC):
 
         Devolve uma `CobrancaCriada` se a cobrança ainda estiver aberta e
         puder ser retomada pelo usuário (mesmo client_secret/url); `None` se
-        ela já foi concluída, expirou ou não pode ser reaproveitada — nesse
-        caso o provedor deve garantir que ela não fique aberta em paralelo a
-        uma nova (ex.: expirando-a), para que nunca haja duas cobranças
-        pagáveis para o mesmo pedido.
+        ela não pode mais ser paga (expirou, ou estava aberta mas não pôde
+        ser reaproveitada) — nesse caso o provedor deve garantir que ela não
+        fique aberta em paralelo a uma nova (ex.: expirando-a), para que
+        nunca haja duas cobranças pagáveis para o mesmo pedido.
+
+        Deve levantar `CobrancaConcluida` se o cliente já concluiu a
+        cobrança (paga ou aguardando boleto/pix): `None` levaria a view a
+        cancelar o Pagamento e abrir outra cobrança.
 
         Deve levantar `CobrancaFalhou` se não conseguir consultar o provedor.
         """
