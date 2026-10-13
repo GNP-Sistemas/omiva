@@ -1,6 +1,6 @@
 [project]
 name = "gnp-lms"
-version = "1.0.1"
+version = "1.0.2"
 description = "Projeto Django para gerenciamento de conteúdo de cursos"
 readme = "README.md"
 license = { text = "Not open source" }
