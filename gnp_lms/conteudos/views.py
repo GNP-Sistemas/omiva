@@ -241,8 +241,11 @@ class AulaDetalharView(LoginRequiredMixin, AulaUsuarioLiberadoMixin, DetailView)
 
 
 def _salvar_video_enviado(aula, request):
+    """Um vídeo enviado substitui o atual da aula (há no máximo um)."""
     video = request.FILES.get("video")
     if video:
+        # Os arquivos (original e HLS) do antigo saem no post_delete de Video.
+        Video.objects.filter(aula=aula).delete()
         Video.objects.create(aula=aula, nome=video.name, video_url=video)
 
 
@@ -284,7 +287,6 @@ class AulaUpdateView(
         initial = super().get_initial()
         aula = self.get_object()
         initial["arquivos"] = aula.arquivos.all()
-        initial["video"] = aula.videos.first() if aula.videos.exists() else None
         return initial
 
     def form_valid(self, form):
@@ -316,14 +318,9 @@ class AulaUpdateView(
                     AulaArquivo(aula=self.object, arquivo=arquivo_criado)
                 )
             AulaArquivo.objects.bulk_create(aulas_arquivos_lista)
-        videos_remover_ids = self.request.POST.getlist("videos_remover")
-        if videos_remover_ids:
-            videos_remover = Video.objects.filter(
-                pk__in=videos_remover_ids,
-                aula=self.object,
-            )
+        if self.request.POST.get("video_remover"):
             # Os arquivos (original e HLS) saem no post_delete de Video.
-            videos_remover.delete()
+            Video.objects.filter(aula=self.object).delete()
         _salvar_video_enviado(self.object, self.request)
         return response
 

@@ -706,17 +706,16 @@ class TestAulaUpdateView:
                 "modulo": aula.modulo_id,
                 "nome": aula.nome,
                 "descricao": aula.descricao,
-                "videos_remover": [video.pk],
+                "video_remover": "1",
             },
         )
 
         assert response.status_code == HTTPStatus.FOUND
         assert not Video.objects.filter(pk=video.pk).exists()
 
-    def test_nao_remove_video_de_outra_aula(self, client):
+    def test_sem_marcar_remover_mantem_video(self, client):
         aula = AulaFactory()
-        outra_aula = AulaFactory()
-        video_de_outra_aula = VideoFactory(aula=outra_aula)
+        video = VideoFactory(aula=aula)
         client.force_login(UsuarioFactory(is_superuser=True))
 
         response = client.post(
@@ -725,12 +724,11 @@ class TestAulaUpdateView:
                 "modulo": aula.modulo_id,
                 "nome": aula.nome,
                 "descricao": aula.descricao,
-                "videos_remover": [video_de_outra_aula.pk],
             },
         )
 
         assert response.status_code == HTTPStatus.FOUND
-        assert Video.objects.filter(pk=video_de_outra_aula.pk).exists()
+        assert Video.objects.filter(pk=video.pk).exists()
 
 
 class TestArquivoListarAdminView:

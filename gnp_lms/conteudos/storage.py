@@ -1,6 +1,11 @@
+import posixpath
+import shutil
+from pathlib import Path
+
 from django.conf import settings
 from django.core.files.storage import FileSystemStorage
 from django.core.files.storage import storages
+from django.db import transaction
 from django.utils.functional import cached_property
 
 
@@ -33,3 +38,22 @@ class MidiaProtegidaStorage(FileSystemStorage):
 
 def storage_midia_protegida():
     return storages["midia_protegida"]
+
+
+def apagar_midia_de_video(nome):
+    """Remove o diretório de um vídeo (original + HLS) depois do commit.
+
+    `nome` é o `video_url.name`. Usado pelo signal de exclusão de Video e pela
+    migração 0015, onde o signal não dispara (model histórico).
+    """
+    if not nome:
+        return
+    storage = storage_midia_protegida()
+    diretorio = Path(storage.path(posixpath.dirname(nome)))
+    raiz = Path(storage.path("videos"))
+    if diretorio.parent != raiz:
+        # Caminho fora do padrão videos/<uuid>/original.ext (dado antigo):
+        # apaga só o arquivo, nunca um diretório compartilhado.
+        storage.delete(nome)
+        return
+    transaction.on_commit(lambda: shutil.rmtree(diretorio, ignore_errors=True))
