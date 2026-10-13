@@ -6,6 +6,38 @@ seguem o [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.1.0] - 2026-10-13
+
+Progresso do aluno por aula e por módulo, e no máximo um vídeo por aula.
+Tem migrations: a de #234 apaga os vídeos extras (e os arquivos deles) das
+aulas com mais de um vídeo.
+
+### Adicionado
+
+- Progresso do aluno por aula e por módulo (#223). Numa aula com vídeo, o
+  progresso é o ponto mais avançado assistido sobre a duração do vídeo, e a
+  aula conclui ao atingir o limiar configurável na nova aba "Conteúdos" do
+  painel de configurações (padrão 90%). Reabrir a aula retoma de onde o aluno
+  parou. Aula sem vídeo é marcada como concluída pelo botão "Marcar como
+  concluída". O % do módulo é aulas concluídas sobre aulas liberadas.
+- Indicadores de progresso na página de estudo, em "Meus conteúdos", no
+  detalhe do módulo e no perfil (card de % real, % em "Continuar estudando" e
+  progresso por módulo).
+- A duração do vídeo é lida pelo `ffprobe` na geração do HLS. Vídeos
+  processados antes disso passam a ter duração ao usar "Gerar o HLS de novo"
+  no admin; até lá, as aulas deles são concluídas pelo botão.
+
+### Alterado
+
+- Cada aula tem no máximo um vídeo. Enviar um vídeo na edição da aula
+  substitui o atual, em vez de adicionar outro que o aluno não via. Na
+  migração, aulas com mais de um vídeo ficam com o mais recente, e os
+  arquivos dos outros são apagados (#234).
+
+### Corrigido
+
+- O ícone de vídeo nas aulas da página do módulo nunca aparecia (#234).
+
 ## [1.0.2] - 2026-10-13
 
 Só testes; nenhuma mudança no sistema em execução. Leva a correção para a
@@ -97,7 +129,8 @@ Vendas com integração de pagamentos. Notas em
 
 Controle de permissões, configurações de banco e dependências.
 
-[Não lançado]: https://github.com/fireb1rdz/gnp_lms/compare/v1.0.2...develop
+[Não lançado]: https://github.com/fireb1rdz/gnp_lms/compare/v1.1.0...develop
+[1.1.0]: https://github.com/fireb1rdz/gnp_lms/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/fireb1rdz/gnp_lms/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/fireb1rdz/gnp_lms/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/fireb1rdz/gnp_lms/compare/v0.2.0...v1.0.0

@@ -1,3 +1,4 @@
+import math
 import mimetypes
 import posixpath
 import re
@@ -8,8 +9,10 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.http import Http404
 from django.http import HttpResponse
+from django.http import HttpResponseBadRequest
 from django.contrib.auth.mixins import PermissionRequiredMixin
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.utils.decorators import method_decorator
 from django.utils.text import slugify
 from gnp_lms.conteudos.mixins import ModuloUsuarioLiberadoMixin
 from gnp_lms.conteudos.mixins import AulaUsuarioLiberadoMixin
@@ -25,6 +28,8 @@ from django.views.generic import DetailView
 from django.views.generic import ListView
 from django.views.generic import TemplateView
 from django.views.generic import UpdateView
+from django.views.generic import View
+from django_ratelimit.decorators import ratelimit
 
 from gnp_lms.conteudos.forms import ArquivoForm
 from gnp_lms.conteudos.forms import AulaForm
@@ -39,10 +44,17 @@ from gnp_lms.conteudos.models import Aula
 from gnp_lms.conteudos.models import Video
 from gnp_lms.conteudos.models import Arquivo
 from gnp_lms.conteudos.models import AulaArquivo
+from gnp_lms.conteudos.models import AulaUsuario
 from gnp_lms.conteudos.models import Modulo
 from gnp_lms.conteudos.models import ModuloArquivo
 from gnp_lms.conteudos.models import ModuloUsuario
 from gnp_lms.conteudos.models import Pacote
+from gnp_lms.conteudos.models import Progresso
+from gnp_lms.conteudos.progresso import anotar_progresso_aulas
+from gnp_lms.conteudos.progresso import anotar_progresso_modulos
+from gnp_lms.conteudos.progresso import marcar_concluida
+from gnp_lms.conteudos.progresso import registrar_posicao
+from gnp_lms.conteudos.progresso import video_mensuravel
 from gnp_lms.core.mixins import MensagemFormInvalidoMixin
 from gnp_lms.core.mixins import MensagemSucessoMixin
 
@@ -95,10 +107,16 @@ class ModuloDetalharView(DetailView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        aulas = self.object.aulas.select_related("video").order_by("pk")
+        context["aulas"] = aulas
         if self.request.user.is_authenticated:
+            context["aulas"] = anotar_progresso_aulas(aulas, self.request.user)
             context["aulas_do_usuario"] = self.object.aulas.filter(
                 aulas_usuarios__usuario=self.request.user,
             )
+            context["progresso_modulo"] = anotar_progresso_modulos(
+                Modulo.objects.filter(pk=self.object.pk), self.request.user
+            ).get()
             context["possui_modulo"] = self.request.user.is_superuser or (
                 ModuloUsuario.objects.filter(
                     usuario=self.request.user,
@@ -195,15 +213,17 @@ class MeusConteudosView(LoginRequiredMixin, TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         usuario = self.request.user
-        context["modulos"] = (
+        context["modulos"] = anotar_progresso_modulos(
             Modulo.objects.filter(usuarios_liberados__usuario=usuario)
             .distinct()
-            .order_by("nome")
+            .order_by("nome"),
+            usuario,
         )
-        context["aulas"] = (
+        context["aulas"] = anotar_progresso_aulas(
             Aula.objects.filter(aulas_usuarios__usuario=usuario)
             .select_related("modulo")
-            .order_by("modulo__nome", "modulo_id", "pk")
+            .order_by("modulo__nome", "modulo_id", "pk"),
+            usuario,
         )
         context["arquivos"] = (
             Arquivo.objects.filter(usuarios_liberados__usuario=usuario)
@@ -226,6 +246,70 @@ class AulaUsuarioEstudarView(LoginRequiredMixin, AulaUsuarioLiberadoMixin, Detai
     template_name = "conteudos/aula_usuario_estudar.html"
     context_object_name = "aula"
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        aula = self.object
+        usuario = self.request.user
+        context["aulas_do_modulo"] = anotar_progresso_aulas(
+            aula.modulo.aulas.select_related("video").order_by("pk"), usuario
+        )
+        # O superuser assiste qualquer aula, mas só registra progresso nas
+        # que possui.
+        context["registra_progresso"] = AulaUsuario.objects.filter(
+            usuario=usuario, aula=aula
+        ).exists()
+        context["progresso"] = Progresso.objects.filter(
+            usuario=usuario, aula=aula
+        ).first()
+        context["video_mensuravel"] = video_mensuravel(aula)
+        return context
+
+
+def _aula_do_usuario(request, pk):
+    return get_object_or_404(
+        Aula.objects.select_related("video"),
+        pk=pk,
+        aulas_usuarios__usuario=request.user,
+    )
+
+
+@method_decorator(
+    ratelimit(key="user", rate="30/m", method="POST", block=True), name="post"
+)
+class AulaProgressoRegistrarView(LoginRequiredMixin, View):
+    """Recebe a posição do player (progresso_aula.js), em segundos."""
+
+    def post(self, request, pk):
+        aula = _aula_do_usuario(request, pk)
+        try:
+            posicao = float(request.POST.get("posicao", ""))
+        except ValueError:
+            posicao = math.nan
+        if not math.isfinite(posicao):
+            return HttpResponseBadRequest()
+        try:
+            registrar_posicao(request.user, aula, int(posicao))
+        except ValueError:  # aula sem vídeo mensurável
+            return HttpResponseBadRequest()
+        return HttpResponse(status=204)
+
+
+@method_decorator(
+    ratelimit(key="user", rate="10/m", method="POST", block=True), name="post"
+)
+class AulaConcluirView(LoginRequiredMixin, View):
+    """Conclusão manual de aula sem vídeo mensurável."""
+
+    def post(self, request, pk):
+        aula = _aula_do_usuario(request, pk)
+        try:
+            marcar_concluida(request.user, aula)
+        except ValueError:
+            messages.error(request, "Esta aula é concluída assistindo ao vídeo.")
+        else:
+            messages.success(request, "Aula marcada como concluída.")
+        return redirect("conteudos:aula_usuario_estudar", pk=aula.pk)
+
 
 class AulaListarAdminView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
     model = Aula
@@ -241,8 +325,11 @@ class AulaDetalharView(LoginRequiredMixin, AulaUsuarioLiberadoMixin, DetailView)
 
 
 def _salvar_video_enviado(aula, request):
+    """Um vídeo enviado substitui o atual da aula (há no máximo um)."""
     video = request.FILES.get("video")
     if video:
+        # Os arquivos (original e HLS) do antigo saem no post_delete de Video.
+        Video.objects.filter(aula=aula).delete()
         Video.objects.create(aula=aula, nome=video.name, video_url=video)
 
 
@@ -284,7 +371,6 @@ class AulaUpdateView(
         initial = super().get_initial()
         aula = self.get_object()
         initial["arquivos"] = aula.arquivos.all()
-        initial["video"] = aula.videos.first() if aula.videos.exists() else None
         return initial
 
     def form_valid(self, form):
@@ -316,14 +402,9 @@ class AulaUpdateView(
                     AulaArquivo(aula=self.object, arquivo=arquivo_criado)
                 )
             AulaArquivo.objects.bulk_create(aulas_arquivos_lista)
-        videos_remover_ids = self.request.POST.getlist("videos_remover")
-        if videos_remover_ids:
-            videos_remover = Video.objects.filter(
-                pk__in=videos_remover_ids,
-                aula=self.object,
-            )
+        if self.request.POST.get("video_remover"):
             # Os arquivos (original e HLS) saem no post_delete de Video.
-            videos_remover.delete()
+            Video.objects.filter(aula=self.object).delete()
         _salvar_video_enviado(self.object, self.request)
         return response
 

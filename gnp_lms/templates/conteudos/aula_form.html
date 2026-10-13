@@ -43,25 +43,25 @@
         </div>
         <div class="mb-3">
           <label class="form-label">{% translate "Vídeo cadastrado" %}</label>
-          {% if object.videos.all %}
+          {% if object.video %}
             <ul class="list-group mb-2">
-              {% for video in object.videos.all %}
-                <li class="list-group-item d-flex justify-content-between align-items-center">
-                  <div class="form-check mb-0">
-                    <input class="form-check-input"
-                           type="checkbox"
-                           name="videos_remover"
-                           value="{{ video.pk }}"
-                           id="remover_video_{{ video.pk }}" />
-                    <label class="form-check-label" for="remover_video_{{ video.pk }}">
-                      {{ video.nome }}
-                      <span class="badge {% if video.hls_pronto %}bg-success{% elif video.status_hls == 'ERRO' %}bg-danger{% else %}bg-secondary{% endif %} ms-1">{{ video.get_status_hls_display }}</span>
-                    </label>
-                  </div>
-                </li>
-              {% endfor %}
+              <li class="list-group-item d-flex justify-content-between align-items-center">
+                <div class="form-check mb-0">
+                  <input class="form-check-input"
+                         type="checkbox"
+                         name="video_remover"
+                         value="1"
+                         id="remover_video" />
+                  <label class="form-check-label" for="remover_video">
+                    {{ object.video.nome }}
+                    <span class="badge {% if object.video.hls_pronto %}bg-success{% elif object.video.status_hls == 'ERRO' %}bg-danger{% else %}bg-secondary{% endif %} ms-1">{{ object.video.get_status_hls_display }}</span>
+                  </label>
+                </div>
+              </li>
             </ul>
-            <p class="form-text">{% translate "Marque os vídeos que deseja excluir ao salvar." %}</p>
+            <p class="form-text">
+              {% translate "Marque para excluir o vídeo ao salvar. Enviar um vídeo novo substitui o atual." %}
+            </p>
           {% else %}
             <p class="text-muted">{% translate "Nenhum vídeo cadastrado." %}</p>
           {% endif %}

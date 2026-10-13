@@ -111,7 +111,7 @@ class VideoAdmin(admin.ModelAdmin):
         "data_atualizacao",
     ]
     list_filter = ["status_hls"]
-    readonly_fields = ["status_hls"]
+    readonly_fields = ["status_hls", "duracao_segundos"]
     search_fields = ["nome"]
     ordering = ["data_atualizacao"]
     actions = ["reprocessar_hls"]
@@ -142,8 +142,9 @@ class ProgressoAdmin(admin.ModelAdmin):
     list_display = [
         "usuario",
         "aula",
+        "percentual",
         "concluido",
-        "data_criacao",
+        "data_atualizacao",
         "data_conclusao",
     ]
     list_filter = ["concluido"]
