@@ -2,10 +2,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import importlib
 import types
 
 import django_ratelimit.core
 import pytest
+from django.apps import apps
 from django.core.cache import cache
 
 from gnp_lms.usuarios.tests.factories import UsuarioFactory
@@ -18,6 +20,24 @@ if TYPE_CHECKING:
 def _media_storage(settings, tmpdir) -> None:
     settings.MEDIA_ROOT = tmpdir.strpath
     settings.MIDIA_PROTEGIDA_ROOT = tmpdir.join("midia_protegida").strpath
+
+
+@pytest.fixture(scope="session")
+def django_db_setup(django_db_setup, django_db_blocker) -> None:
+    """Recria a agenda do beat que as migrations 0006/0007 de pagamentos
+    gravam. O flush no fim de um teste `transaction=True` apaga essas linhas,
+    e com `--reuse-db` as migrations não rodam de novo na execução seguinte
+    (#236). Num banco novo as linhas já existem e o `get_or_create` das
+    migrations não muda nada."""
+    with django_db_blocker.unblock():
+        for migration in (
+            "0006_agendar_reconciliacoes",
+            "0007_agendar_cancelamento_pedidos",
+        ):
+            modulo = importlib.import_module(
+                f"gnp_lms.pagamentos.migrations.{migration}"
+            )
+            modulo.agendar(apps, None)
 
 
 @pytest.fixture
