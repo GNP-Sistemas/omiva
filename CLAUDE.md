@@ -19,7 +19,10 @@ Código inline nos templates é bloqueado em silêncio pelo navegador. Por isso:
 - Comportamentos genéricos ligados por `data-*` (ex.: `data-confirmar-remocao`,
   `data-desabilitar-ao-enviar`) ficam em `gnp_lms/static/base/js/base.js`.
 - Biblioteca de terceiros servida localmente vai em
-  `gnp_lms/static/<app>/vendor/<lib>-<versao>/`.
+  `gnp_lms/static/<app>/vendor/<lib>-<versao>/`, sem editar os arquivos do
+  pacote. Se o JS termina com `//# sourceMappingURL=...`, copie também o
+  `.map`: o `collectstatic` de produção falha sem ele
+  (`gnp_lms/core/tests/test_collectstatic.py`).
 
 Exceções:
 

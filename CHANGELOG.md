@@ -6,6 +6,16 @@ seguem o [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.0.1] - 2026-10-13
+
+### Corrigido
+
+- O `collectstatic` de produção falhava porque o `hls.light.min.js`
+  vendorizado referencia `hls.light.min.js.map`, que não tinha sido copiado.
+  O container do Django não subia. Adicionado o `.map` original do
+  `hls.js@1.7.3` e um teste que roda o `collectstatic` com o storage de
+  produção.
+
 ## [1.0.0] - 2026-10-13
 
 Primeira versão estável. Reúne tudo o que foi para a `main` desde a v0.2.0.
@@ -75,7 +85,8 @@ Vendas com integração de pagamentos. Notas em
 
 Controle de permissões, configurações de banco e dependências.
 
-[Não lançado]: https://github.com/fireb1rdz/gnp_lms/compare/v1.0.0...develop
+[Não lançado]: https://github.com/fireb1rdz/gnp_lms/compare/v1.0.1...develop
+[1.0.1]: https://github.com/fireb1rdz/gnp_lms/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/fireb1rdz/gnp_lms/compare/v0.2.0...v1.0.0
 [0.2.0]: https://github.com/fireb1rdz/gnp_lms/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/fireb1rdz/gnp_lms/releases/tag/v0.1.0
