@@ -17,6 +17,18 @@ seguem o [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 - O ícone de vídeo nas aulas da página do módulo nunca aparecia (#234).
 
+## [1.0.2] - 2026-10-13
+
+Só testes; nenhuma mudança no sistema em execução. Leva a correção para a
+`main`, de onde saem os hotfixes.
+
+### Corrigido
+
+- Testes de rate limit intermitentes: as requisições de um teste podiam
+  cruzar a virada da janela fixa do `django-ratelimit`, e o contador zerava
+  no meio. Uma fixture compartilhada congela o relógio do `django-ratelimit`
+  durante esses testes (#230).
+
 ## [1.0.1] - 2026-10-13
 
 ### Corrigido
@@ -96,7 +108,8 @@ Vendas com integração de pagamentos. Notas em
 
 Controle de permissões, configurações de banco e dependências.
 
-[Não lançado]: https://github.com/fireb1rdz/gnp_lms/compare/v1.0.1...develop
+[Não lançado]: https://github.com/fireb1rdz/gnp_lms/compare/v1.0.2...develop
+[1.0.2]: https://github.com/fireb1rdz/gnp_lms/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/fireb1rdz/gnp_lms/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/fireb1rdz/gnp_lms/compare/v0.2.0...v1.0.0
 [0.2.0]: https://github.com/fireb1rdz/gnp_lms/compare/v0.1.0...v0.2.0
