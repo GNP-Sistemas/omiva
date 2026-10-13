@@ -7,6 +7,7 @@ from gnp_lms.conteudos.models import Aula
 from gnp_lms.conteudos.models import AulaUsuario
 from gnp_lms.conteudos.models import ModuloUsuario
 from gnp_lms.conteudos.models import Video
+from gnp_lms.conteudos.progresso import zerar_posicoes_da_aula
 from gnp_lms.conteudos.storage import apagar_midia_de_video
 
 
@@ -48,3 +49,9 @@ def apagar_midia_do_video(sender, instance, **kwargs):
     """Remove o diretório do vídeo (original + HLS) junto com o registro,
     inclusive quando ele cai em cascata com a aula."""
     apagar_midia_de_video(instance.video_url.name)
+
+
+@receiver(post_delete, sender=Video)
+def zerar_progresso_do_video(sender, instance, **kwargs):
+    """Vídeo removido ou trocado: as posições gravadas eram dele."""
+    zerar_posicoes_da_aula(instance.aula_id)

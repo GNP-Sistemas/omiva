@@ -6,7 +6,9 @@ from gnp_lms.conteudos.views import ArquivoCriarView
 from gnp_lms.conteudos.views import ArquivoExcluirView
 from gnp_lms.conteudos.views import ArquivoListarAdminView
 from gnp_lms.conteudos.views import MeusConteudosView
+from gnp_lms.conteudos.views import AulaConcluirView
 from gnp_lms.conteudos.views import AulaCriarView
+from gnp_lms.conteudos.views import AulaProgressoRegistrarView
 from gnp_lms.conteudos.views import AulaExcluirView
 from gnp_lms.conteudos.views import AulaListarAdminView
 from gnp_lms.conteudos.views import AulaUsuarioEstudarView
@@ -61,6 +63,12 @@ urlpatterns = [
     path(
         "aulas/<int:pk>/", AulaUsuarioEstudarView.as_view(), name="aula_usuario_estudar"
     ),
+    path(
+        "aulas/<int:pk>/progresso/",
+        AulaProgressoRegistrarView.as_view(),
+        name="aula_progresso",
+    ),
+    path("aulas/<int:pk>/concluir/", AulaConcluirView.as_view(), name="aula_concluir"),
     path(
         "aulas/videos/<int:pk>/playlist.m3u8",
         playlist_hls,

@@ -299,6 +299,19 @@ class TestUsuarioDetalharAdminView:
         assert consultado.email in conteudo
         assert reverse("usuarios:usuario_listar_admin") in conteudo
 
+    def test_mostra_o_progresso_por_modulo_do_usuario_consultado(
+        self, user: Usuario, client
+    ):
+        client.force_login(_com_permissao(user, "view_usuario"))
+        aula_usuario = AulaUsuarioFactory.create(usuario=UsuarioFactory.create())
+
+        response = client.get(self._url(aula_usuario.usuario))
+
+        conteudo = response.content.decode()
+        assert "Progresso por módulo" in conteudo
+        assert aula_usuario.aula.modulo.nome in conteudo
+        assert "0 de 1 aula concluída" in conteudo
+
     def test_nao_mostra_acoes_da_conta(self, user: Usuario, client):
         client.force_login(_com_permissao(user, "view_usuario"))
         consultado = UsuarioFactory.create()

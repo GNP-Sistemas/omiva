@@ -24,6 +24,7 @@ from django.forms import modelformset_factory
 from django_celery_beat.models import IntervalSchedule
 from django_celery_beat.models import PeriodicTask
 
+from gnp_lms.core.models import ConfiguracaoConteudos
 from gnp_lms.core.models import ConfiguracaoSistema
 from gnp_lms.core.models import ConfiguracaoVendas
 
@@ -198,5 +199,10 @@ registrar_aba(
 )
 registrar_aba(
     AbaConfiguracao(slug="vendas", titulo="Vendas", ordem=20, modelo=ConfiguracaoVendas)
+)
+registrar_aba(
+    AbaConfiguracao(
+        slug="conteudos", titulo="Conteúdos", ordem=30, modelo=ConfiguracaoConteudos
+    )
 )
 registrar_aba(AbaTarefas())

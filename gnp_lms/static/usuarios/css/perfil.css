@@ -46,12 +46,6 @@
   line-height: 1.1;
 }
 
-.perfil-progresso {
-  width: 100%;
-  height: 0.5rem;
-  accent-color: var(--brand-color);
-}
-
 /* Telas do allauth no perfil (allauth/layouts/manage.html): o conteúdo vem
    solto dentro do card, sem card-body. */
 .perfil-gerenciar {

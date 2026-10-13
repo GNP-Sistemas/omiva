@@ -11,6 +11,7 @@
   <script defer
           src="{% static 'conteudos/vendor/hls.js-1.7.3/hls.light.min.js' %}"></script>
   <script defer src="{% static 'conteudos/js/player_hls.js' %}"></script>
+  <script defer src="{% static 'conteudos/js/progresso_aula.js' %}"></script>
   <script defer src="{% static 'conteudos/js/marca_dagua.js' %}"></script>
 {% endblock javascript %}
 {% block title %}
@@ -44,7 +45,8 @@
                    data-marca-email="{{ request.user.email }}"
                    data-marca-usuario="{{ request.user.pk }}"
                    data-marca-inicio="{% now "U" %}"
-                   data-marca-fuso="{{ fuso }}">
+                   data-marca-fuso="{{ fuso }}"
+                   {% if registra_progresso and video_mensuravel %}data-progresso-url="{% url 'conteudos:aula_progresso' aula.pk %}" data-progresso-posicao="{{ progresso.posicao_segundos|default:0 }}" data-progresso-csrf="{{ csrf_token }}"{% endif %}>
               {% translate "Seu navegador não suporta a reprodução de vídeo." %}
             </video>
             <button type="button"
@@ -71,6 +73,18 @@
       </div>
       <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-2">
         <h1 class="h3 mb-0">{{ aula.nome }}</h1>
+        {% if progresso.concluido %}
+          <span class="badge text-bg-success align-self-center"><i class="bi bi-check-circle-fill me-1"></i>{% translate "Concluída" %}</span>
+        {% elif registra_progresso and not video_mensuravel %}
+          <form method="post"
+                action="{% url 'conteudos:aula_concluir' aula.pk %}"
+                data-desabilitar-ao-enviar>
+            {% csrf_token %}
+            <button type="submit" class="btn btn-brand btn-sm">
+              <i class="bi bi-check2-circle me-1"></i>{% translate "Marcar como concluída" %}
+            </button>
+          </form>
+        {% endif %}
         {% if request.user.is_authenticated and request.user.is_staff %}
           <div class="d-flex gap-2">
             <a class="btn btn-outline-secondary btn-sm"
@@ -99,15 +113,24 @@
             <h2 class="h6 text-uppercase text-muted mb-0">
               <i class="bi bi-collection-play me-1"></i>{% translate "Conteúdo do módulo" %}
             </h2>
-            <span class="badge bg-light text-dark border">{{ aula.modulo.aulas.count }}</span>
+            <span class="badge bg-light text-dark border">{{ aulas_do_modulo|length }}</span>
           </div>
           <div class="list-group list-group-flush curriculo-lista">
-            {% for aula_item in aula.modulo.aulas.all %}
+            {% for aula_item in aulas_do_modulo %}
               <a href="{% url 'conteudos:aula_usuario_estudar' aula_item.pk %}"
                  class="list-group-item list-group-item-action curriculo-item d-flex align-items-center gap-2 {% if aula_item.pk == aula.pk %}active{% endif %}">
                 <i class="bi {% if aula_item.video %}bi-play-circle-fill{% else %}bi-file-earmark-text{% endif %}"></i>
                 <span class="text-truncate">{{ forloop.counter }}. {{ aula_item.nome }}</span>
-                {% if aula_item.pk == aula.pk %}<i class="bi bi-arrow-left-circle-fill ms-auto"></i>{% endif %}
+                <span class="ms-auto d-flex align-items-center gap-2 flex-shrink-0">
+                  {% if aula_item.concluida %}
+                    <i class="bi bi-check-circle-fill curriculo-concluida"
+                       title="{% translate 'Concluída' %}"></i>
+                    <span class="visually-hidden">{% translate "Concluída" %}</span>
+                  {% elif aula_item.percentual %}
+                    <span class="small">{{ aula_item.percentual }}%</span>
+                  {% endif %}
+                  {% if aula_item.pk == aula.pk %}<i class="bi bi-arrow-left-circle-fill"></i>{% endif %}
+                </span>
               </a>
             {% endfor %}
           </div>

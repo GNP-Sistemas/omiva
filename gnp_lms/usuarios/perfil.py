@@ -16,9 +16,11 @@ from django.db.models import OuterRef
 from django.db.models import Subquery
 
 from gnp_lms.conteudos.models import AulaUsuario
+from gnp_lms.conteudos.models import Modulo
 from gnp_lms.conteudos.models import ModuloUsuario
 from gnp_lms.conteudos.models import PacoteUsuario
 from gnp_lms.conteudos.models import Progresso
+from gnp_lms.conteudos.progresso import anotar_progresso_modulos
 from gnp_lms.vendas.models import Pedido
 from gnp_lms.vendas.models import PedidoHistorico
 
@@ -81,15 +83,23 @@ def continuar_estudando(usuario: Usuario) -> list[AulaUsuario]:
         AulaUsuario.objects.filter(usuario=usuario)
         .exclude(aula__in=progresso.filter(concluido=True).values("aula"))
         .annotate(
-            ultima_atividade=Subquery(
-                progresso.order_by("-data_atualizacao").values("data_atualizacao")[:1]
-            )
+            ultima_atividade=Subquery(progresso.values("data_atualizacao")[:1]),
+            percentual=Subquery(progresso.values("percentual")[:1]),
         )
         .select_related("aula__modulo")
         .order_by(F("ultima_atividade").desc(nulls_last=True), "-data_criacao")[
             :LIMITE_CONTINUAR_ESTUDANDO
         ]
     )
+
+
+def progresso_por_modulo(usuario: Usuario) -> list[Modulo]:
+    """Módulos com aula liberada para o usuário, com `aulas_liberadas` e
+    `aulas_concluidas`."""
+    modulos = Modulo.objects.filter(
+        pk__in=AulaUsuario.objects.filter(usuario=usuario).values("aula__modulo")
+    ).order_by("nome")
+    return list(anotar_progresso_modulos(modulos, usuario))
 
 
 def pedidos_recentes(usuario: Usuario) -> list[Pedido]:
@@ -126,6 +136,7 @@ def dados_perfil(usuario: Usuario) -> dict:
     return {
         "resumo": resumo_progresso(usuario),
         "continuar_estudando": continuar_estudando(usuario),
+        "progresso_modulos": progresso_por_modulo(usuario),
         "pedidos_recentes": pedidos_recentes(usuario),
         "seguranca": seguranca(usuario),
     }

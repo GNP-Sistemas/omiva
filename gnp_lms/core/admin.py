@@ -1,5 +1,6 @@
 from django.contrib import admin
 
+from gnp_lms.core.models import ConfiguracaoConteudos
 from gnp_lms.core.models import ConfiguracaoVendas
 
 
@@ -22,4 +23,9 @@ class ConfiguracaoSingletonAdmin(admin.ModelAdmin):
 
 @admin.register(ConfiguracaoVendas)
 class ConfiguracaoVendasAdmin(ConfiguracaoSingletonAdmin):
+    pass
+
+
+@admin.register(ConfiguracaoConteudos)
+class ConfiguracaoConteudosAdmin(ConfiguracaoSingletonAdmin):
     pass

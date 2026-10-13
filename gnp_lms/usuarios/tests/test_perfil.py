@@ -9,7 +9,9 @@ from django.utils import timezone
 
 from gnp_lms.conteudos.models import PacoteUsuario
 from gnp_lms.conteudos.models import Progresso
+from gnp_lms.conteudos.progresso import marcar_concluida
 from gnp_lms.conteudos.tests.factories import AulaUsuarioFactory
+from gnp_lms.conteudos.tests.factories import ModuloFactory
 from gnp_lms.conteudos.tests.factories import ModuloUsuarioFactory
 from gnp_lms.conteudos.tests.factories import PacoteFactory
 from gnp_lms.usuarios.perfil import LIMITE_CONTINUAR_ESTUDANDO
@@ -17,6 +19,7 @@ from gnp_lms.usuarios.perfil import LIMITE_PEDIDOS_RECENTES
 from gnp_lms.usuarios.perfil import ResumoProgresso
 from gnp_lms.usuarios.perfil import continuar_estudando
 from gnp_lms.usuarios.perfil import pedidos_recentes
+from gnp_lms.usuarios.perfil import progresso_por_modulo
 from gnp_lms.usuarios.perfil import resumo_progresso
 from gnp_lms.usuarios.perfil import seguranca
 from gnp_lms.usuarios.tests.factories import UsuarioFactory
@@ -98,6 +101,36 @@ class TestContinuarEstudando:
         AulaUsuarioFactory.create_batch(LIMITE_CONTINUAR_ESTUDANDO + 2, usuario=user)
 
         assert len(continuar_estudando(user)) == LIMITE_CONTINUAR_ESTUDANDO
+
+    def test_traz_o_percentual_de_cada_aula(self, user):
+        em_andamento = AulaUsuarioFactory.create(usuario=user)
+        sem_progresso = AulaUsuarioFactory.create(usuario=user)
+        Progresso.objects.create(usuario=user, aula=em_andamento.aula, percentual=40)
+
+        percentuais = {a.pk: a.percentual for a in continuar_estudando(user)}
+
+        assert percentuais == {em_andamento.pk: 40, sem_progresso.pk: None}
+
+
+class TestProgressoPorModulo:
+    def test_modulos_com_aulas_liberadas_e_conclusoes(self, user):
+        modulo_b = ModuloFactory.create(nome="B")
+        modulo_a = ModuloFactory.create(nome="A")
+        concluida = AulaUsuarioFactory.create(usuario=user, aula__modulo=modulo_a)
+        AulaUsuarioFactory.create(usuario=user, aula__modulo=modulo_a)
+        AulaUsuarioFactory.create(usuario=user, aula__modulo=modulo_b)
+        AulaUsuarioFactory.create(aula__modulo=ModuloFactory.create())
+        marcar_concluida(user, concluida.aula)
+
+        modulos = progresso_por_modulo(user)
+
+        assert [(m.nome, m.aulas_liberadas, m.aulas_concluidas) for m in modulos] == [
+            ("A", 2, 1),
+            ("B", 1, 0),
+        ]
+
+    def test_usuario_sem_aulas(self, user):
+        assert progresso_por_modulo(user) == []
 
 
 class TestPedidosRecentes:

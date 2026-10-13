@@ -462,6 +462,8 @@ class TestMarcaDaguaPlayer:
 
 class TestGerarHlsVideo:
     def _ffmpeg_falso(self, comando, **kwargs):
+        if comando[0] == "ffprobe":
+            return mock.Mock(returncode=0, stdout="361.6\n")
         destino = Path(comando[-1]).parent
         (destino / Video.PLAYLIST_HLS).write_text(PLAYLIST)
         (destino / "seg_00000.ts").write_bytes(b"ts")
@@ -481,10 +483,39 @@ class TestGerarHlsVideo:
         assert storage.exists(f"{video.diretorio_hls}/{Video.PLAYLIST_HLS}")
         diretorio = Path(storage.path(video.diretorio_hls))
         assert diretorio.stat().st_mode & 0o777 == 0o755
-        comando = run.call_args.args[0]
+        comando = run.call_args_list[0].args[0]
         assert comando[:4] == ["nice", "-n", "10", "ffmpeg"]
         assert storage.path(video.video_url.name) in comando
         assert "scale=-2:min(720\\,ih)" in comando
+
+    def test_grava_a_duracao_lida_pelo_ffprobe(self):
+        video = VideoFactory()
+
+        with mock.patch.object(
+            tasks.subprocess, "run", side_effect=self._ffmpeg_falso
+        ) as run:
+            tasks.gerar_hls_video(video.pk)
+
+        video.refresh_from_db()
+        assert video.duracao_segundos == 362
+        ffprobe = run.call_args_list[-1].args[0]
+        assert ffprobe[0] == "ffprobe"
+        assert ffprobe[-1] == storage_midia_protegida().path(video.video_url.name)
+
+    def test_falha_do_ffprobe_deixa_o_video_pronto_sem_duracao(self):
+        video = VideoFactory()
+
+        def run(comando, **kwargs):
+            if comando[0] == "ffprobe":
+                raise tasks.subprocess.CalledProcessError(1, "ffprobe")
+            return self._ffmpeg_falso(comando, **kwargs)
+
+        with mock.patch.object(tasks.subprocess, "run", side_effect=run):
+            tasks.gerar_hls_video(video.pk)
+
+        video.refresh_from_db()
+        assert video.status_hls == Video.StatusHLS.PRONTO
+        assert video.duracao_segundos is None
 
     def test_reprocessar_substitui_o_hls_anterior(self):
         video = VideoFactory()
