@@ -69,6 +69,32 @@ def _comando_ffmpeg(origem, destino):
     ]
 
 
+def _duracao_segundos(origem):
+    """Duração do vídeo pelo ffprobe, ou None se não der para ler. Sem ela o
+    vídeo toca normalmente; só o percentual de progresso fica sem cálculo."""
+    try:
+        resultado = subprocess.run(  # noqa: S603
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "default=noprint_wrappers=1:nokey=1",
+                str(origem),
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        return round(float(resultado.stdout))
+    except (OSError, subprocess.SubprocessError, ValueError) as erro:
+        logger.warning("Falha ao ler a duração do vídeo %s: %s", origem, erro)
+        return None
+
+
 # Transcodificar uma aula longa leva bem mais que o limite global de 5 min
 # do Celery (config/settings/base.py), daí os limites próprios. Sem
 # acks_late: com o Redis, uma task não confirmada em 1 h (visibility_timeout)
@@ -112,4 +138,6 @@ def gerar_hls_video(video_id):
         Video.objects.filter(pk=video.pk).update(status_hls=Video.StatusHLS.ERRO)
         return
 
-    Video.objects.filter(pk=video.pk).update(status_hls=Video.StatusHLS.PRONTO)
+    Video.objects.filter(pk=video.pk).update(
+        status_hls=Video.StatusHLS.PRONTO, duracao_segundos=_duracao_segundos(origem)
+    )

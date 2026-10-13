@@ -424,6 +424,9 @@ class Video(models.Model):
         nome (str): Nome do vídeo
         video_url (FileField): Path do vídeo original
         status_hls (str): Situação da geração do HLS
+        duracao_segundos (int): Duração lida pelo ffprobe na geração do HLS.
+            Vazia em vídeos processados antes dela existir ou se o ffprobe
+            falhar; "Gerar o HLS de novo" no admin a preenche
         data_criacao (datetime): Data de criação do vídeo
         data_atualizacao (datetime): Data de atualização do vídeo
     """
@@ -450,6 +453,9 @@ class Video(models.Model):
         choices=StatusHLS.choices,
         default=StatusHLS.PENDENTE,
         verbose_name="Status do HLS",
+    )
+    duracao_segundos = models.PositiveIntegerField(
+        null=True, blank=True, verbose_name="Duração (segundos)"
     )
     data_criacao = models.DateTimeField(auto_now_add=True)
     data_atualizacao = models.DateTimeField(auto_now=True)
@@ -529,6 +535,20 @@ class PacoteUsuario(models.Model):
 
 
 class Progresso(models.Model):
+    """Progresso de um usuário numa aula (issue #223).
+
+    Attributes:
+        posicao_segundos (int): Último ponto do vídeo informado pelo player,
+            de onde a aula é retomada. Pode voltar.
+        posicao_maxima_segundos (int): Ponto mais avançado já atingido. Só
+            cresce.
+        percentual (int): posicao_maxima_segundos sobre a duração do vídeo,
+            de 0 a 100. Só cresce. Zera, junto com as posições, quando o vídeo
+            da aula é trocado ou removido.
+        concluido (bool): Atingiu o limiar de ConfiguracaoConteudos, ou foi
+            marcada à mão (aula sem vídeo). Nunca é desfeito.
+    """
+
     usuario = models.ForeignKey(
         Usuario,
         on_delete=models.CASCADE,
@@ -539,10 +559,20 @@ class Progresso(models.Model):
         on_delete=models.CASCADE,
         related_name="progresso",
     )
+    posicao_segundos = models.PositiveIntegerField(default=0)
+    posicao_maxima_segundos = models.PositiveIntegerField(default=0)
+    percentual = models.PositiveSmallIntegerField(default=0)
     concluido = models.BooleanField(default=False)
     data_criacao = models.DateTimeField(auto_now_add=True)
     data_atualizacao = models.DateTimeField(auto_now=True)
     data_conclusao = models.DateTimeField(blank=True, null=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["usuario", "aula"], name="progresso_unico_por_usuario_aula"
+            )
+        ]
 
     def __str__(self):
         return f"""{self.usuario.nome} - {self.aula.nome} - {

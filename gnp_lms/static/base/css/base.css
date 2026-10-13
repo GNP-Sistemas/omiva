@@ -133,3 +133,10 @@ body.modal-open {
   margin-top: 4rem;
   z-index: 1090;
 }
+
+/* Barra de progresso de aulas e módulos (issue #223). */
+.progresso-barra {
+  width: 100%;
+  height: 0.5rem;
+  accent-color: var(--brand-color);
+}

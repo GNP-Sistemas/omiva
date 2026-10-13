@@ -94,3 +94,7 @@ body.aula-tela-cheia-ativa {
 .curriculo-item .bi-play-circle-fill {
     font-size: 0.85rem;
 }
+
+.curriculo-concluida {
+    color: var(--bs-success);
+}

@@ -92,7 +92,7 @@ class TestPainel:
 
         slugs = [item["aba"].slug for item in response.context["abas"]]
         assert response.status_code == HTTPStatus.OK
-        assert slugs[:3] == ["sistema", "vendas", "tarefas"]
+        assert slugs[:4] == ["sistema", "vendas", "conteudos", "tarefas"]
         assert response.context["abas"][0]["ativa"]
 
     def test_aba_da_url_fica_selecionada(self, client, superusuario):

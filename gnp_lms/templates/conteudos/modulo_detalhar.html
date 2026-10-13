@@ -56,9 +56,12 @@
     </div>
   </div>
   <h2 id="aulas" class="h4 mb-3">{% translate "Aulas" %}</h2>
-  {% if modulo.aulas.all %}
+  {% if progresso_modulo.aulas_liberadas %}
+    <div class="mb-3">{% include "conteudos/partials/_progresso_modulo.html" with modulo=progresso_modulo %}</div>
+  {% endif %}
+  {% if aulas %}
     <div class="list-group">
-      {% for aula in modulo.aulas.all %}
+      {% for aula in aulas %}
         <div class="list-group-item d-flex justify-content-between align-items-center">
           <div>
             <i class="bi {% if aula.video %}bi-play-circle-fill text-brand{% else %}bi-file-earmark-text{% endif %} me-2"></i>
@@ -68,6 +71,11 @@
           <div>
             {% if aula.arquivos.all %}
               <span class="badge bg-light text-dark border">{{ aula.arquivos.count }} {% translate "arquivo(s)" %}</span>
+            {% endif %}
+            {% if aula.concluida %}
+              <span class="badge text-bg-success"><i class="bi bi-check-circle-fill me-1"></i>{% translate "Concluída" %}</span>
+            {% elif aula.percentual %}
+              <span class="badge bg-light text-dark border">{{ aula.percentual }}%</span>
             {% endif %}
             {% if user.is_authenticated and aula in aulas_do_usuario %}
               <a class="btn btn-outline-primary btn-sm"

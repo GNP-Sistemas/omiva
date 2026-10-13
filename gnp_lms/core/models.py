@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+from django.core.validators import MaxValueValidator
 from django.core.validators import MinValueValidator
 from django.core.validators import RegexValidator
 from django.db import models
@@ -180,3 +181,31 @@ class ConfiguracaoVendas(ConfiguracaoSingleton):
 
     def __str__(self):
         return "Configurações de vendas"
+
+
+class ConfiguracaoConteudos(ConfiguracaoSingleton):
+    """Configurações do app de conteúdos, editáveis pelo admin.
+
+    Attributes:
+        limiar_concluir_aula (int): Percentual do vídeo, a partir do qual a
+            aula conta como concluída. Mudar o valor não desfaz conclusões já
+            registradas.
+    """
+
+    limiar_concluir_aula = models.PositiveSmallIntegerField(
+        default=90,
+        validators=[MinValueValidator(1), MaxValueValidator(100)],
+        verbose_name="Limiar para concluir a aula (%)",
+        help_text=(
+            "Percentual do vídeo que o aluno precisa atingir para a aula contar "
+            "como concluída. Vale daqui em diante: aulas já concluídas "
+            "continuam concluídas."
+        ),
+    )
+
+    class Meta:
+        verbose_name = "Configuração de conteúdos"
+        verbose_name_plural = "Configurações de conteúdos"
+
+    def __str__(self):
+        return "Configurações de conteúdos"
