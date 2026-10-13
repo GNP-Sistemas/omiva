@@ -6,6 +6,12 @@ seguem o [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.1.0] - 2026-10-13
+
+Progresso do aluno por aula e por módulo, e no máximo um vídeo por aula.
+Tem migrations: a de #234 apaga os vídeos extras (e os arquivos deles) das
+aulas com mais de um vídeo.
+
 ### Adicionado
 
 - Progresso do aluno por aula e por módulo (#223). Numa aula com vídeo, o
@@ -123,7 +129,8 @@ Vendas com integração de pagamentos. Notas em
 
 Controle de permissões, configurações de banco e dependências.
 
-[Não lançado]: https://github.com/fireb1rdz/gnp_lms/compare/v1.0.2...develop
+[Não lançado]: https://github.com/fireb1rdz/gnp_lms/compare/v1.1.0...develop
+[1.1.0]: https://github.com/fireb1rdz/gnp_lms/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/fireb1rdz/gnp_lms/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/fireb1rdz/gnp_lms/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/fireb1rdz/gnp_lms/compare/v0.2.0...v1.0.0
