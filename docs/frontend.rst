@@ -68,8 +68,38 @@ Exceções
   O valor vem do banco e não cabe num arquivo estático, então o bloco carrega o
   nonce da CSP. Use esse recurso só para valor dinâmico de CSS.
 
+A política
+----------------------------------------------------------------------
+
+Fica em ``CSP_POLITICA`` (``config/settings/base.py``) e é aplicada pelo
+middleware de CSP nativo do Django. Para liberar uma origem nova (um CDN, um
+provedor de pagamento), acrescente-a na diretiva certa ali, com um comentário
+dizendo o motivo.
+
+O modo vem da variável de ambiente ``DJANGO_CSP_MODO``:
+
+- ``report-only`` (padrão): envia ``Content-Security-Policy-Report-Only``. Nada
+  é bloqueado; o navegador só relata as violações.
+- ``enforce``: envia ``Content-Security-Policy`` e o navegador bloqueia.
+- ``off``: não envia header.
+
+As violações chegam em ``/csp-relatorio/`` e são registradas no log como
+``Violação de CSP: diretiva=... bloqueado=... página=...``. Em desenvolvimento
+elas também aparecem no console do navegador.
+
+Rollout
+~~~~~~~
+
+1. Subir em ``report-only`` e exercitar os fluxos principais por alguns dias:
+   login (com 2FA), catálogo, carrinho, checkout com cartão e com 3D Secure,
+   player de aula, área do aluno, forms de conteúdo e de promoção, e o admin.
+2. Corrigir cada violação legítima que aparecer no log.
+3. Com o log limpo, trocar para ``DJANGO_CSP_MODO=enforce``, primeiro em
+   homologação e depois em produção.
+
 Verificação
 ----------------------------------------------------------------------
 
 ``gnp_lms/core/tests/test_templates_sem_inline.py`` varre os templates e falha
-se encontrar alguma violação.
+se encontrar alguma violação. ``gnp_lms/core/tests/test_csp.py`` cobre a
+política, os modos e a view de relatório.

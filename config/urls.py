@@ -6,6 +6,7 @@ from django.urls import path
 from django.views import defaults as default_views
 from django.views.generic import RedirectView
 
+from gnp_lms.core.views import csp_relatorio
 from gnp_lms.usuarios.urls_perfil import ROTAS_ANTIGAS_CONTAS
 
 urlpatterns = [
@@ -33,6 +34,7 @@ urlpatterns = [
     path("vendas/", include("gnp_lms.vendas.urls")),
     path("pagamentos/", include("gnp_lms.pagamentos.urls")),
     path("sistema/", include("gnp_lms.core.urls")),
+    path(settings.CSP_URL_RELATORIO.lstrip("/"), csp_relatorio, name="csp_relatorio"),
     # Media files
     *static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT),
 ]
