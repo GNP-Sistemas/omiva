@@ -6,6 +6,17 @@ seguem o [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Alterado
+
+- Cada aula tem no máximo um vídeo. Enviar um vídeo na edição da aula
+  substitui o atual, em vez de adicionar outro que o aluno não via. Na
+  migração, aulas com mais de um vídeo ficam com o mais recente, e os
+  arquivos dos outros são apagados (#234).
+
+### Corrigido
+
+- O ícone de vídeo nas aulas da página do módulo nunca aparecia (#234).
+
 ## [1.0.2] - 2026-10-13
 
 Só testes; nenhuma mudança no sistema em execução. Leva a correção para a

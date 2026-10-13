@@ -31,7 +31,7 @@
   <div class="row g-4">
     <div class="col-lg-8">
       <div class="aula-video-wrapper mb-3">
-        {% with video=aula.videos.first %}
+        {% with video=aula.video %}
           {% if video.hls_pronto %}
             {% get_current_timezone as fuso %}
             <video class="aula-video"
@@ -105,7 +105,7 @@
             {% for aula_item in aula.modulo.aulas.all %}
               <a href="{% url 'conteudos:aula_usuario_estudar' aula_item.pk %}"
                  class="list-group-item list-group-item-action curriculo-item d-flex align-items-center gap-2 {% if aula_item.pk == aula.pk %}active{% endif %}">
-                <i class="bi {% if aula_item.videos.exists %}bi-play-circle-fill{% else %}bi-file-earmark-text{% endif %}"></i>
+                <i class="bi {% if aula_item.video %}bi-play-circle-fill{% else %}bi-file-earmark-text{% endif %}"></i>
                 <span class="text-truncate">{{ forloop.counter }}. {{ aula_item.nome }}</span>
                 {% if aula_item.pk == aula.pk %}<i class="bi bi-arrow-left-circle-fill ms-auto"></i>{% endif %}
               </a>

@@ -16,6 +16,8 @@ from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
+from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
 from django.test import override_settings
 from django.urls import reverse
 
@@ -537,6 +539,78 @@ class TestSinaisVideo:
             video.aula.delete()
 
         assert not diretorio.exists()
+
+
+class TestAulaAtualizarViewVideo:
+    def test_video_enviado_substitui_o_atual_e_apaga_a_midia(
+        self, admin_client, django_capture_on_commit_callbacks
+    ):
+        antigo = _video_pronto()
+        aula = antigo.aula
+        diretorio_antigo = Path(
+            storage_midia_protegida().path(posixpath.dirname(antigo.video_url.name))
+        )
+
+        with (
+            mock.patch.object(tasks.gerar_hls_video, "delay"),
+            django_capture_on_commit_callbacks(execute=True),
+        ):
+            response = admin_client.post(
+                reverse("conteudos:aula_atualizar", args=[aula.pk]),
+                data={
+                    "modulo": aula.modulo_id,
+                    "nome": aula.nome,
+                    "descricao": aula.descricao,
+                    "video": SimpleUploadedFile(
+                        "nova.mp4", b"mp4", content_type="video/mp4"
+                    ),
+                },
+            )
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert not Video.objects.filter(pk=antigo.pk).exists()
+        assert Video.objects.get(aula=aula).nome == "nova.mp4"
+        assert not diretorio_antigo.exists()
+
+
+@pytest.mark.django_db(transaction=True)
+class TestMigracaoUmVideoPorAula:
+    ANTES = [("conteudos", "0014_remove_valido_ate")]
+    DEPOIS = [("conteudos", "0016_video_aula_onetoone")]
+
+    def _migrar(self, alvo):
+        executor = MigrationExecutor(connection)
+        executor.loader.build_graph()
+        executor.migrate(alvo)
+        return executor.loader.project_state(alvo).apps
+
+    def test_mantem_o_video_mais_recente_e_apaga_a_midia_dos_outros(self):
+        apps = self._migrar(self.ANTES)
+        Modulo = apps.get_model("conteudos", "Modulo")
+        Aula = apps.get_model("conteudos", "Aula")
+        VideoAntigo = apps.get_model("conteudos", "Video")
+        modulo = Modulo.objects.create(nome="M", slug="m", descricao="x")
+        aula = Aula.objects.create(modulo=modulo, nome="A", slug="a", descricao="x")
+        outra_aula = Aula.objects.create(
+            modulo=modulo, nome="B", slug="b", descricao="x"
+        )
+        storage = storage_midia_protegida()
+        nomes = {}
+        for rotulo, dono in (("velho", aula), ("novo", aula), ("unico", outra_aula)):
+            nome = storage.save(f"videos/{rotulo}/original.mp4", ContentFile(b"mp4"))
+            nomes[rotulo] = nome
+            VideoAntigo.objects.create(aula=dono, nome=rotulo, video_url=nome)
+
+        apps = self._migrar(self.DEPOIS)
+
+        Video_ = apps.get_model("conteudos", "Video")
+        assert sorted(Video_.objects.values_list("nome", flat=True)) == [
+            "novo",
+            "unico",
+        ]
+        assert not storage.exists(nomes["velho"])
+        assert storage.exists(nomes["novo"])
+        assert storage.exists(nomes["unico"])
 
 
 class TestAulaCriarViewVideo:

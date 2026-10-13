@@ -414,7 +414,7 @@ class AulaUsuario(models.Model):
 
 
 class Video(models.Model):
-    """Representa um vídeo de arquivo de aula
+    """Representa o vídeo de uma aula (no máximo um por aula, issue #234)
 
     O .mp4 enviado (video_url) nunca é servido: na ingestão, a task
     gerar_hls_video gera uma playlist HLS em diretorio_hls, e o aluno só
@@ -434,10 +434,10 @@ class Video(models.Model):
         PRONTO = "PRONTO", "Pronto"
         ERRO = "ERRO", "Erro"
 
-    aula = models.ForeignKey(
+    aula = models.OneToOneField(
         Aula,
         on_delete=models.CASCADE,
-        related_name="videos",
+        related_name="video",
     )
     nome = models.CharField(max_length=100)
     video_url = models.FileField(
