@@ -1,0 +1,44 @@
+{% load i18n %}
+
+{# Seção da home: faixa de cards com rolagem horizontal (issue #247). #}
+{# Parâmetros: id, titulo_secao, icone, produtos, tipo_ver_todos, rotulo_ver_todos e, opcionais, selo e selo_icone. #}
+{# As setas começam ocultas; paginas/js/home.js só as mostra quando a faixa transborda. #}
+<section class="mb-5 vitrine" data-vitrine>
+  <div class="d-flex justify-content-between align-items-baseline mb-3">
+    <h2 class="h4 mb-0" id="{{ id }}-titulo">
+      <i class="bi {{ icone }} text-brand me-2"></i>{{ titulo_secao }}
+    </h2>
+    <a class="small"
+       href="{% url 'paginas:catalogo' %}?tipo={{ tipo_ver_todos }}">{{ rotulo_ver_todos }}</a>
+  </div>
+  <div class="vitrine-corpo">
+    <div id="{{ id }}"
+         class="vitrine-faixa"
+         role="region"
+         aria-labelledby="{{ id }}-titulo"
+         tabindex="0"
+         data-vitrine-faixa>
+      <ul class="vitrine-lista">
+        {% for produto in produtos %}
+          <li class="vitrine-item">{% include "paginas/_produto_card.html" %}</li>
+        {% endfor %}
+      </ul>
+    </div>
+    <button class="vitrine-seta vitrine-seta-anterior"
+            type="button"
+            aria-controls="{{ id }}"
+            aria-label="{% translate 'Anterior' %}"
+            data-vitrine-anterior
+            hidden>
+      <i class="bi bi-chevron-left" aria-hidden="true"></i>
+    </button>
+    <button class="vitrine-seta vitrine-seta-proximo"
+            type="button"
+            aria-controls="{{ id }}"
+            aria-label="{% translate 'Próximo' %}"
+            data-vitrine-proximo
+            hidden>
+      <i class="bi bi-chevron-right" aria-hidden="true"></i>
+    </button>
+  </div>
+</section>

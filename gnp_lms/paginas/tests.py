@@ -11,11 +11,13 @@ from django.test.utils import CaptureQueriesContext
 
 from gnp_lms.conteudos.models import Arquivo
 from gnp_lms.conteudos.models import Modulo
+from gnp_lms.conteudos.models import Pacote
 from gnp_lms.conteudos.tests.factories import ArquivoFactory
 from gnp_lms.conteudos.tests.factories import ModuloFactory
 from gnp_lms.conteudos.tests.factories import PacoteFactory
 from gnp_lms.core.models import ConfiguracaoSistema
 from gnp_lms.paginas.views import LIMITE_SUGESTOES
+from gnp_lms.paginas.views import LIMITE_VITRINE_HOME
 from gnp_lms.paginas.views import CatalogoView
 from gnp_lms.vendas.models import Promocao
 from gnp_lms.vendas.models import PromocaoItem
@@ -66,13 +68,13 @@ class TestHomePageView:
         assert "Pacote ativo" in conteudo
         assert "Módulo incluso" in conteudo
         assert "R$ 150,00" in conteudo
-        assert f'name="pacote_id" value="{ativo.pk}"' in conteudo
+        assert re.search(rf'name="pacote_id"\s+value="{ativo.pk}"', conteudo)
         assert "Pacote inativo" not in conteudo
 
     def test_home_sem_pacotes_nao_exibe_secao(self, client):
         response = client.get(reverse("paginas:home"))
 
-        assert "carouselPacotes" not in response.content.decode()
+        assert "vitrine-pacotes" not in response.content.decode()
 
     def test_footer_usa_nome_do_sistema(self, client):
         configuracao = ConfiguracaoSistema.carregar()
@@ -392,3 +394,85 @@ class TestBuscaNaHome:
 
         assert list(response.context["modulos_em_alta"]) == [modulo]
         assert response.content.decode().count("R$ 150,00") == 2  # alta e promoção
+
+
+class TestVitrinesDaHome:
+    """Issue #247: as seções da home são faixas com rolagem horizontal, com
+    até LIMITE_VITRINE_HOME itens e um "Ver todos" para o catálogo."""
+
+    url = reverse_lazy("paginas:home")
+
+    @staticmethod
+    def _produtos(quantidade, inicio=0):
+        for i in range(inicio, inicio + quantidade):
+            ModuloFactory(nome=f"Módulo {i:02}", descricao="x", preco=10, em_alta=True)
+            ArquivoFactory(nome=f"Arquivo {i:02}", disponivel_avulso=True, preco=5)
+            PacoteFactory(nome=f"Pacote {i:02}", descricao="x", preco=20)
+
+    def test_cada_secao_mostra_ate_o_limite_em_ordem_alfabetica(self, client):
+        self._produtos(LIMITE_VITRINE_HOME + 2)
+
+        response = client.get(self.url)
+
+        for chave in ("modulos_em_alta", "arquivos_disponiveis", "pacotes_disponiveis"):
+            nomes = [p.nome for p in response.context[chave]]
+            assert len(nomes) == LIMITE_VITRINE_HOME
+            assert nomes == sorted(nomes)
+
+    def test_ver_todos_leva_ao_catalogo_filtrado(self, client):
+        self._produtos(1)
+        modulo = Modulo.objects.get()
+        promocao = Promocao.objects.create(
+            nome="Promo", ativo=True, tipo="fixo", valor=1
+        )
+        PromocaoItem.objects.create(promocao=promocao, modulo=modulo)
+
+        conteudo = client.get(self.url).content.decode()
+
+        catalogo = reverse("paginas:catalogo")
+        assert conteudo.count(f'href="{catalogo}?tipo=modulo"') == 2
+        assert f'href="{catalogo}?tipo=arquivo"' in conteudo
+        assert f'href="{catalogo}?tipo=pacote"' in conteudo
+
+    def test_faixa_sem_carousel_do_bootstrap_e_ids_ascii(self, client):
+        self._produtos(1)
+
+        conteudo = client.get(self.url).content.decode()
+
+        assert "carousel" not in conteudo
+        for id_ in ("vitrine-modulos-em-alta", "vitrine-arquivos", "vitrine-pacotes"):
+            assert f'id="{id_}"' in conteudo
+        assert all(id_.isascii() for id_ in re.findall(r'id="([^"]*)"', conteudo))
+
+    def test_setas_comecam_ocultas_e_home_js_e_carregado(self, client):
+        self._produtos(1)
+
+        conteudo = client.get(self.url).content.decode()
+
+        assert "paginas/js/home.js" in conteudo
+        setas = re.findall(
+            r"<button[^>]*data-vitrine-(?:anterior|proximo)[^>]*>", conteudo
+        )
+        assert len(setas) == 6  # três seções
+        assert all(" hidden" in seta for seta in setas)
+
+    def test_selo_em_alta_so_na_secao_em_alta(self, client):
+        ModuloFactory(nome="Destaque", descricao="x", preco=10, em_alta=True)
+        ArquivoFactory(nome="Planilha", disponivel_avulso=True, preco=5)
+
+        conteudo = client.get(self.url).content.decode()
+
+        assert conteudo.count("bi-fire me-1") == 1
+
+    def test_sem_n_mais_1(self, client, django_assert_max_num_queries):
+        self._produtos(1)
+        client.get(self.url)
+        with django_assert_max_num_queries(30) as consultas:
+            client.get(self.url)
+        poucos = len(consultas)
+
+        self._produtos(6, inicio=1)
+        Pacote.objects.first().modulos.add(*Modulo.objects.all()[:3])
+
+        with django_assert_max_num_queries(poucos):
+            client.get(self.url)

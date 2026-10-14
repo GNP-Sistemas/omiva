@@ -1,9 +1,20 @@
 {% load i18n %}
 
-{# Card de um produto à venda no catálogo (módulo, arquivo ou pacote). #}
+{# Card de um produto à venda (módulo, arquivo ou pacote) no catálogo e na home. #}
+{# Parâmetros opcionais: selo e selo_icone (ex.: o "Em alta" da home). #}
 <div class="card modulo-card home-card h-100">
-  {% if produto.em_promocao %}
-    <span class="badge bg-danger card-badge position-absolute top-0 end-0 m-2">{% translate "Promoção" %}</span>
+  {% if selo or produto.em_promocao %}
+    <div class="card-badges position-absolute top-0 end-0 m-2">
+      {% if selo %}
+        <span class="badge bg-brand">
+          {% if selo_icone %}<i class="bi {{ selo_icone }} me-1"></i>{% endif %}
+          {{ selo }}
+        </span>
+      {% endif %}
+      {% if produto.em_promocao %}
+        <span class="badge bg-danger">{% translate "Promoção" %}</span>
+      {% endif %}
+    </div>
   {% endif %}
   <div class="card-img-top d-flex align-items-center justify-content-center">
     {% if produto.tipo_produto == "arquivo" %}
@@ -30,7 +41,7 @@
     </span>
     <h5 class="card-title">{{ produto.nome }}</h5>
     {% if produto.tipo_produto != "arquivo" %}
-      <p class="card-text text-muted">{{ produto.descricao|truncatewords:30 }}</p>
+      <p class="card-text text-muted produto-descricao">{{ produto.descricao|truncatewords:30 }}</p>
     {% endif %}
     {% if produto.tipo_produto == "pacote" %}
       <ul class="home-kit-includes text-muted mb-2 ps-3">

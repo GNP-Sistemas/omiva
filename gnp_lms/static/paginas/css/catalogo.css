@@ -8,9 +8,3 @@
   background-color: var(--brand-color);
   color: #fff;
 }
-
-/* ---- Catálogo: ícone do card sem foto ---- */
-
-.catalogo-produtos .card-img-top .bi {
-  font-size: 3rem;
-}
