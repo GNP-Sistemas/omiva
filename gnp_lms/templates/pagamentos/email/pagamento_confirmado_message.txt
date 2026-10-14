@@ -1,0 +1,7 @@
+{% extends "account/email/base_message.txt" %}
+{% load i18n %}
+
+{% block content %}{% autoescape off %}{% blocktranslate with numero=pedido.pk %}O pagamento do seu pedido #{{ numero }} foi confirmado e o conteúdo já está liberado.{% endblocktranslate %}
+
+{% comment %}O include termina com a quebra de linha do arquivo.{% endcomment %}{% include "vendas/email/_resumo_pedido.txt" %}
+{% translate "Ver meus conteúdos" %}: {{ url_meus_conteudos }}{% endautoescape %}{% endblock content %}

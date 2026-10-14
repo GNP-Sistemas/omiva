@@ -433,8 +433,9 @@ class TestPagamentoIniciarViewCobrancaConcluida:
         assert ModuloUsuario.objects.filter(
             usuario=pedido.usuario, modulo=modulo
         ).exists()
-        assert len(mailoutbox) == 1
-        assert "aprovado depois de cancelado" in mailoutbox[0].subject
+        # O outro é o de pagamento confirmado ao cliente (ver test_emails.py).
+        (alerta,) = [m for m in mailoutbox if "depois de cancelado" in m.subject]
+        assert alerta.to != [pedido.usuario.email]
 
 
 def _get_com_gateway(client, url, gateway):

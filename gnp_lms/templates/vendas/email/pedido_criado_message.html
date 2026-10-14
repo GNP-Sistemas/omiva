@@ -1,0 +1,21 @@
+{% extends "account/email/base_message.html" %}
+
+{% load i18n %}
+
+{% comment %}
+  Enviado por vendas.tasks.enviar_email_pedido_criado ao fechar o pedido.
+{% endcomment %}
+{% block content %}
+  <p style="margin:0 0 16px">
+    {% blocktranslate with numero=pedido.pk %}Recebemos o seu pedido #{{ numero }}.{% endblocktranslate %}
+  </p>
+  {% include "vendas/email/_resumo_pedido.html" %}
+  <p style="margin:0 0 16px">
+    {% blocktranslate with prazo=pedido.prazo_pagamento|date:"d/m/Y H:i" %}Para liberar o conteúdo, conclua o pagamento até {{ prazo }}. Depois disso, será preciso fazer um novo pedido.{% endblocktranslate %}
+  </p>
+  {% translate "Pagar agora" as texto %}
+  {% include "account/email/_botao.html" with url=url_pedido %}
+  <p style="margin:0;font-size:13px;color:#6c757d">
+    {% translate "Boleto e Pix podem levar até 1 dia útil para serem confirmados. Avisaremos por e-mail quando o pagamento for aprovado." %}
+  </p>
+{% endblock content %}

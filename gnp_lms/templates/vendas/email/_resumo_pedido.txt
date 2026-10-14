@@ -1,0 +1,3 @@
+{% load i18n %}{% for item in pedido.itens.all %}- {{ item.produto }}: R$ {{ item.preco_final }}
+{% endfor %}{% for desconto in pedido.descontos.all %}- {% translate "Desconto" %} ({{ desconto.origem }}): − R$ {{ desconto.valor }}
+{% endfor %}{% translate "Total" %}: R$ {{ pedido.preco }}

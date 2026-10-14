@@ -5,9 +5,9 @@ app, cancelamento no checkout).
 A peça central é `aplicar_status`: a única função que deve mudar o status
 de um Pagamento depois de criado. Ela concentra a tabela de transições
 permitidas e os efeitos colaterais (histórico do pedido, concessão/revogação
-de acesso), para que nenhum caminho consiga, por exemplo, voltar um
-pagamento ESTORNADO (ou CHARGEBACK) para APROVADO e liberar o conteúdo de
-novo.
+de acesso, e-mail de pagamento confirmado), para que nenhum caminho consiga,
+por exemplo, voltar um pagamento ESTORNADO (ou CHARGEBACK) para APROVADO e
+liberar o conteúdo de novo.
 """
 
 import logging
@@ -22,6 +22,7 @@ from django.db.models import Exists
 from django.db.models import OuterRef
 from django.utils import timezone
 
+from gnp_lms.core.emails import agendar_email
 from gnp_lms.core.models import ConfiguracaoVendas
 from gnp_lms.pagamentos.gateways import GATEWAYS
 from gnp_lms.pagamentos.gateways import ConsultaFalhou
@@ -360,6 +361,14 @@ def aplicar_status(
         pedido.conceder_acesso()
         if status_anterior == Status.CANCELADO:
             _alertar_aprovacao_de_cancelado(pagamento, origem, tipo_evento)
+        # Só na transição: reentregas e reconsultas de um pagamento já
+        # aprovado caem no "mesmo status" acima. A disputa ganha
+        # (EM_DISPUTA -> APROVADO) não avisa de novo: o cliente já recebeu.
+        if status_anterior in (Status.PENDENTE, Status.CANCELADO):
+            # Import tardio: pagamentos.tasks importa este módulo.
+            from gnp_lms.pagamentos.tasks import enviar_email_pagamento_confirmado
+
+            agendar_email(enviar_email_pagamento_confirmado, pagamento.pk)
     elif novo_status in (Status.ESTORNADO, Status.CHARGEBACK):
         pagamento.pedido.revogar_acesso()
 
