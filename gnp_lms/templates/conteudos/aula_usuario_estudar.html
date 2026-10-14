@@ -21,7 +21,7 @@
   <nav aria-label="breadcrumb" class="mb-3">
     <ol class="breadcrumb small">
       <li class="breadcrumb-item">
-        <a href="{% url 'conteudos:modulo_listar' %}">{% translate "Módulos" %}</a>
+        <a href="{% url 'paginas:catalogo' %}?tipo=modulo">{% translate "Módulos" %}</a>
       </li>
       <li class="breadcrumb-item">
         <a href="{% url 'conteudos:modulo_detalhar' aula.modulo.pk %}">{{ aula.modulo.nome }}</a>

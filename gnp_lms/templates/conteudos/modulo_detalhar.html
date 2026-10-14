@@ -119,7 +119,7 @@
     <p class="text-muted">{% translate "Nenhum material cadastrado para este módulo ainda." %}</p>
   {% endif %}
   <a class="btn btn-link ps-0 mt-3"
-     href="{% url 'conteudos:modulo_listar' %}">
+     href="{% url 'paginas:catalogo' %}?tipo=modulo">
     <i class="bi bi-arrow-left me-1"></i>{% translate "Voltar para módulos" %}
   </a>
 {% endblock content %}

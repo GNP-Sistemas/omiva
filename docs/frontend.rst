@@ -54,6 +54,12 @@ atributo:
   enviar quando há um checkbox ``*_remover`` marcado.
 - ``<form data-desabilitar-ao-enviar>``: desabilita o botão de envio no submit.
 
+A caixa de busca do catálogo (home e ``/catalogo/``) é o include
+``paginas/_busca.html``: o formulário faz GET para o catálogo e o
+``paginas/js/busca.js`` acrescenta as sugestões, lendo a URL do endpoint em
+``data-busca-sugestoes``. Em outra página, inclua o template e carregue
+``paginas/css/busca.css`` e ``paginas/js/busca.js``.
+
 Alterar estilo via JavaScript (``elemento.style.setProperty(...)``) é permitido:
 a CSP bloqueia o atributo ``style`` no HTML, não a API CSSOM.
 
