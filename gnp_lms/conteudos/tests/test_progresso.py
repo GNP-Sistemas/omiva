@@ -2,8 +2,6 @@ from datetime import timedelta
 from http import HTTPStatus
 
 import pytest
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
@@ -420,7 +418,7 @@ class TestMeusConteudosEDetalheDoModulo:
         assert "bi-check-circle-fill" in html
 
     def test_detalhe_do_modulo_anonimo_sem_progresso(self, client):
-        aula = AulaFactory()
+        aula = AulaFactory(modulo__preco=100)
 
         response = client.get(
             reverse("conteudos:modulo_detalhar", args=[aula.modulo_id])
@@ -435,15 +433,9 @@ class TestMigracaoDeduplicarProgresso:
     ANTES = [("conteudos", "0016_video_aula_onetoone")]
     DEPOIS = [("conteudos", "0018_progresso_por_tempo_de_video")]
 
-    def _migrar(self, alvo):
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        executor.migrate(alvo)
-        return executor.loader.project_state(alvo).apps
-
-    def test_fica_o_concluido_ou_o_mais_recente(self):
+    def test_fica_o_concluido_ou_o_mais_recente(self, migrar):
         usuario = UsuarioFactory()
-        apps = self._migrar(self.ANTES)
+        apps = migrar(self.ANTES)
         Modulo_ = apps.get_model("conteudos", "Modulo")
         Aula_ = apps.get_model("conteudos", "Aula")
         Progresso_ = apps.get_model("conteudos", "Progresso")
@@ -464,7 +456,7 @@ class TestMigracaoDeduplicarProgresso:
             data_atualizacao=timezone.now() - timedelta(days=1)
         )
 
-        apps = self._migrar(self.DEPOIS)
+        apps = migrar(self.DEPOIS)
 
         restantes = set(
             apps.get_model("conteudos", "Progresso").objects.values_list(

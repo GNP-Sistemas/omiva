@@ -1,0 +1,16 @@
+{% load i18n %}
+
+{# Item (módulo ou arquivo) da página do pacote: link só se o usuário pode ver a página dele. #}
+<li class="list-group-item d-flex justify-content-between align-items-center">
+  <span>
+    <i class="bi {{ icone }} me-2"></i>
+    {% if item.com_pagina %}
+      <a href="{{ item.get_absolute_url }}">{{ item.nome }}</a>
+    {% else %}
+      {{ item.nome }}
+    {% endif %}
+  </span>
+  {% if item.possuido %}
+    <span class="badge text-bg-success"><i class="bi bi-check-circle-fill me-1"></i>{% translate "Você já possui" %}</span>
+  {% endif %}
+</li>

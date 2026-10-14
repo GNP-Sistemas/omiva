@@ -40,7 +40,7 @@
       {% endif %}
     </span>
     <h5 class="card-title">{{ produto.nome }}</h5>
-    {% if produto.tipo_produto != "arquivo" %}
+    {% if produto.descricao %}
       <p class="card-text text-muted produto-descricao">{{ produto.descricao|truncatewords:30 }}</p>
     {% endif %}
     {% if produto.tipo_produto == "pacote" %}
@@ -66,17 +66,15 @@
       {% else %}
         <span class="fw-bold text-brand">R$ {{ produto.preco|floatformat:2 }}</span>
       {% endif %}
-      {% if produto.tipo_produto == "modulo" %}
-        <a href="{{ produto.get_absolute_url }}" class="btn btn-brand btn-sm">{% translate "Ver módulo" %}</a>
-      {% else %}
-        <form method="post" action="{% url 'vendas:carrinho_item_adicionar' %}">
-          {% csrf_token %}
-          <input type="hidden"
-                 name="{{ produto.tipo_produto }}_id"
-                 value="{{ produto.pk }}" />
-          <button type="submit" class="btn btn-brand btn-sm">{% translate "Comprar" %}</button>
-        </form>
-      {% endif %}
+      <a href="{{ produto.get_absolute_url }}" class="btn btn-brand btn-sm">
+        {% if produto.tipo_produto == "modulo" %}
+          {% translate "Ver módulo" %}
+        {% elif produto.tipo_produto == "arquivo" %}
+          {% translate "Ver arquivo" %}
+        {% else %}
+          {% translate "Ver pacote" %}
+        {% endif %}
+      </a>
     </div>
   </div>
 </div>

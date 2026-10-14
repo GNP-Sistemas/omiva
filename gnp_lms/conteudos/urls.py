@@ -5,6 +5,7 @@ from django.views.generic import RedirectView
 
 from gnp_lms.conteudos.views import ArquivoAtualizarView
 from gnp_lms.conteudos.views import ArquivoCriarView
+from gnp_lms.conteudos.views import ArquivoDetalharView
 from gnp_lms.conteudos.views import ArquivoExcluirView
 from gnp_lms.conteudos.views import ArquivoListarAdminView
 from gnp_lms.conteudos.views import MeusConteudosView
@@ -22,6 +23,7 @@ from gnp_lms.conteudos.views import ModuloExcluirView
 from gnp_lms.conteudos.views import ModuloListarAdminView
 from gnp_lms.conteudos.views import PacoteAtualizarView
 from gnp_lms.conteudos.views import PacoteCriarView
+from gnp_lms.conteudos.views import PacoteDetalharView
 from gnp_lms.conteudos.views import PacoteExcluirView
 from gnp_lms.conteudos.views import PacoteListarAdminView
 from gnp_lms.conteudos.views import arquivo_baixar
@@ -83,6 +85,7 @@ urlpatterns = [
         playlist_hls,
         name="video_playlist_hls",
     ),
+    path("arquivos/<int:pk>/", ArquivoDetalharView.as_view(), name="arquivo_detalhar"),
     path(
         "arquivos/<int:pk>/baixar/",
         arquivo_baixar,
@@ -110,6 +113,7 @@ urlpatterns = [
         name="pacote_listar_admin",
     ),
     path("pacotes/criar/", PacoteCriarView.as_view(), name="pacote_criar"),
+    path("pacotes/<int:pk>/", PacoteDetalharView.as_view(), name="pacote_detalhar"),
     path(
         "pacotes/<int:pk>/editar/",
         PacoteAtualizarView.as_view(),
