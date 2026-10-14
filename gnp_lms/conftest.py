@@ -9,6 +9,8 @@ import django_ratelimit.core
 import pytest
 from django.apps import apps
 from django.core.cache import cache
+from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
 
 from gnp_lms.usuarios.tests.factories import UsuarioFactory
 
@@ -61,3 +63,22 @@ def ratelimit_ligado(settings, monkeypatch) -> None:
     monkeypatch.setattr(
         django_ratelimit.core, "time", types.SimpleNamespace(time=lambda: agora)
     )
+
+
+@pytest.fixture
+def migrar():
+    """Migra o banco de teste para `alvo` (lista de (app, migration)) e devolve
+    os apps daquele estado. No fim do teste volta às últimas migrations: sem
+    isso, os testes `transaction=True` seguintes rodam com o schema antigo e
+    quebram assim que uma migration nova muda uma tabela (#248)."""
+
+    def _migrar(alvo):
+        executor = MigrationExecutor(connection)
+        executor.loader.build_graph()
+        executor.migrate(alvo)
+        return executor.loader.project_state(alvo).apps
+
+    yield _migrar
+    executor = MigrationExecutor(connection)
+    executor.loader.build_graph()
+    executor.migrate(executor.loader.graph.leaf_nodes())

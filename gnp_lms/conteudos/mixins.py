@@ -1,3 +1,4 @@
+from gnp_lms.conteudos.acesso import pode_ver_produto
 from gnp_lms.conteudos.models import AulaUsuario
 from gnp_lms.conteudos.models import ModuloUsuario
 from django.core.exceptions import PermissionDenied
@@ -39,3 +40,14 @@ class AulaUsuarioLiberadoMixin:
         ).values_list("aula_id", flat=True)
 
         return queryset.filter(id__in=aulas_liberadas_ids)
+
+
+class ProdutoDetalharMixin:
+    """DetailView pública de módulo, arquivo ou pacote: 404 para quem não pode
+    ver o produto (regra em gnp_lms/conteudos/acesso.py)."""
+
+    def get_object(self, queryset=None):
+        produto = super().get_object(queryset)
+        if not pode_ver_produto(self.request.user, produto):
+            raise Http404
+        return produto

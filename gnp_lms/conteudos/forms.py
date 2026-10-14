@@ -68,7 +68,7 @@ class ArquivoForm(forms.ModelForm):
 
     class Meta:
         model = Arquivo
-        fields = ["nome", "arquivo_url", "preco", "disponivel_avulso"]
+        fields = ["nome", "descricao", "arquivo_url", "preco", "disponivel_avulso"]
 
 
 class PacoteForm(forms.ModelForm):

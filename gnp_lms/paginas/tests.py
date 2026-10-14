@@ -68,7 +68,7 @@ class TestHomePageView:
         assert "Pacote ativo" in conteudo
         assert "Módulo incluso" in conteudo
         assert "R$ 150,00" in conteudo
-        assert re.search(rf'name="pacote_id"\s+value="{ativo.pk}"', conteudo)
+        assert ativo.get_absolute_url() in conteudo
         assert "Pacote inativo" not in conteudo
 
     def test_home_sem_pacotes_nao_exibe_secao(self, client):
@@ -161,24 +161,22 @@ class TestProdutoQuerySetBuscar:
 
 
 class TestGetAbsoluteUrl:
-    """Sugestão e card levam a `get_absolute_url`: quando arquivo e pacote
-    ganharem página de detalhe, só esse método muda (issue #246)."""
-
-    def test_modulo_leva_ao_detalhe(self):
-        modulo = ModuloFactory()
-
-        assert modulo.get_absolute_url() == reverse(
-            "conteudos:modulo_detalhar", kwargs={"pk": modulo.pk}
-        )
+    """Sugestão e card levam a `get_absolute_url`, que aponta para a página de
+    detalhe de cada tipo (issues #246 e #248)."""
 
     @pytest.mark.parametrize(
-        ("factory", "tipo"), [(ArquivoFactory, "arquivo"), (PacoteFactory, "pacote")]
+        ("factory", "tipo"),
+        [
+            (ModuloFactory, "modulo"),
+            (ArquivoFactory, "arquivo"),
+            (PacoteFactory, "pacote"),
+        ],
     )
-    def test_arquivo_e_pacote_levam_ao_catalogo_filtrado(self, factory, tipo):
-        produto = factory(nome="Kit & cia")
+    def test_leva_a_pagina_de_detalhe(self, factory, tipo):
+        produto = factory()
 
-        assert produto.get_absolute_url() == (
-            f"{reverse('paginas:catalogo')}?tipo={tipo}&q=Kit+%26+cia"
+        assert produto.get_absolute_url() == reverse(
+            f"conteudos:{tipo}_detalhar", kwargs={"pk": produto.pk}
         )
 
 
@@ -236,7 +234,7 @@ class TestCatalogoView:
         assert response.context["tipo"] is None
         assert len(response.context["produtos"]) == 3
 
-    def test_cards_mostram_promocao_e_compra(self, client):
+    def test_cards_mostram_promocao_e_levam_ao_detalhe(self, client):
         produtos = _produtos_a_venda()
         promocao = Promocao.objects.create(
             nome="Promo", ativo=True, tipo="percentual", valor=10
@@ -246,11 +244,11 @@ class TestCatalogoView:
         conteudo = client.get(self.url).content.decode()
 
         assert "R$ 90,00" in conteudo
-        assert produtos["modulo"].get_absolute_url() in conteudo
-        for tipo in ("arquivo", "pacote"):
-            assert re.search(
-                rf'name="{tipo}_id"\s+value="{produtos[tipo].pk}"', conteudo
-            )
+        for tipo in ("modulo", "arquivo", "pacote"):
+            assert f'href="{produtos[tipo].get_absolute_url()}"' in conteudo
+        assert "carrinho_item_adicionar" not in conteudo
+        assert 'name="arquivo_id"' not in conteudo
+        assert 'name="pacote_id"' not in conteudo
 
     def test_pagina_os_resultados(self, client):
         for i in range(CatalogoView.paginate_by + 1):

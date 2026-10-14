@@ -2,8 +2,6 @@ import os
 import posixpath
 import uuid
 
-from urllib.parse import urlencode
-
 from django.contrib.postgres.lookups import Unaccent
 from django.core.exceptions import ValidationError
 from django.db import models
@@ -105,11 +103,10 @@ class ProdutoAVendaMixin:
         return self._meta.model_name
 
     def get_absolute_url(self):
-        """Página pública do produto. Arquivo e pacote ainda não têm página de
-        detalhe e caem no catálogo filtrado pelo nome; quando ganharem uma,
-        basta sobrescrever este método no model (issue #246)."""
-        consulta = urlencode({"tipo": self.tipo_produto, "q": self.nome})
-        return f"{reverse('paginas:catalogo')}?{consulta}"
+        """Página pública de detalhe do produto (issue #248)."""
+        return reverse(
+            f"conteudos:{self.tipo_produto}_detalhar", kwargs={"pk": self.pk}
+        )
 
 
 def gerar_caminho_midia_protegida_video(instance, filename):
@@ -169,9 +166,6 @@ class Modulo(ProdutoAVendaMixin, models.Model):
     def __str__(self):
         return self.nome
 
-    def get_absolute_url(self):
-        return reverse("conteudos:modulo_detalhar", kwargs={"pk": self.pk})
-
     def save(self, *args, **kwargs):
         if not self.nome_original:
             self.nome_original = self.nome
@@ -195,12 +189,14 @@ class Arquivo(ProdutoAVendaMixin, models.Model):
 
     Attributes:
         nome (str): Nome do arquivo
+        descricao (str): Descrição mostrada na página do arquivo (opcional)
         arquivo (FileField): Arquivo em si
         data_criacao (datetime): Data de criação do arquivo
         data_atualizacao (datetime): Data de atualização do arquivo
     """
 
     nome = models.CharField(max_length=100)
+    descricao = models.TextField(blank=True, verbose_name="Descrição")
     slug = models.SlugField(max_length=100, unique=True)
     arquivo_url = models.FileField(
         upload_to=gerar_caminho_midia_protegida_arquivo,
@@ -220,7 +216,6 @@ class Arquivo(ProdutoAVendaMixin, models.Model):
     objects = ProdutoQuerySet.as_manager()
 
     CAMPO_A_VENDA = "disponivel_avulso"
-    CAMPOS_BUSCA = ("nome",)
 
     def __str__(self):
         return self.nome
@@ -229,6 +224,19 @@ class Arquivo(ProdutoAVendaMixin, models.Model):
         if not self.slug:
             self.slug = slugify(self.nome)
         super().save(*args, **kwargs)
+
+    @property
+    def extensao(self):
+        """Extensão do arquivo enviado, sem o ponto e em maiúsculas (ex.: "PDF")."""
+        return os.path.splitext(self.arquivo_url.name)[1].lstrip(".").upper()
+
+    @property
+    def tamanho(self):
+        """Tamanho em bytes, ou None se o arquivo não estiver no storage."""
+        try:
+            return self.arquivo_url.size
+        except OSError, ValueError:
+            return None
 
     @property
     def nome_download(self):

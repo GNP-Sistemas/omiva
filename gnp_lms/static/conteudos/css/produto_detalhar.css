@@ -1,0 +1,18 @@
+/* ---- Páginas de detalhe de arquivo e pacote (issue #248) ---- */
+
+.produto-capa {
+  height: 220px;
+}
+
+.produto-capa .bi {
+  font-size: 4rem;
+}
+
+.produto-preco .price-old {
+  text-decoration: line-through;
+  font-size: 1rem;
+}
+
+.text-brand-preco {
+  color: var(--brand-color);
+}
