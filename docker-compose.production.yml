@@ -48,6 +48,10 @@ services:
     env_file:
       - ./.envs/.production/.django
       - ./.envs/.production/.postgres
+    # config/settings/production.py exige DJANGO_DOMINIO (URL_BASE); sem ele o
+    # migrate não sobe. Mesmo valor do serviço django abaixo.
+    environment:
+      DJANGO_DOMINIO: ${DOMINIO:?defina DOMINIO no .env}
 
   django: &django
     build:
