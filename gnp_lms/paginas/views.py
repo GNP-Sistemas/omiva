@@ -20,6 +20,7 @@ from gnp_lms.conteudos.models import Pacote
 TAMANHO_MAXIMO_BUSCA = 100
 MINIMO_CARACTERES_SUGESTAO = 2
 LIMITE_SUGESTOES = 8
+LIMITE_VITRINE_HOME = 12
 
 # Valor do ?tipo= do catálogo -> model. A chave é o `tipo_produto` do model.
 TIPOS_CATALOGO = {model._meta.model_name: model for model in (Modulo, Arquivo, Pacote)}
@@ -45,6 +46,12 @@ def _ordem_catalogo(produto):
     return (produto.relevancia, produto.ordem_nome)
 
 
+def _vitrine(produtos):
+    """Os primeiros `LIMITE_VITRINE_HOME` produtos de uma seção da home, em
+    ordem alfabética; o resto fica no "Ver todos" do catálogo (issue #247)."""
+    return produtos.buscar("").com_promocao()[:LIMITE_VITRINE_HOME]
+
+
 class HomePageView(TemplateView):
     template_name = "paginas/home.html"
 
@@ -65,18 +72,16 @@ class HomePageView(TemplateView):
         context.update(
             {
                 "titulo": "Página Inicial",
-                "modulos_em_alta": Modulo.objects.a_venda()
-                .filter(em_alta=True)
-                .com_promocao(),
-                "modulos_em_promocao": Modulo.objects.a_venda()
-                .filter(promocao_vigente)
-                .distinct()
-                .com_promocao(),
-                "arquivos_disponiveis": Arquivo.objects.a_venda().com_promocao(),
-                "pacotes_disponiveis": Pacote.objects.a_venda()
-                .order_by("nome")
-                .com_promocao()
-                .prefetch_related("modulos", "arquivos"),
+                "modulos_em_alta": _vitrine(
+                    Modulo.objects.a_venda().filter(em_alta=True)
+                ),
+                "modulos_em_promocao": _vitrine(
+                    Modulo.objects.a_venda().filter(promocao_vigente).distinct()
+                ),
+                "arquivos_disponiveis": _vitrine(Arquivo.objects.a_venda()),
+                "pacotes_disponiveis": _vitrine(
+                    Pacote.objects.a_venda().prefetch_related("modulos", "arquivos")
+                ),
             }
         )
         return context

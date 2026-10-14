@@ -1,44 +1,123 @@
-/* ---- Home: carrosséis de seção ---- */
+/* ---- Home: vitrines (faixas com rolagem horizontal, issue #247) ---- */
 
-.home-carousel {
+.vitrine-corpo {
+  position: relative;
+}
+
+/* Com setas (a faixa transborda), abre espaço para elas nas laterais. */
+.vitrine-com-setas .vitrine-corpo {
   padding: 0 3rem;
 }
 
-.home-carousel .carousel-control-prev,
-.home-carousel .carousel-control-next {
-  width: 2.5rem;
-  height: 2.5rem;
-  top: 50%;
-  transform: translateY(-50%);
-  background-color: #fff;
-  border-radius: 50%;
-  box-shadow: 0 0.25rem 0.75rem rgba(0, 0, 0, 0.15);
-  opacity: 1;
+.vitrine-faixa {
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  scrollbar-width: thin;
+  /* Espaço para a sombra e o deslocamento do card no hover. O
+     scroll-padding igual ao padding lateral faz o primeiro card encaixar
+     com scrollLeft 0 (senão a seta "Anterior" nunca desabilita). */
+  padding: 0.5rem 0.25rem 1rem;
+  scroll-padding-inline: 0.25rem;
 }
 
-.home-carousel .carousel-control-prev {
+.vitrine-lista {
+  --vitrine-por-vez: 1;
+  --vitrine-espaco: 1.5rem;
+
+  display: flex;
+  gap: var(--vitrine-espaco);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vitrine-item {
+  flex: 0 0
+    calc(
+      (100% - (var(--vitrine-por-vez) - 1) * var(--vitrine-espaco)) /
+        var(--vitrine-por-vez)
+    );
+  scroll-snap-align: start;
+}
+
+@media (min-width: 576px) {
+  .vitrine-lista {
+    --vitrine-por-vez: 2;
+  }
+}
+
+@media (min-width: 992px) {
+  .vitrine-lista {
+    --vitrine-por-vez: 3;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vitrine-faixa {
+    scroll-behavior: auto;
+  }
+}
+
+.vitrine-seta {
+  position: absolute;
+  top: 50%;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border: none;
+  border-radius: 50%;
+  background-color: #fff;
+  color: var(--brand-color);
+  box-shadow: 0 0.25rem 0.75rem rgba(0, 0, 0, 0.15);
+  transform: translateY(-50%);
+}
+
+.vitrine-seta[hidden] {
+  display: none;
+}
+
+.vitrine-seta:disabled {
+  opacity: 0.4;
+}
+
+.vitrine-seta-anterior {
   left: 0;
 }
 
-.home-carousel .carousel-control-next {
+.vitrine-seta-proximo {
   right: 0;
 }
 
-.home-carousel .carousel-control-prev-icon,
-.home-carousel .carousel-control-next-icon {
-  width: 1.25rem;
-  height: 1.25rem;
-  filter: invert(15%) sepia(60%) saturate(2000%) hue-rotate(250deg);
-}
-
-/* ---- Home: cards ---- */
+/* ---- Cards de produto (home e catálogo) ---- */
 
 .home-card {
   position: relative;
 }
 
-.home-card .card-badge {
+.home-card .card-badges {
   z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.25rem;
+}
+
+/* Ícone do card sem foto. */
+.home-card .card-img-top .bi {
+  font-size: 3rem;
+}
+
+/* Descrição em até 3 linhas: cards da mesma faixa ficam da mesma altura. */
+.home-card .produto-descricao {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
 }
 
 .home-card .price-old {
