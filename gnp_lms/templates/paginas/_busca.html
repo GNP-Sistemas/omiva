@@ -1,0 +1,31 @@
+{% load i18n %}
+
+{# Formulário de busca do catálogo; as sugestões vêm de paginas/js/busca.js (issue #246). #}
+<form class="busca-catalogo mx-auto"
+      method="get"
+      action="{% url 'paginas:catalogo' %}"
+      role="search"
+      data-busca-sugestoes="{% url 'paginas:catalogo_sugestoes' %}">
+  {% if tipo %}<input type="hidden" name="tipo" value="{{ tipo }}" />{% endif %}
+  <div class="input-group input-group-lg">
+    <span class="input-group-text bg-white border-end-0"><i class="bi bi-search"></i></span>
+    <input type="search"
+           name="q"
+           value="{{ termo|default:'' }}"
+           maxlength="100"
+           class="form-control border-start-0"
+           placeholder="{% translate 'Pesquisar módulos, arquivos e pacotes...' %}"
+           aria-label="{% translate 'Pesquisar no catálogo' %}"
+           autocomplete="off"
+           role="combobox"
+           aria-autocomplete="list"
+           aria-expanded="false"
+           aria-controls="busca-sugestoes" />
+    <button class="btn {{ classe_botao|default:'btn-light' }}" type="submit">{% translate "Buscar" %}</button>
+  </div>
+  <div id="busca-sugestoes"
+       class="list-group shadow busca-sugestoes"
+       role="listbox"
+       aria-label="{% translate 'Sugestões' %}"
+       hidden></div>
+</form>

@@ -1,0 +1,50 @@
+{% extends "base/base.html" %}
+
+{% load static i18n %}
+
+{% block title %}
+  {% translate "Catálogo" %}
+{% endblock title %}
+{% block css %}
+  <link rel="stylesheet" href="{% static 'paginas/css/home.css' %}" />
+  <link rel="stylesheet" href="{% static 'paginas/css/busca.css' %}" />
+  <link rel="stylesheet" href="{% static 'paginas/css/catalogo.css' %}" />
+{% endblock css %}
+{% block javascript %}
+  {{ block.super }}
+  <script defer src="{% static 'paginas/js/busca.js' %}"></script>
+{% endblock javascript %}
+{% block content %}
+  <h1 class="h3 mb-4">{% translate "Catálogo" %}</h1>
+  <div class="mb-4">{% include "paginas/_busca.html" with classe_botao="btn-brand" %}</div>
+  <ul class="nav nav-pills justify-content-center mb-4 catalogo-tipos">
+    {% for valor, rotulo in tipos %}
+      <li class="nav-item">
+        <a class="nav-link{% if valor == tipo %} active{% endif %}"
+           {% if valor == tipo %}aria-current="page"{% endif %}
+           href="{% querystring tipo=valor page=None %}">{{ rotulo }}</a>
+      </li>
+    {% endfor %}
+  </ul>
+  {% if termo %}
+    <p class="text-muted">
+      {% blocktranslate count total=page_obj.paginator.count trimmed %}
+        {{ total }} resultado para “{{ termo }}”.
+      {% plural %}
+        {{ total }} resultados para “{{ termo }}”.
+      {% endblocktranslate %}
+    </p>
+  {% endif %}
+  {% if produtos %}
+    <div class="row g-4 mb-4 catalogo-produtos">
+      {% for produto in produtos %}
+        <div class="col-12 col-sm-6 col-lg-4">{% include "paginas/_produto_card.html" %}</div>
+      {% endfor %}
+    </div>
+    {% include "base/_paginacao.html" %}
+  {% elif termo %}
+    <p class="text-muted">{% translate "Nenhum produto encontrado. Tente outro termo ou outro tipo." %}</p>
+  {% else %}
+    <p class="text-muted">{% translate "Nenhum produto à venda no momento." %}</p>
+  {% endif %}
+{% endblock content %}

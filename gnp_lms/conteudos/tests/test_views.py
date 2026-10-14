@@ -402,10 +402,10 @@ class TestModuloForaDeVenda:
         ModuloFactory(preco=Decimal("100.00"), em_alta=True, ativo=False)
         ModuloFactory(preco=Decimal("0.00"), em_alta=True)
 
-        listagem = client.get(reverse("conteudos:modulo_listar"))
+        listagem = client.get(reverse("paginas:catalogo"), {"tipo": "modulo"})
         home = client.get(reverse("paginas:home"))
 
-        assert list(listagem.context["modulos"]) == [a_venda]
+        assert list(listagem.context["produtos"]) == [a_venda]
         assert list(home.context["modulos_em_alta"]) == [a_venda]
 
     def test_anonimo_recebe_404_em_modulo_inativo(self, client):

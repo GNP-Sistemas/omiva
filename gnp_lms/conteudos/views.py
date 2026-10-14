@@ -75,12 +75,6 @@ def _gerar_slug_unico_arquivo(nome):
     return f"{slugify(nome)[:80]}-{uuid.uuid4().hex[:8]}"
 
 
-class ModuloListarView(ListView):
-    queryset = Modulo.objects.a_venda()
-    template_name = "conteudos/modulo_listar.html"
-    context_object_name = "modulos"
-
-
 class ModuloListarAdminView(PermissionRequiredMixin, ListView):
     model = Modulo
     template_name = "conteudos/modulo_listar_admin.html"

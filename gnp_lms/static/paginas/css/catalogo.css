@@ -1,0 +1,16 @@
+/* ---- Catálogo: filtro por tipo (issue #246) ---- */
+
+.catalogo-tipos .nav-link {
+  color: var(--brand-color);
+}
+
+.catalogo-tipos .nav-link.active {
+  background-color: var(--brand-color);
+  color: #fff;
+}
+
+/* ---- Catálogo: ícone do card sem foto ---- */
+
+.catalogo-produtos .card-img-top .bi {
+  font-size: 3rem;
+}

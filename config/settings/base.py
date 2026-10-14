@@ -73,6 +73,8 @@ DJANGO_APPS = [
     "django.contrib.staticfiles",
     # "django.contrib.humanize", # Handy template tags
     "django.contrib.admin",
+    # Lookup unaccent da busca do catálogo (issue #246).
+    "django.contrib.postgres",
     "django.forms",
 ]
 THIRD_PARTY_APPS = [

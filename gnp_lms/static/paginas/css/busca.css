@@ -1,0 +1,45 @@
+/* ---- Caixa de busca do catálogo (home e catálogo, issue #246) ---- */
+
+.busca-catalogo {
+  position: relative;
+  max-width: 600px;
+}
+
+.busca-catalogo .input-group-text {
+  color: var(--brand-color);
+}
+
+.busca-sugestoes {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 1050;
+  margin-top: 0.25rem;
+  max-height: 22rem;
+  overflow-y: auto;
+  text-align: left;
+}
+
+.busca-sugestao {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.busca-sugestao-nome {
+  flex-grow: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.busca-sugestao-tipo,
+.busca-sugestao-preco {
+  flex-shrink: 0;
+}
+
+.busca-sugestao.active .busca-sugestao-preco {
+  color: inherit !important;
+}

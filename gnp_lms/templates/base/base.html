@@ -70,7 +70,7 @@
                   <a class="nav-link" href="{% url 'paginas:home' %}">{% translate 'Início' %}</a>
                 </li>
                 <li class="nav-item">
-                  <a class="nav-link" href="{% url 'conteudos:modulo_listar' %}">{% translate 'Módulos' %}</a>
+                  <a class="nav-link" href="{% url 'paginas:catalogo' %}">{% translate 'Catálogo' %}</a>
                 </li>
                 {% if request.user.is_authenticated %}
                   {% if request.user.is_staff %}
@@ -184,7 +184,7 @@
                   <a class="footer-link" href="{% url 'paginas:home' %}">{% translate 'Início' %}</a>
                 </li>
                 <li>
-                  <a class="footer-link" href="{% url 'conteudos:modulo_listar' %}">{% translate 'Cursos' %}</a>
+                  <a class="footer-link" href="{% url 'paginas:catalogo' %}">{% translate 'Catálogo' %}</a>
                 </li>
               </ul>
             </div>

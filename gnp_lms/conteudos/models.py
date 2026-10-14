@@ -2,8 +2,17 @@ import os
 import posixpath
 import uuid
 
+from urllib.parse import urlencode
+
+from django.contrib.postgres.lookups import Unaccent
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.db.models import Case
+from django.db.models import Q
+from django.db.models import Value
+from django.db.models import When
+from django.db.models.functions import Lower
+from django.urls import reverse
 from django.utils.text import slugify
 
 from gnp_lms.conteudos.storage import storage_midia_protegida
@@ -40,6 +49,40 @@ class ProdutoQuerySet(models.QuerySet):
         """Só o que pode entrar no carrinho (ver ProdutoAVendaMixin)."""
         return self.filter(**{self.model.CAMPO_A_VENDA: True}, preco__gt=0)
 
+    def com_promocao(self):
+        """Pré-carrega as promoções lidas por `preco_promocional`/`em_promocao`
+        (sem isso, cada card faz uma consulta)."""
+        return self.prefetch_related(
+            f"vendas_promocaoitem_{self.model._meta.model_name}__promocao"
+        )
+
+    def buscar(self, termo, *, so_nome=False):
+        """Filtra pelo `termo` em `CAMPOS_BUSCA` (ou só no nome), sem
+        diferenciar maiúsculas nem acentos, e ordena pela relevância: casar
+        no nome vem antes de casar só na descrição; depois, ordem alfabética.
+
+        Termo vazio não filtra. Não aplica `a_venda()`: quem expõe o
+        resultado ao público encadeia as duas (issue #246).
+        """
+        termo = termo.strip()
+        consulta = self.annotate(ordem_nome=Lower(Unaccent("nome")))
+        if not termo:
+            return consulta.annotate(relevancia=Value(0)).order_by("ordem_nome", "pk")
+        campos = ("nome",) if so_nome else self.model.CAMPOS_BUSCA
+        filtro = Q()
+        for campo in campos:
+            filtro |= Q(**{f"{campo}__unaccent__icontains": termo})
+        return (
+            consulta.filter(filtro)
+            .annotate(
+                relevancia=Case(
+                    When(nome__unaccent__icontains=termo, then=Value(0)),
+                    default=Value(1),
+                )
+            )
+            .order_by("relevancia", "ordem_nome", "pk")
+        )
+
 
 class ProdutoAVendaMixin:
     """Regra única de "à venda" de Modulo, Arquivo e Pacote: a flag de
@@ -50,10 +93,23 @@ class ProdutoAVendaMixin:
     """
 
     CAMPO_A_VENDA = "ativo"
+    CAMPOS_BUSCA = ("nome", "descricao")
 
     @property
     def a_venda(self):
         return getattr(self, self.CAMPO_A_VENDA) and self.preco > 0
+
+    @property
+    def tipo_produto(self):
+        """Tipo do produto no catálogo público: "modulo", "arquivo" ou "pacote"."""
+        return self._meta.model_name
+
+    def get_absolute_url(self):
+        """Página pública do produto. Arquivo e pacote ainda não têm página de
+        detalhe e caem no catálogo filtrado pelo nome; quando ganharem uma,
+        basta sobrescrever este método no model (issue #246)."""
+        consulta = urlencode({"tipo": self.tipo_produto, "q": self.nome})
+        return f"{reverse('paginas:catalogo')}?{consulta}"
 
 
 def gerar_caminho_midia_protegida_video(instance, filename):
@@ -113,6 +169,9 @@ class Modulo(ProdutoAVendaMixin, models.Model):
     def __str__(self):
         return self.nome
 
+    def get_absolute_url(self):
+        return reverse("conteudos:modulo_detalhar", kwargs={"pk": self.pk})
+
     def save(self, *args, **kwargs):
         if not self.nome_original:
             self.nome_original = self.nome
@@ -161,6 +220,7 @@ class Arquivo(ProdutoAVendaMixin, models.Model):
     objects = ProdutoQuerySet.as_manager()
 
     CAMPO_A_VENDA = "disponivel_avulso"
+    CAMPOS_BUSCA = ("nome",)
 
     def __str__(self):
         return self.nome
