@@ -32,6 +32,12 @@ LANGUAGE_CODE = "pt-br"
 # ]
 # https://docs.djangoproject.com/en/dev/ref/settings/#site-id
 SITE_ID = 1
+# Endereço público do site, sem barra no fim, para os links absolutos montados
+# fora de uma request (e-mails enviados pelas tasks Celery, ver
+# gnp_lms/core/emails.py). O Site acima não serve: a migration o fixa num
+# domínio só, e produção e homologação rodam com domínios diferentes. Em
+# produção vem do DOMINIO da stack (config/settings/production.py).
+URL_BASE = "http://localhost:8000"
 # https://docs.djangoproject.com/en/dev/ref/settings/#use-i18n
 USE_I18N = True
 # https://docs.djangoproject.com/en/dev/ref/settings/#use-tz
@@ -73,6 +79,8 @@ DJANGO_APPS = [
     "django.contrib.staticfiles",
     # "django.contrib.humanize", # Handy template tags
     "django.contrib.admin",
+    # Lookup unaccent da busca do catálogo (issue #246).
+    "django.contrib.postgres",
     "django.forms",
 ]
 THIRD_PARTY_APPS = [

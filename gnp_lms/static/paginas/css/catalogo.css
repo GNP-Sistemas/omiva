@@ -1,0 +1,10 @@
+/* ---- Catálogo: filtro por tipo (issue #246) ---- */
+
+.catalogo-tipos .nav-link {
+  color: var(--brand-color);
+}
+
+.catalogo-tipos .nav-link.active {
+  background-color: var(--brand-color);
+  color: #fff;
+}

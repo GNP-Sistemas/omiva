@@ -1,0 +1,24 @@
+{% load i18n %}
+
+{# Botão de compra da página de detalhe. Parâmetros: produto e, opcional, rotulo do botão. #}
+{% if produto.a_venda %}
+  <form method="post" action="{% url 'vendas:carrinho_item_adicionar' %}">
+    {% csrf_token %}
+    <input type="hidden"
+           name="{{ produto.tipo_produto }}_id"
+           value="{{ produto.pk }}" />
+    <button type="submit" class="btn btn-brand">
+      <i class="bi bi-cart-plus me-1"></i>{{ rotulo|default:_("Adicionar ao carrinho") }}
+    </button>
+  </form>
+{% else %}
+  <p class="text-muted small mt-2 mb-0">
+    {% if produto.tipo_produto == "modulo" %}
+      {% translate "Este módulo não está à venda no momento." %}
+    {% elif produto.tipo_produto == "arquivo" %}
+      {% translate "Este arquivo não está à venda no momento." %}
+    {% else %}
+      {% translate "Este pacote não está à venda no momento." %}
+    {% endif %}
+  </p>
+{% endif %}

@@ -16,8 +16,6 @@ from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
 from django.test import override_settings
 from django.urls import reverse
 
@@ -609,14 +607,8 @@ class TestMigracaoUmVideoPorAula:
     ANTES = [("conteudos", "0014_remove_valido_ate")]
     DEPOIS = [("conteudos", "0016_video_aula_onetoone")]
 
-    def _migrar(self, alvo):
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        executor.migrate(alvo)
-        return executor.loader.project_state(alvo).apps
-
-    def test_mantem_o_video_mais_recente_e_apaga_a_midia_dos_outros(self):
-        apps = self._migrar(self.ANTES)
+    def test_mantem_o_video_mais_recente_e_apaga_a_midia_dos_outros(self, migrar):
+        apps = migrar(self.ANTES)
         Modulo = apps.get_model("conteudos", "Modulo")
         Aula = apps.get_model("conteudos", "Aula")
         VideoAntigo = apps.get_model("conteudos", "Video")
@@ -632,7 +624,7 @@ class TestMigracaoUmVideoPorAula:
             nomes[rotulo] = nome
             VideoAntigo.objects.create(aula=dono, nome=rotulo, video_url=nome)
 
-        apps = self._migrar(self.DEPOIS)
+        apps = migrar(self.DEPOIS)
 
         Video_ = apps.get_model("conteudos", "Video")
         assert sorted(Video_.objects.values_list("nome", flat=True)) == [

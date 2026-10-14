@@ -19,6 +19,7 @@ ENV_PRODUCAO = {
     "DJANGO_EMAIL_HOST_USER": "usuario",
     "DJANGO_EMAIL_HOST_PASSWORD": "senha",
     "DJANGO_DEFAULT_FROM_EMAIL": "noreply@exemplo.com",
+    "DJANGO_DOMINIO": "cursos.exemplo.com.br",
     "STRIPE_API_KEY": "x",
     "STRIPE_PUBLIC_KEY": "x",
     "STRIPE_WEBHOOK_SECRET": "x",
@@ -78,3 +79,10 @@ def test_producao_converte_porta_e_tls(monkeypatch):
 
     assert opcoes["port"] == 465
     assert opcoes["use_tls"] is False
+
+
+def test_producao_monta_a_url_dos_links_dos_emails_pelo_dominio(monkeypatch):
+    """O DOMINIO da stack chega pelo docker-compose.production.yml (issue #245)."""
+    configuracao = carregar(PRODUCAO, monkeypatch, DJANGO_DOMINIO="homolog.exemplo.com")
+
+    assert configuracao.URL_BASE == "https://homolog.exemplo.com"

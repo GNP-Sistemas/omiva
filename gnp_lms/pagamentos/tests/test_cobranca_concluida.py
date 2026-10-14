@@ -89,16 +89,18 @@ class TestReaberturaDeCancelado:
         cancelado.refresh_from_db()
         assert cancelado.status == Status.APROVADO
         assert _tem_acesso(cancelado, modulo)
-        assert len(mailoutbox) == 1
-        email = mailoutbox[0]
-        assert email.to == ["equipe@example.com"]
+        # O outro é o de pagamento confirmado ao cliente (ver test_emails.py).
+        (email,) = [m for m in mailoutbox if m.to == ["equipe@example.com"]]
         assert (
             f"Pagamento #{cancelado.pk} aprovado depois de cancelado" in email.subject
         )
         assert "cs_antiga" in email.body
         assert "cs_nova" in email.body
         assert "checkout.session.completed" in email.body
-        assert caplog.records[-1].levelno == logging.WARNING
+        (registro,) = [
+            r for r in caplog.records if r.name == "gnp_lms.pagamentos.services"
+        ]
+        assert registro.levelno == logging.WARNING
 
     def test_email_so_sai_depois_do_commit(
         self, mailoutbox, django_capture_on_commit_callbacks
@@ -109,7 +111,8 @@ class TestReaberturaDeCancelado:
             aplicar_status(cancelado, Status.APROVADO, origem="webhook")
 
         assert mailoutbox == []
-        assert len(callbacks) == 1
+        # O alerta à equipe e o e-mail de pagamento confirmado ao cliente.
+        assert len(callbacks) == 2
 
     def test_falha_no_envio_do_email_nao_desfaz_a_aprovacao(
         self, django_capture_on_commit_callbacks, caplog
@@ -135,7 +138,7 @@ class TestReaberturaDeCancelado:
         with django_capture_on_commit_callbacks(execute=True):
             aplicar_status(pagamento, Status.APROVADO, origem="webhook")
 
-        assert mailoutbox == []
+        assert [m.to for m in mailoutbox] == [[pagamento.pedido.usuario.email]]
 
 
 class TestSincronizarCobranca:

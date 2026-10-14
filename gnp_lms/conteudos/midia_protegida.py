@@ -16,15 +16,15 @@ from urllib.parse import quote
 from urllib.parse import urlencode
 
 from django.conf import settings
+from django.db.models import Q
 from django.http import FileResponse
 from django.http import Http404
 from django.http import HttpResponse
 from django.utils.crypto import salted_hmac
 from django.utils.http import content_disposition_header
 
-from gnp_lms.conteudos.models import ArquivoUsuario
+from gnp_lms.conteudos.models import Arquivo
 from gnp_lms.conteudos.models import AulaUsuario
-from gnp_lms.conteudos.models import ModuloUsuario
 from gnp_lms.conteudos.storage import storage_midia_protegida
 
 _SALT_TOKEN = "gnp_lms.conteudos.midia_protegida.token"
@@ -44,21 +44,31 @@ def pode_assistir_aula(usuario, aula_id):
     )
 
 
-def pode_baixar_arquivo(usuario, arquivo):
-    """Material de aula/módulo vem junto com a posse da aula/módulo; o
-    ArquivoUsuario cobre a compra avulsa (ou via pacote)."""
-    if not usuario.is_authenticated:
-        return False
-    return (
-        eh_equipe(usuario)
-        or ArquivoUsuario.objects.filter(usuario=usuario, arquivo=arquivo).exists()
-        or AulaUsuario.objects.filter(
-            usuario=usuario, aula__aula_arquivos__arquivo=arquivo
-        ).exists()
-        or ModuloUsuario.objects.filter(
-            usuario=usuario, modulo__modulo_arquivos__arquivo=arquivo
-        ).exists()
+def arquivos_baixaveis(usuario, arquivos):
+    """Pks dos `arquivos` que o usuário pode baixar, numa consulta só.
+
+    Material de aula/módulo vem junto com a posse da aula/módulo; o
+    ArquivoUsuario cobre a compra avulsa (ou via pacote).
+    """
+    pks = {arquivo.pk for arquivo in arquivos}
+    if not usuario.is_authenticated or not pks:
+        return set()
+    if eh_equipe(usuario):
+        return pks
+    return set(
+        Arquivo.objects.filter(pk__in=pks)
+        .filter(
+            Q(usuarios_liberados__usuario=usuario)
+            | Q(aula_arquivos__aula__aulas_usuarios__usuario=usuario)
+            | Q(modulo_arquivos__modulo__usuarios_liberados__usuario=usuario)
+        )
+        .values_list("pk", flat=True)
+        .distinct()
     )
+
+
+def pode_baixar_arquivo(usuario, arquivo):
+    return arquivo.pk in arquivos_baixaveis(usuario, [arquivo])
 
 
 def _segredo_secure_link():

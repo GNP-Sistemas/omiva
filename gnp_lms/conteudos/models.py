@@ -2,8 +2,15 @@ import os
 import posixpath
 import uuid
 
+from django.contrib.postgres.lookups import Unaccent
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.db.models import Case
+from django.db.models import Q
+from django.db.models import Value
+from django.db.models import When
+from django.db.models.functions import Lower
+from django.urls import reverse
 from django.utils.text import slugify
 
 from gnp_lms.conteudos.storage import storage_midia_protegida
@@ -40,6 +47,40 @@ class ProdutoQuerySet(models.QuerySet):
         """Só o que pode entrar no carrinho (ver ProdutoAVendaMixin)."""
         return self.filter(**{self.model.CAMPO_A_VENDA: True}, preco__gt=0)
 
+    def com_promocao(self):
+        """Pré-carrega as promoções lidas por `preco_promocional`/`em_promocao`
+        (sem isso, cada card faz uma consulta)."""
+        return self.prefetch_related(
+            f"vendas_promocaoitem_{self.model._meta.model_name}__promocao"
+        )
+
+    def buscar(self, termo, *, so_nome=False):
+        """Filtra pelo `termo` em `CAMPOS_BUSCA` (ou só no nome), sem
+        diferenciar maiúsculas nem acentos, e ordena pela relevância: casar
+        no nome vem antes de casar só na descrição; depois, ordem alfabética.
+
+        Termo vazio não filtra. Não aplica `a_venda()`: quem expõe o
+        resultado ao público encadeia as duas (issue #246).
+        """
+        termo = termo.strip()
+        consulta = self.annotate(ordem_nome=Lower(Unaccent("nome")))
+        if not termo:
+            return consulta.annotate(relevancia=Value(0)).order_by("ordem_nome", "pk")
+        campos = ("nome",) if so_nome else self.model.CAMPOS_BUSCA
+        filtro = Q()
+        for campo in campos:
+            filtro |= Q(**{f"{campo}__unaccent__icontains": termo})
+        return (
+            consulta.filter(filtro)
+            .annotate(
+                relevancia=Case(
+                    When(nome__unaccent__icontains=termo, then=Value(0)),
+                    default=Value(1),
+                )
+            )
+            .order_by("relevancia", "ordem_nome", "pk")
+        )
+
 
 class ProdutoAVendaMixin:
     """Regra única de "à venda" de Modulo, Arquivo e Pacote: a flag de
@@ -50,10 +91,22 @@ class ProdutoAVendaMixin:
     """
 
     CAMPO_A_VENDA = "ativo"
+    CAMPOS_BUSCA = ("nome", "descricao")
 
     @property
     def a_venda(self):
         return getattr(self, self.CAMPO_A_VENDA) and self.preco > 0
+
+    @property
+    def tipo_produto(self):
+        """Tipo do produto no catálogo público: "modulo", "arquivo" ou "pacote"."""
+        return self._meta.model_name
+
+    def get_absolute_url(self):
+        """Página pública de detalhe do produto (issue #248)."""
+        return reverse(
+            f"conteudos:{self.tipo_produto}_detalhar", kwargs={"pk": self.pk}
+        )
 
 
 def gerar_caminho_midia_protegida_video(instance, filename):
@@ -136,12 +189,14 @@ class Arquivo(ProdutoAVendaMixin, models.Model):
 
     Attributes:
         nome (str): Nome do arquivo
+        descricao (str): Descrição mostrada na página do arquivo (opcional)
         arquivo (FileField): Arquivo em si
         data_criacao (datetime): Data de criação do arquivo
         data_atualizacao (datetime): Data de atualização do arquivo
     """
 
     nome = models.CharField(max_length=100)
+    descricao = models.TextField(blank=True, verbose_name="Descrição")
     slug = models.SlugField(max_length=100, unique=True)
     arquivo_url = models.FileField(
         upload_to=gerar_caminho_midia_protegida_arquivo,
@@ -169,6 +224,19 @@ class Arquivo(ProdutoAVendaMixin, models.Model):
         if not self.slug:
             self.slug = slugify(self.nome)
         super().save(*args, **kwargs)
+
+    @property
+    def extensao(self):
+        """Extensão do arquivo enviado, sem o ponto e em maiúsculas (ex.: "PDF")."""
+        return os.path.splitext(self.arquivo_url.name)[1].lstrip(".").upper()
+
+    @property
+    def tamanho(self):
+        """Tamanho em bytes, ou None se o arquivo não estiver no storage."""
+        try:
+            return self.arquivo_url.size
+        except OSError, ValueError:
+            return None
 
     @property
     def nome_download(self):

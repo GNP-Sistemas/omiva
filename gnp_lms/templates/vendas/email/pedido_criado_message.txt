@@ -1,0 +1,11 @@
+{% extends "account/email/base_message.txt" %}
+{% load i18n %}
+
+{% block content %}{% autoescape off %}{% blocktranslate with numero=pedido.pk %}Recebemos o seu pedido #{{ numero }}.{% endblocktranslate %}
+
+{% comment %}O include termina com a quebra de linha do arquivo.{% endcomment %}{% include "vendas/email/_resumo_pedido.txt" %}
+{% blocktranslate with prazo=pedido.prazo_pagamento|date:"d/m/Y H:i" %}Para liberar o conteúdo, conclua o pagamento até {{ prazo }}. Depois disso, será preciso fazer um novo pedido.{% endblocktranslate %}
+
+{% translate "Pagar agora" %}: {{ url_pedido }}
+
+{% translate "Boleto e Pix podem levar até 1 dia útil para serem confirmados. Avisaremos por e-mail quando o pagamento for aprovado." %}{% endautoescape %}{% endblock content %}

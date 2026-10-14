@@ -1,8 +1,11 @@
 from django.urls import path
+from django.urls import reverse_lazy
+from django.utils.text import format_lazy
 from django.views.generic import RedirectView
 
 from gnp_lms.conteudos.views import ArquivoAtualizarView
 from gnp_lms.conteudos.views import ArquivoCriarView
+from gnp_lms.conteudos.views import ArquivoDetalharView
 from gnp_lms.conteudos.views import ArquivoExcluirView
 from gnp_lms.conteudos.views import ArquivoListarAdminView
 from gnp_lms.conteudos.views import MeusConteudosView
@@ -17,10 +20,10 @@ from gnp_lms.conteudos.views import ModuloAtualizarView
 from gnp_lms.conteudos.views import ModuloCriarView
 from gnp_lms.conteudos.views import ModuloDetalharView
 from gnp_lms.conteudos.views import ModuloExcluirView
-from gnp_lms.conteudos.views import ModuloListarView
 from gnp_lms.conteudos.views import ModuloListarAdminView
 from gnp_lms.conteudos.views import PacoteAtualizarView
 from gnp_lms.conteudos.views import PacoteCriarView
+from gnp_lms.conteudos.views import PacoteDetalharView
 from gnp_lms.conteudos.views import PacoteExcluirView
 from gnp_lms.conteudos.views import PacoteListarAdminView
 from gnp_lms.conteudos.views import arquivo_baixar
@@ -28,7 +31,15 @@ from gnp_lms.conteudos.views import playlist_hls
 
 app_name = "conteudos"
 urlpatterns = [
-    path("modulos/", ModuloListarView.as_view(), name="modulo_listar"),
+    # A vitrine de módulos virou o catálogo público (issue #246).
+    path(
+        "modulos/",
+        RedirectView.as_view(
+            url=format_lazy("{}?tipo=modulo", reverse_lazy("paginas:catalogo")),
+            permanent=True,
+        ),
+        name="modulo_listar",
+    ),
     path(
         "modulos/listar/",
         ModuloListarAdminView.as_view(),
@@ -74,6 +85,7 @@ urlpatterns = [
         playlist_hls,
         name="video_playlist_hls",
     ),
+    path("arquivos/<int:pk>/", ArquivoDetalharView.as_view(), name="arquivo_detalhar"),
     path(
         "arquivos/<int:pk>/baixar/",
         arquivo_baixar,
@@ -101,6 +113,7 @@ urlpatterns = [
         name="pacote_listar_admin",
     ),
     path("pacotes/criar/", PacoteCriarView.as_view(), name="pacote_criar"),
+    path("pacotes/<int:pk>/", PacoteDetalharView.as_view(), name="pacote_detalhar"),
     path(
         "pacotes/<int:pk>/editar/",
         PacoteAtualizarView.as_view(),

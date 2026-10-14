@@ -260,7 +260,7 @@ class TestModuloDetalharView:
     conteúdo em si (aulas/arquivos), não para a vitrine do módulo."""
 
     def test_visitante_anonimo_pode_ver_detalhes_do_modulo(self, client):
-        modulo = ModuloFactory()
+        modulo = ModuloFactory(preco=Decimal("100.00"))
 
         response = client.get(
             reverse("conteudos:modulo_detalhar", kwargs={"pk": modulo.pk})
@@ -281,7 +281,7 @@ class TestModuloDetalharView:
         assert list(response.context["aulas_do_usuario"]) == [posse.aula]
 
     def test_aulas_do_usuario_vazio_para_anonimo(self, client):
-        modulo = ModuloFactory()
+        modulo = ModuloFactory(preco=Decimal("100.00"))
 
         response = client.get(
             reverse("conteudos:modulo_detalhar", kwargs={"pk": modulo.pk})
@@ -341,7 +341,7 @@ class TestModuloDetalharView:
         self,
         client,
     ):
-        modulo = ModuloFactory()
+        modulo = ModuloFactory(preco=Decimal("100.00"))
         arquivo = ArquivoFactory()
         modulo.arquivos.add(arquivo)
 
@@ -373,7 +373,7 @@ class TestModuloDetalharView:
         )
 
     def test_sem_materiais_mostra_mensagem_vazia(self, client):
-        modulo = ModuloFactory()
+        modulo = ModuloFactory(preco=Decimal("100.00"))
 
         response = client.get(
             reverse("conteudos:modulo_detalhar", kwargs={"pk": modulo.pk})
@@ -402,10 +402,10 @@ class TestModuloForaDeVenda:
         ModuloFactory(preco=Decimal("100.00"), em_alta=True, ativo=False)
         ModuloFactory(preco=Decimal("0.00"), em_alta=True)
 
-        listagem = client.get(reverse("conteudos:modulo_listar"))
+        listagem = client.get(reverse("paginas:catalogo"), {"tipo": "modulo"})
         home = client.get(reverse("paginas:home"))
 
-        assert list(listagem.context["modulos"]) == [a_venda]
+        assert list(listagem.context["produtos"]) == [a_venda]
         assert list(home.context["modulos_em_alta"]) == [a_venda]
 
     def test_anonimo_recebe_404_em_modulo_inativo(self, client):
@@ -444,10 +444,21 @@ class TestModuloForaDeVenda:
         assert "Adicionar ao carrinho".encode() not in response.content
         assert "Este módulo não está à venda no momento.".encode() in (response.content)
 
-    def test_modulo_ativo_de_preco_zero_aparece_sem_botao_de_comprar(self, client):
+    def test_modulo_ativo_de_preco_zero_da_404_para_quem_nao_e_dono(self, client):
+        """Issue #250: preço 0 também é fora de venda, não só o inativo."""
         modulo = ModuloFactory(preco=Decimal("0.00"))
 
-        response = self._detalhar(client, modulo)
+        assert self._detalhar(client, modulo).status_code == HTTPStatus.NOT_FOUND
+        client.force_login(UsuarioFactory())
+        assert self._detalhar(client, modulo).status_code == HTTPStatus.NOT_FOUND
+
+    def test_modulo_ativo_de_preco_zero_aparece_para_dono_sem_botao_de_comprar(
+        self, client
+    ):
+        posse = ModuloUsuarioFactory(modulo__preco=Decimal("0.00"))
+        client.force_login(posse.usuario)
+
+        response = self._detalhar(client, posse.modulo)
 
         assert response.status_code == HTTPStatus.OK
         assert "Adicionar ao carrinho".encode() not in response.content

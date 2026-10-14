@@ -78,7 +78,7 @@
       <ul class="list-group">
         {% for arquivo in arquivos %}
           <li class="list-group-item d-flex justify-content-between align-items-center">
-            <span class="text-truncate"><i class="bi bi-file-earmark me-2"></i>{{ arquivo.nome }}</span>
+            <span class="text-truncate"><i class="bi bi-file-earmark me-2"></i><a href="{{ arquivo.get_absolute_url }}">{{ arquivo.nome }}</a></span>
             <a class="btn btn-brand btn-sm flex-shrink-0"
                href="{% url 'conteudos:arquivo_baixar' arquivo.pk %}">
               <i class="bi bi-download me-1"></i>{% translate "Baixar" %}

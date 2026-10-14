@@ -6,6 +6,65 @@ seguem o [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.2.0] - 2026-10-14
+
+Catálogo público com busca, páginas de arquivo e de pacote, e-mails ao
+comprador e telas de pagamento que se atualizam sozinhas. Tem migrations: a
+0019 cria a extensão `unaccent` do PostgreSQL (o usuário do banco precisa
+poder criar extensões) e a 0020 acrescenta a descrição do arquivo. O deploy
+exige o `DOMINIO` no `.env` da stack (ver "Alterado").
+
+### Adicionado
+
+- Catálogo público em `/catalogo/` (#246), com busca (`?q=`) que ignora
+  acentos e maiúsculas e filtro por tipo (`?tipo=modulo|arquivo|pacote`). A
+  caixa de busca da home mostra sugestões enquanto o usuário digita
+  (`/catalogo/sugestoes/`, com rate limit por IP). Só aparece o que está à
+  venda.
+- Páginas públicas de detalhe de arquivo e de pacote (#248). A do arquivo
+  mostra descrição (campo novo, também usado na busca), extensão, tamanho,
+  preço e os módulos e pacotes que o incluem, com "Baixar" para quem já o
+  possui. A do pacote lista os itens, marca os que o usuário já tem e esconde
+  a compra de quem já tem tudo. Os cards da home e do catálogo levam a essas
+  páginas em vez de comprar direto.
+- As telas de "pagamento em processamento" (página do pedido e retorno do
+  pagamento) se atualizam sozinhas quando o pagamento é confirmado ou
+  recusado, sem recarregar, e oferecem o botão "Ver meus conteúdos" (#210). O
+  JS consulta o novo endpoint `pagamentos/pedidos/<pk>/status/`, que só lê o
+  banco, com espera crescente e limite de 15 minutos. A página de retorno
+  passa a avisar que boleto e Pix podem levar até 1 dia útil.
+- E-mails ao comprador (#245). "Pedido recebido" ao fechar o pedido, com os
+  itens, o total, o prazo para pagar e o botão "Pagar agora". "Pagamento
+  confirmado" quando o pagamento é aprovado, seja qual for a origem (webhook,
+  "Pagar agora", página do pedido ou de retorno, reconciliação), com o link
+  para "Meus conteúdos". Sai uma vez só: webhook reentregue, aprovação
+  repetida e disputa ganha não reenviam. O envio roda no Celery, depois do
+  commit, com novas tentativas em falha de SMTP, e não derruba o webhook.
+
+### Alterado
+
+- A aba "Módulos" virou "Catálogo", e `/conteudos/modulos/` redireciona para
+  `/catalogo/?tipo=modulo` (#246).
+- Módulo, arquivo e pacote seguem a mesma regra de visibilidade: à venda,
+  qualquer visitante vê a página; fora de venda (inativo, preço 0, arquivo
+  não vendido avulso), só a equipe e quem já tem o produto. Antes, um módulo
+  ativo com preço 0 abria para qualquer visitante (#250).
+- O pedido criado pela equipe com "pular pagamento" passa a ser aprovado por
+  `aplicar_status`, como os outros: ganha um evento de origem "Ação
+  administrativa" no histórico do pagamento e envia o e-mail de pagamento
+  confirmado ao cliente.
+- O `docker-compose.production.yml` repassa o `DOMINIO` do `.env` da stack ao
+  Django como `DJANGO_DOMINIO`, de onde saem os links dos e-mails. Confira se o
+  `DOMINIO` de cada stack (produção e homologação) está certo antes do deploy:
+  sem ele o Django, os workers e o `migrate` não sobem.
+
+### Corrigido
+
+- As vitrines da home navegam (#247). Cada seção é uma faixa com rolagem
+  (1 card no celular, 2 no tablet, 3 no desktop), até 12 itens e "Ver todos"
+  para o catálogo filtrado; antes, todos os cards ficavam num slide só e as
+  setas não faziam nada.
+
 ## [1.1.0] - 2026-10-13
 
 Progresso do aluno por aula e por módulo, e no máximo um vídeo por aula.
@@ -129,7 +188,8 @@ Vendas com integração de pagamentos. Notas em
 
 Controle de permissões, configurações de banco e dependências.
 
-[Não lançado]: https://github.com/fireb1rdz/gnp_lms/compare/v1.1.0...develop
+[Não lançado]: https://github.com/fireb1rdz/gnp_lms/compare/v1.2.0...develop
+[1.2.0]: https://github.com/fireb1rdz/gnp_lms/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/fireb1rdz/gnp_lms/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/fireb1rdz/gnp_lms/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/fireb1rdz/gnp_lms/compare/v1.0.0...v1.0.1

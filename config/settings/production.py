@@ -12,6 +12,9 @@ from .base import env
 SECRET_KEY = env("DJANGO_SECRET_KEY")
 # https://docs.djangoproject.com/en/dev/ref/settings/#allowed-hosts
 ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS", default=["gnpsistemas.com.br"])
+# DJANGO_DOMINIO é o DOMINIO do .env da stack (o mesmo que roteia o Traefik),
+# repassado ao container pelo docker-compose.production.yml.
+URL_BASE = f"https://{env('DJANGO_DOMINIO')}"
 
 # DATABASES
 # ------------------------------------------------------------------------------

@@ -433,8 +433,9 @@ class TestPagamentoIniciarViewCobrancaConcluida:
         assert ModuloUsuario.objects.filter(
             usuario=pedido.usuario, modulo=modulo
         ).exists()
-        assert len(mailoutbox) == 1
-        assert "aprovado depois de cancelado" in mailoutbox[0].subject
+        # O outro é o de pagamento confirmado ao cliente (ver test_emails.py).
+        (alerta,) = [m for m in mailoutbox if "depois de cancelado" in m.subject]
+        assert alerta.to != [pedido.usuario.email]
 
 
 def _get_com_gateway(client, url, gateway):
@@ -1216,3 +1217,175 @@ class TestPagamentoWebhookView:
         pagamento_1.refresh_from_db()
         assert pagamento_1.status == Status.ESTORNADO
         assert ModuloUsuario.objects.filter(usuario=usuario, modulo=modulo).exists()
+
+
+class TestPedidoStatusPagamentoView:
+    """Issue #210: endpoint que o JS das telas de "pagamento em
+    processamento" consulta. Só lê o banco."""
+
+    @staticmethod
+    def _url(pedido):
+        return reverse("pagamentos:pedido_status", kwargs={"pedido_pk": pedido.pk})
+
+    def _get(self, client, pedido):
+        with (
+            patch("gnp_lms.pagamentos.views.obter_gateway") as obter_views,
+            patch("gnp_lms.pagamentos.services.obter_gateway") as obter_services,
+        ):
+            response = client.get(self._url(pedido))
+        obter_views.assert_not_called()
+        obter_services.assert_not_called()
+        return response
+
+    def test_anonimo_e_redirecionado_para_login(self, client):
+        pedido = PedidoFactory()
+
+        response = client.get(self._url(pedido))
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert response.url.startswith(reverse("account_login"))
+
+    def test_pedido_de_outro_usuario_retorna_404(self, client):
+        pagamento = PagamentoFactory(id_externo="cs_1")
+        client.force_login(UsuarioFactory())
+
+        response = self._get(client, pagamento.pedido)
+
+        assert response.status_code == HTTPStatus.NOT_FOUND
+
+    @pytest.mark.parametrize(
+        ("status", "esperado"),
+        [
+            (Status.PENDENTE, "pendente"),
+            (Status.APROVADO, "aprovado"),
+            (Status.RECUSADO, "recusado"),
+            (Status.CANCELADO, "recusado"),
+        ],
+    )
+    def test_status_do_pagamento(self, client, status, esperado):
+        pagamento = PagamentoFactory(id_externo="cs_1", status=status)
+        client.force_login(pagamento.pedido.usuario)
+
+        response = self._get(client, pagamento.pedido)
+
+        assert response.status_code == HTTPStatus.OK
+        assert response.json() == {"status": esperado}
+        assert "no-cache" in response["Cache-Control"]
+
+    def test_aprovado_vence_tentativas_anteriores(self, client):
+        pedido = PedidoFactory()
+        PagamentoFactory(pedido=pedido, id_externo="cs_1", status=Status.RECUSADO)
+        PagamentoFactory(pedido=pedido, id_externo="cs_2", status=Status.APROVADO)
+        client.force_login(pedido.usuario)
+
+        assert self._get(client, pedido).json() == {"status": "aprovado"}
+
+    def test_cobranca_pendente_vence_tentativa_recusada(self, client):
+        pedido = PedidoFactory()
+        PagamentoFactory(pedido=pedido, id_externo="cs_1", status=Status.RECUSADO)
+        PagamentoFactory(pedido=pedido, id_externo="cs_2", status=Status.PENDENTE)
+        client.force_login(pedido.usuario)
+
+        assert self._get(client, pedido).json() == {"status": "pendente"}
+
+    def test_pendente_sem_cobranca_nao_conta_como_pendente(self, client):
+        """Pagamento cuja cobrança nunca foi criada no provedor não tem como
+        ser aprovado: a tela não deve esperar por ele."""
+        pagamento = PagamentoFactory(id_externo="", status=Status.PENDENTE)
+        client.force_login(pagamento.pedido.usuario)
+
+        assert self._get(client, pagamento.pedido).json() == {"status": "recusado"}
+
+    @pytest.mark.usefixtures("ratelimit_ligado")
+    def test_rate_limit(self, client):
+        pagamento = PagamentoFactory(id_externo="cs_1")
+        client.force_login(pagamento.pedido.usuario)
+        url = self._url(pagamento.pedido)
+
+        respostas = [client.get(url).status_code for _ in range(31)]
+
+        assert respostas[:30] == [HTTPStatus.OK] * 30
+        assert respostas[30] == HTTPStatus.TOO_MANY_REQUESTS
+
+
+class TestTelasDePagamentoEmProcessamento:
+    """Issue #210: só as telas com pagamento pendente carregam o JS de
+    status e os painéis que ele alterna."""
+
+    @staticmethod
+    def _url_status(pedido):
+        return reverse("pagamentos:pedido_status", kwargs={"pedido_pk": pedido.pk})
+
+    def _setup(self, client):
+        pagamento = PagamentoFactory(id_externo="cs_1")
+        client.force_login(pagamento.pedido.usuario)
+        return pagamento
+
+    def test_pedido_em_processamento_consulta_o_status(self, client):
+        pagamento = self._setup(client)
+        gateway = GatewayFake(situacao=_situacao_concluida(pagamento, Status.PENDENTE))
+        url = reverse("vendas:pedido_detalhar", kwargs={"pk": pagamento.pedido.pk})
+
+        conteudo = _get_com_gateway(client, url, gateway).content.decode()
+
+        assert self._url_status(pagamento.pedido) in conteudo
+        assert "pagamentos/js/status_pagamento.js" in conteudo
+        assert 'data-status-pagamento="aprovado"' in conteudo
+        assert reverse("conteudos:meus_conteudos") in conteudo
+
+    def test_pedido_com_sessao_aberta_nao_consulta_o_status(self, client):
+        pagamento = self._setup(client)
+        gateway = GatewayFake(
+            situacao=SituacaoCobranca(
+                status=Status.PENDENTE, cobrado=valor_cobrado_de(pagamento)
+            )
+        )
+        url = reverse("vendas:pedido_detalhar", kwargs={"pk": pagamento.pedido.pk})
+
+        conteudo = _get_com_gateway(client, url, gateway).content.decode()
+
+        assert self._url_status(pagamento.pedido) not in conteudo
+        assert "pagamentos/js/status_pagamento.js" not in conteudo
+
+    @staticmethod
+    def _url_retorno(pagamento):
+        return reverse(
+            "pagamentos:pagamento_retorno", kwargs={"pagamento_pk": pagamento.pk}
+        )
+
+    def test_retorno_de_boleto_avisa_a_compensacao_e_consulta_o_status(self, client):
+        pagamento = self._setup(client)
+        gateway = GatewayFake(situacao=_situacao_concluida(pagamento, Status.PENDENTE))
+
+        response = _get_com_gateway(client, self._url_retorno(pagamento), gateway)
+
+        conteudo = response.content.decode()
+        assert response.context["pagamento_em_processamento"]
+        assert "Pagamento em processamento" in conteudo
+        assert "até 1 dia útil" in conteudo
+        assert self._url_status(pagamento.pedido) in conteudo
+        assert "pagamentos/js/status_pagamento.js" in conteudo
+
+    def test_retorno_com_consulta_falha_consulta_o_status(self, client):
+        """Webhook segurando a linha ou provedor fora do ar: a tela fica em
+        "Confirmando..." e passa a acompanhar o banco."""
+        pagamento = self._setup(client)
+        gateway = GatewayFake(situacao=ConsultaFalhou("fora do ar"))
+
+        response = _get_com_gateway(client, self._url_retorno(pagamento), gateway)
+
+        conteudo = response.content.decode()
+        assert not response.context["pagamento_em_processamento"]
+        assert "Confirmando seu pagamento..." in conteudo
+        assert self._url_status(pagamento.pedido) in conteudo
+
+    def test_retorno_aprovado_nao_consulta_o_status(self, client):
+        pagamento = self._setup(client)
+        gateway = GatewayFake(situacao=_situacao_concluida(pagamento, Status.APROVADO))
+
+        response = _get_com_gateway(client, self._url_retorno(pagamento), gateway)
+
+        conteudo = response.content.decode()
+        assert "Pagamento aprovado!" in conteudo
+        assert reverse("conteudos:meus_conteudos") in conteudo
+        assert "pagamentos/js/status_pagamento.js" not in conteudo

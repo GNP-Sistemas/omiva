@@ -39,8 +39,7 @@
       <i class="bi bi-journal-bookmark fs-2 d-block mb-2"></i>
       {% if perfil_proprio %}
         <p class="mb-3">{% translate "Você não tem aulas em andamento." %}</p>
-        <a class="btn btn-brand btn-sm"
-           href="{% url 'conteudos:modulo_listar' %}">{% translate "Explorar cursos" %}</a>
+        <a class="btn btn-brand btn-sm" href="{% url 'paginas:catalogo' %}">{% translate "Explorar cursos" %}</a>
       {% else %}
         <p class="mb-0">{% translate "Nenhuma aula em andamento." %}</p>
       {% endif %}

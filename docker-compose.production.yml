@@ -48,6 +48,10 @@ services:
     env_file:
       - ./.envs/.production/.django
       - ./.envs/.production/.postgres
+    # config/settings/production.py exige DJANGO_DOMINIO (URL_BASE); sem ele o
+    # migrate não sobe. Mesmo valor do serviço django abaixo.
+    environment:
+      DJANGO_DOMINIO: ${DOMINIO:?defina DOMINIO no .env}
 
   django: &django
     build:
@@ -67,6 +71,11 @@ services:
     env_file:
       - ./.envs/.production/.django
       - ./.envs/.production/.postgres
+    # Domínio desta stack para os links absolutos dos e-mails (URL_BASE em
+    # config/settings/production.py). Herdado pelos workers do Celery, que
+    # são quem envia.
+    environment:
+      DJANGO_DOMINIO: ${DOMINIO:?defina DOMINIO no .env}
     command: /start
     networks:
       default:

@@ -14,7 +14,9 @@ from django.contrib.auth.mixins import PermissionRequiredMixin
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.utils.decorators import method_decorator
 from django.utils.text import slugify
+from gnp_lms.conteudos.acesso import posse_do_pacote
 from gnp_lms.conteudos.mixins import ModuloUsuarioLiberadoMixin
+from gnp_lms.conteudos.mixins import ProdutoDetalharMixin
 from gnp_lms.conteudos.mixins import AulaUsuarioLiberadoMixin
 
 from django.db.models import ProtectedError
@@ -75,12 +77,6 @@ def _gerar_slug_unico_arquivo(nome):
     return f"{slugify(nome)[:80]}-{uuid.uuid4().hex[:8]}"
 
 
-class ModuloListarView(ListView):
-    queryset = Modulo.objects.a_venda()
-    template_name = "conteudos/modulo_listar.html"
-    context_object_name = "modulos"
-
-
 class ModuloListarAdminView(PermissionRequiredMixin, ListView):
     model = Modulo
     template_name = "conteudos/modulo_listar_admin.html"
@@ -88,22 +84,10 @@ class ModuloListarAdminView(PermissionRequiredMixin, ListView):
     permission_required = ["conteudos.view_modulo"]
 
 
-class ModuloDetalharView(DetailView):
-    model = Modulo
+class ModuloDetalharView(ProdutoDetalharMixin, DetailView):
+    queryset = Modulo.objects.com_promocao()
     template_name = "conteudos/modulo_detalhar.html"
     context_object_name = "modulo"
-
-    def get_object(self, queryset=None):
-        """Módulo inativo é rascunho ou saiu de venda: só staff e quem já o
-        possui veem a página (issue #198)."""
-        modulo = super().get_object(queryset)
-        user = self.request.user
-        if not modulo.ativo and not (
-            user.has_perm("conteudos.view_modulo")
-            or ModuloUsuario.objects.filter(usuario=user.pk, modulo=modulo).exists()
-        ):
-            raise Http404
-        return modulo
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -123,6 +107,57 @@ class ModuloDetalharView(DetailView):
                     modulo=self.object,
                 ).exists()
             )
+        return context
+
+
+class ArquivoDetalharView(ProdutoDetalharMixin, DetailView):
+    """Página pública do arquivo (issue #248). O caminho do arquivo protegido
+    nunca vai para o HTML: quem pode baixar recebe o link estável
+    `conteudos:arquivo_baixar`, que confere a posse a cada clique."""
+
+    queryset = Arquivo.objects.com_promocao()
+    template_name = "conteudos/arquivo_detalhar.html"
+    context_object_name = "arquivo"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context.update(
+            {
+                "possui_arquivo": pode_baixar_arquivo(self.request.user, self.object),
+                "modulos": self.object.modulos.a_venda().order_by("nome"),
+                "pacotes": self.object.pacotes.a_venda().order_by("nome"),
+            }
+        )
+        return context
+
+
+class PacoteDetalharView(ProdutoDetalharMixin, DetailView):
+    """Página pública do pacote (issue #248). Cada item vira link só se tiver
+    página visível para o usuário (à venda ou já possuído); os que ele já tem
+    ganham um selo, e quem já tem tudo não vê a compra."""
+
+    queryset = Pacote.objects.com_promocao()
+    template_name = "conteudos/pacote_detalhar.html"
+    context_object_name = "pacote"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        modulos = list(self.object.modulos.order_by("nome"))
+        arquivos = list(self.object.arquivos.order_by("nome"))
+        modulos_pks, arquivos_pks, possui_pacote = posse_do_pacote(
+            self.request.user, self.object, modulos, arquivos
+        )
+        for itens, possuidos in ((modulos, modulos_pks), (arquivos, arquivos_pks)):
+            for item in itens:
+                item.possuido = item.pk in possuidos
+                item.com_pagina = item.a_venda or item.possuido
+        context.update(
+            {
+                "modulos": modulos,
+                "arquivos": arquivos,
+                "possui_pacote": possui_pacote,
+            }
+        )
         return context
 
 
