@@ -1,10 +1,16 @@
 {% extends "base/base.html" %}
 
-{% load i18n %}
+{% load i18n static %}
 
 {% block title %}
   {% blocktranslate with pk=pedido.pk %}Pedido #{{ pk }}{% endblocktranslate %}
 {% endblock title %}
+{% block javascript %}
+  {{ block.super }}
+  {% if not tem_pagamento_aprovado and pagamento_em_processamento %}
+    <script defer src="{% static 'pagamentos/js/status_pagamento.js' %}"></script>
+  {% endif %}
+{% endblock javascript %}
 {% block content %}
   <div class="d-flex justify-content-between align-items-center mb-4">
     <h1 class="h3 mb-0">{% blocktranslate with pk=pedido.pk %}Pedido #{{ pk }}{% endblocktranslate %}</h1>
@@ -52,10 +58,33 @@
     <span>R$ {{ pedido.preco }}</span>
   </div>
   {% if not tem_pagamento_aprovado and pagamento_em_processamento %}
-    <div class="alert alert-info mb-4" role="status">
-      <i class="bi bi-hourglass-split me-1"></i>
-      <strong>{% translate "Pagamento em processamento." %}</strong>
-      {% translate "Estamos aguardando a confirmação do seu pagamento. Boleto e Pix podem levar até 1 dia útil para compensar. Não é preciso pagar de novo: o acesso é liberado assim que o pagamento for confirmado." %}
+    <div class="mb-4"
+         role="status"
+         data-status-pagamento-url="{% url 'pagamentos:pedido_status' pedido.pk %}">
+      <div class="alert alert-info mb-0" data-status-pagamento="pendente">
+        <i class="bi bi-hourglass-split me-1"></i>
+        <strong>{% translate "Pagamento em processamento." %}</strong>
+        {% translate "Estamos aguardando a confirmação do seu pagamento. Boleto e Pix podem levar até 1 dia útil para compensar. Não é preciso pagar de novo: o acesso é liberado assim que o pagamento for confirmado." %}
+        <p class="mb-0 mt-2 d-none" data-status-pagamento-esgotado>
+          {% translate "Ainda não recebemos a confirmação. Volte a esta página mais tarde: o acesso é liberado automaticamente assim que o pagamento for confirmado." %}
+        </p>
+      </div>
+      <div class="alert alert-success mb-0 d-none"
+           data-status-pagamento="aprovado">
+        <i class="bi bi-check-circle-fill me-1"></i>
+        <strong>{% translate "Pagamento confirmado!" %}</strong>
+        {% translate "O conteúdo comprado já está liberado." %}
+        <a class="btn btn-success btn-sm ms-2"
+           href="{% url 'conteudos:meus_conteudos' %}">{% translate "Ver meus conteúdos" %}</a>
+      </div>
+      <div class="alert alert-warning mb-0 d-none"
+           data-status-pagamento="recusado">
+        <i class="bi bi-x-circle-fill me-1"></i>
+        <strong>{% translate "Pagamento não confirmado." %}</strong>
+        {% translate "O pagamento foi recusado ou expirou." %}
+        <a class="btn btn-brand btn-sm ms-2"
+           href="{% url 'vendas:pedido_detalhar' pedido.pk %}">{% translate "Tentar de novo" %}</a>
+      </div>
     </div>
   {% elif not tem_pagamento_aprovado and prazo_pagamento_vencido %}
     <div class="alert alert-warning mb-4" role="alert">

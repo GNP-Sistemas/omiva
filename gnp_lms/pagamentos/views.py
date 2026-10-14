@@ -7,6 +7,7 @@ from django.db import transaction
 from django.http import Http404
 from django.http import HttpResponse
 from django.http import HttpResponseBadRequest
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.shortcuts import redirect
 from django.shortcuts import render
@@ -14,6 +15,7 @@ from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.utils.formats import number_format
 from django.views import View
+from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django_ratelimit.decorators import ratelimit
 
@@ -300,12 +302,51 @@ class PagamentoRetornoView(LoginRequiredMixin, View):
             pk=kwargs["pagamento_pk"],
             pedido__usuario=request.user,
         )
+        em_processamento = False
         if pagamento.status == Pagamento.Status.PENDENTE:
-            sincronizar_cobrancas_do_pedido(pagamento.pedido)
+            em_processamento = sincronizar_cobrancas_do_pedido(pagamento.pedido)
             pagamento.refresh_from_db()
         return render(
-            request, "pagamentos/pagamento_retorno.html", {"pagamento": pagamento}
+            request,
+            "pagamentos/pagamento_retorno.html",
+            {"pagamento": pagamento, "pagamento_em_processamento": em_processamento},
         )
+
+
+@method_decorator(never_cache, name="get")
+@method_decorator(
+    ratelimit(key="user", rate="30/m", method="GET", block=True), name="get"
+)
+class PedidoStatusPagamentoView(LoginRequiredMixin, View):
+    """Situação do pagamento de um pedido, em JSON, para o JS das telas de
+    "pagamento em processamento" (static/pagamentos/js/status_pagamento.js)
+    trocar o estado sozinho quando o pagamento é confirmado (issue #210).
+
+    Só lê o banco, nunca consulta o provedor: quem aprova é o webhook, a
+    consulta feita ao abrir a página (#197) e a reconciliação periódica.
+    Assim um poll a cada poucos segundos custa uma query, não uma chamada à
+    Stripe com a linha do Pagamento travada.
+
+    `status`:
+    - "aprovado": algum Pagamento do pedido foi aprovado;
+    - "pendente": ainda há cobrança PENDENTE no provedor;
+    - "recusado": nenhuma das duas (recusada, cancelada ou expirada).
+    """
+
+    def get(self, request, *args, **kwargs):
+        pedido = get_object_or_404(Pedido, pk=kwargs["pedido_pk"], usuario=request.user)
+        pagamentos = pedido.pagamentos.all()
+        if pagamentos.filter(status=Pagamento.Status.APROVADO).exists():
+            status = "aprovado"
+        elif (
+            pagamentos.filter(status=Pagamento.Status.PENDENTE)
+            .exclude(id_externo="")
+            .exists()
+        ):
+            status = "pendente"
+        else:
+            status = "recusado"
+        return JsonResponse({"status": status})
 
 
 @method_decorator(csrf_exempt, name="dispatch")
