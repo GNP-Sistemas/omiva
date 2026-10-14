@@ -26,6 +26,12 @@ aulas com mais de um vídeo.
 - A duração do vídeo é lida pelo `ffprobe` na geração do HLS. Vídeos
   processados antes disso passam a ter duração ao usar "Gerar o HLS de novo"
   no admin; até lá, as aulas deles são concluídas pelo botão.
+- As telas de "pagamento em processamento" (página do pedido e retorno do
+  pagamento) se atualizam sozinhas quando o pagamento é confirmado ou
+  recusado, sem recarregar, e oferecem o botão "Ver meus conteúdos" (#210). O
+  JS consulta o novo endpoint `pagamentos/pedidos/<pk>/status/`, que só lê o
+  banco, com espera crescente e limite de 15 minutos. A página de retorno
+  passa a avisar que boleto e Pix podem levar até 1 dia útil.
 
 ### Alterado
 

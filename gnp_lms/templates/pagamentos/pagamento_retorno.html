@@ -1,25 +1,62 @@
 {% extends "base/base.html" %}
 
-{% load i18n %}
+{% load i18n static %}
 
 {% block title %}
   {% translate "Pagamento" %}
 {% endblock title %}
+{% block javascript %}
+  {{ block.super }}
+  {% if pagamento.status == "pendente" %}
+    <script defer src="{% static 'pagamentos/js/status_pagamento.js' %}"></script>
+  {% endif %}
+{% endblock javascript %}
 {% block content %}
   <div class="row justify-content-center">
     <div class="col-lg-6 text-center">
       {% if pagamento.status == "aprovado" %}
         <i class="bi bi-check-circle-fill text-success display-4"></i>
         <h1 class="h3 mt-3">{% translate "Pagamento aprovado!" %}</h1>
+        <a class="btn btn-success mt-3"
+           href="{% url 'conteudos:meus_conteudos' %}">{% translate "Ver meus conteúdos" %}</a>
       {% elif pagamento.status == "recusado" %}
         <i class="bi bi-x-circle-fill text-danger display-4"></i>
         <h1 class="h3 mt-3">{% translate "Pagamento recusado" %}</h1>
+      {% elif pagamento.status == "pendente" %}
+        <div role="status"
+             data-status-pagamento-url="{% url 'pagamentos:pedido_status' pagamento.pedido_id %}">
+          <div data-status-pagamento="pendente">
+            <i class="bi bi-hourglass-split text-brand display-4"></i>
+            {% if pagamento_em_processamento %}
+              <h1 class="h3 mt-3">{% translate "Pagamento em processamento" %}</h1>
+              <p class="text-muted">
+                {% translate "Boleto e Pix podem levar até 1 dia útil para compensar. Não é preciso pagar de novo: o acesso é liberado assim que o pagamento for confirmado." %}
+              </p>
+            {% else %}
+              <h1 class="h3 mt-3">{% translate "Confirmando seu pagamento..." %}</h1>
+              <p class="text-muted">{% translate "Isso pode levar alguns instantes." %}</p>
+            {% endif %}
+            <p class="text-muted d-none" data-status-pagamento-esgotado>
+              {% translate "Ainda não recebemos a confirmação. Volte à página do pedido mais tarde: o acesso é liberado automaticamente assim que o pagamento for confirmado." %}
+            </p>
+          </div>
+          <div class="d-none" data-status-pagamento="aprovado">
+            <i class="bi bi-check-circle-fill text-success display-4"></i>
+            <h1 class="h3 mt-3">{% translate "Pagamento aprovado!" %}</h1>
+            <a class="btn btn-success mt-3"
+               href="{% url 'conteudos:meus_conteudos' %}">{% translate "Ver meus conteúdos" %}</a>
+          </div>
+          <div class="d-none" data-status-pagamento="recusado">
+            <i class="bi bi-x-circle-fill text-danger display-4"></i>
+            <h1 class="h3 mt-3">{% translate "Pagamento não confirmado" %}</h1>
+            <p class="text-muted">{% translate "O pagamento foi recusado ou expirou. Você pode tentar de novo na página do pedido." %}</p>
+          </div>
+        </div>
+      {% elif pagamento.status == "cancelado" %}
+        <i class="bi bi-x-circle-fill text-danger display-4"></i>
+        <h1 class="h3 mt-3">{% translate "Pagamento não confirmado" %}</h1>
       {% else %}
-        <i class="bi bi-hourglass-split text-brand display-4"></i>
-        <h1 class="h3 mt-3">{% translate "Confirmando seu pagamento..." %}</h1>
-        <p class="text-muted">
-          {% translate "Isso pode levar alguns instantes. Você pode acompanhar o status na página do pedido." %}
-        </p>
+        <h1 class="h3 mt-3">{{ pagamento.get_status_display }}</h1>
       {% endif %}
       <a class="btn btn-brand mt-3"
          href="{% url 'vendas:pedido_detalhar' pagamento.pedido_id %}">{% translate "Ver pedido" %}</a>
