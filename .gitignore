@@ -288,3 +288,7 @@ midia_protegida/
 # Celery beat (scheduler padrão, em arquivo)
 celerybeat-schedule*
 celerybeat.pid
+
+# Claude Code: só as skills do projeto são versionadas
+.claude/*
+!.claude/skills/
