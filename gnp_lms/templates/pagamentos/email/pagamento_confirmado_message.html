@@ -1,0 +1,16 @@
+{% extends "account/email/base_message.html" %}
+
+{% load i18n %}
+
+{% comment %}
+  Enviado por pagamentos.tasks.enviar_email_pagamento_confirmado quando o
+  pagamento passa a aprovado (services.aplicar_status).
+{% endcomment %}
+{% block content %}
+  <p style="margin:0 0 16px">
+    {% blocktranslate with numero=pedido.pk %}O pagamento do seu pedido #{{ numero }} foi confirmado e o conteúdo já está liberado.{% endblocktranslate %}
+  </p>
+  {% include "vendas/email/_resumo_pedido.html" %}
+  {% translate "Ver meus conteúdos" as texto %}
+  {% include "account/email/_botao.html" with url=url_meus_conteudos %}
+{% endblock content %}

@@ -20,11 +20,14 @@ from django_ratelimit.decorators import ratelimit
 from gnp_lms.conteudos.models import Arquivo
 from gnp_lms.conteudos.models import Pacote
 from gnp_lms.conteudos.models import Modulo
+from gnp_lms.core.emails import agendar_email
 from gnp_lms.core.mixins import MENSAGEM_FORM_INVALIDO
 from gnp_lms.core.mixins import MensagemFormInvalidoMixin
 from gnp_lms.core.mixins import MensagemSucessoMixin
 from gnp_lms.core.models import ConfiguracaoVendas
 from gnp_lms.pagamentos.models import Pagamento
+from gnp_lms.pagamentos.models import PagamentoEvento
+from gnp_lms.pagamentos.services import aplicar_status
 from gnp_lms.pagamentos.services import sincronizar_cobrancas_do_pedido
 from gnp_lms.vendas.forms import CarrinhoCupomForm
 from gnp_lms.vendas.forms import CupomForm
@@ -45,6 +48,7 @@ from gnp_lms.vendas.models import PedidoItem
 from gnp_lms.vendas.models import PedidoItemAcrescimo
 from gnp_lms.vendas.models import PedidoItemDesconto
 from gnp_lms.vendas.models import Promocao
+from gnp_lms.vendas.tasks import enviar_email_pedido_criado
 
 PRODUTO_MODELS = {"modulo": Modulo, "arquivo": Arquivo, "pacote": Pacote}
 
@@ -285,6 +289,7 @@ class PedidoCheckoutView(LoginRequiredMixin, CarrinhoMixin, View):
 
             pedido.recalcular_preco()
             PedidoHistorico.objects.create(pedido=pedido, status_novo="criado")
+            agendar_email(enviar_email_pedido_criado, pedido.pk)
 
         del request.session["carrinho_id"]
         return redirect("vendas:pedido_detalhar", pk=pedido.pk)
@@ -348,8 +353,9 @@ class PedidoAdminCriarView(PermissionRequiredMixin, View):
     (ex.: venda por telefone, cortesia). Com "pular pagamento" marcado, o
     pedido é criado já como pago — sem chamar nenhum gateway — e o acesso
     ao conteúdo é concedido imediatamente; um Pagamento provedor=MANUAL é
-    registrado para manter o histórico de "tentativas de pagamento"
-    consistente com o resto do fluxo. Sem a flag, o pedido é criado normal e
+    registrado e aprovado por `aplicar_status`, para manter o histórico de
+    "tentativas de pagamento" e os efeitos da aprovação (evento, acesso,
+    e-mail) iguais aos do resto do fluxo. Sem a flag, o pedido é criado normal e
     o próprio usuário paga depois pelo fluxo comum (botão "Pagar agora").
     """
 
@@ -393,15 +399,23 @@ class PedidoAdminCriarView(PermissionRequiredMixin, View):
                 pagamento = Pagamento(
                     pedido=pedido,
                     provedor=Pagamento.Provedor.MANUAL,
-                    status=Pagamento.Status.APROVADO,
                     valor=pedido.preco,
                 )
                 pagamento.full_clean()
                 pagamento.save()
-                PedidoHistorico.objects.create(pedido=pedido, status_novo="pago")
-                pedido.conceder_acesso()
+                # Aprovado pela máquina de estados, como os outros: grava o
+                # PagamentoEvento, o histórico "pago", concede o acesso e
+                # envia o e-mail de pagamento confirmado. Sem travar a linha:
+                # ninguém fora desta transação vê o Pagamento ainda.
+                aplicar_status(
+                    pagamento,
+                    Pagamento.Status.APROVADO,
+                    origem=PagamentoEvento.Origem.ADMIN,
+                    tipo_evento="pular_pagamento",
+                )
             else:
                 PedidoHistorico.objects.create(pedido=pedido, status_novo="criado")
+                agendar_email(enviar_email_pedido_criado, pedido.pk)
 
         messages.success(request, f"Pedido #{pedido.pk} criado com sucesso.")
         return redirect("vendas:pedido_detalhar", pk=pedido.pk)

@@ -6,6 +6,26 @@ seguem o [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Adicionado
+
+- E-mails ao comprador (#245). "Pedido recebido" ao fechar o pedido, com os
+  itens, o total, o prazo para pagar e o botão "Pagar agora". "Pagamento
+  confirmado" quando o pagamento é aprovado, seja qual for a origem (webhook,
+  "Pagar agora", página do pedido ou de retorno, reconciliação), com o link
+  para "Meus conteúdos". Sai uma vez só: webhook reentregue, aprovação
+  repetida e disputa ganha não reenviam. O envio roda no Celery, depois do
+  commit, com novas tentativas em falha de SMTP, e não derruba o webhook.
+
+### Alterado
+
+- O pedido criado pela equipe com "pular pagamento" passa a ser aprovado por
+  `aplicar_status`, como os outros: ganha um evento de origem "Ação
+  administrativa" no histórico do pagamento e envia o e-mail de pagamento
+  confirmado ao cliente.
+- O `docker-compose.production.yml` repassa o `DOMINIO` do `.env` da stack ao
+  Django como `DJANGO_DOMINIO`, de onde saem os links dos e-mails. Confira se o
+  `DOMINIO` de cada stack (produção e homologação) está certo antes do deploy.
+
 ## [1.1.0] - 2026-10-13
 
 Progresso do aluno por aula e por módulo, e no máximo um vídeo por aula.

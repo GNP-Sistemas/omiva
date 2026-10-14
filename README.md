@@ -52,6 +52,24 @@ Please check [cookiecutter-django Docker documentation](https://cookiecutter-dja
 
 With Mailpit running, to view messages that are sent by your application, open your browser and go to `http://127.0.0.1:8025`
 
+#### E-mails ao comprador
+
+Além dos e-mails da conta (allauth), o comprador recebe dois e-mails (issue #245):
+
+- **Pedido recebido**, ao fechar o pedido (checkout, ou pedido criado pela equipe sem "pular pagamento"): itens,
+  total, prazo para pagar e o botão "Pagar agora". Templates em `templates/vendas/email/pedido_criado_*`.
+- **Pagamento confirmado**, quando um pagamento passa de pendente (ou de cancelado, na reabertura) para aprovado em
+  `pagamentos.services.aplicar_status`, seja qual for a origem (webhook, "Pagar agora", página do pedido ou de
+  retorno, reconciliação, "pular pagamento" no pedido criado pela equipe). Webhook reentregue ou aprovação repetida
+  não reenviam; a disputa ganha também não. Templates em `templates/pagamentos/email/pagamento_confirmado_*`.
+
+Os dois saem pelo `AccountAdapter`, com o mesmo remetente, prefixo de assunto e layout dos e-mails da conta, em
+tasks Celery enfileiradas depois do commit (`gnp_lms/core/emails.py`). Falha de SMTP tenta de novo 5 vezes, com
+espera crescente, e depois fica no log; nunca derruba o webhook. Os links usam `URL_BASE`: `http://localhost:8000`
+fora de produção e, em produção, `https://` + o `DOMINIO` do `.env` da stack, que o `docker-compose.production.yml`
+repassa ao container como `DJANGO_DOMINIO`. O `Site` não serve para isso: ele tem um domínio só, e produção e
+homologação rodam com domínios diferentes.
+
 ### Pagamentos (Stripe)
 
 O app `pagamentos` usa a Stripe (Checkout Sessions, `ui_mode="elements"`). Variáveis de ambiente:

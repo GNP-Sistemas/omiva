@@ -67,6 +67,11 @@ services:
     env_file:
       - ./.envs/.production/.django
       - ./.envs/.production/.postgres
+    # Domínio desta stack para os links absolutos dos e-mails (URL_BASE em
+    # config/settings/production.py). Herdado pelos workers do Celery, que
+    # são quem envia.
+    environment:
+      DJANGO_DOMINIO: ${DOMINIO:?defina DOMINIO no .env}
     command: /start
     networks:
       default:
