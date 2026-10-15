@@ -133,7 +133,7 @@ class TestMensagensPromocao:
     def test_criar(self, admin_client):
         response = admin_client.post(
             reverse("vendas:promocao_criar"),
-            _dados_promocao({"modulo": ModuloFactory().pk}),
+            _dados_promocao({"produto": f"modulo:{ModuloFactory().pk}"}),
         )
 
         assert response.status_code == HTTPStatus.FOUND
@@ -154,7 +154,9 @@ class TestMensagensPromocao:
 
         response = admin_client.post(
             reverse("vendas:promocao_criar"),
-            _dados_promocao({"modulo": modulo.pk}, {"modulo": modulo.pk}),
+            _dados_promocao(
+                {"produto": f"modulo:{modulo.pk}"}, {"produto": f"modulo:{modulo.pk}"}
+            ),
         )
 
         assert response.status_code == HTTPStatus.OK
@@ -166,7 +168,11 @@ class TestMensagensPromocao:
 
         response = admin_client.post(
             reverse("vendas:promocao_criar"),
-            _dados_promocao({"modulo": modulo.pk}, {"modulo": modulo.pk}, valor="0"),
+            _dados_promocao(
+                {"produto": f"modulo:{modulo.pk}"},
+                {"produto": f"modulo:{modulo.pk}"},
+                valor="0",
+            ),
         )
 
         assert response.status_code == HTTPStatus.OK
@@ -191,7 +197,11 @@ class TestMensagensPromocao:
 
         response = admin_client.post(
             reverse("vendas:promocao_atualizar", kwargs={"pk": promocao.pk}),
-            _dados_promocao({"modulo": modulo.pk}, {"modulo": modulo.pk}, nome="Nova"),
+            _dados_promocao(
+                {"produto": f"modulo:{modulo.pk}"},
+                {"produto": f"modulo:{modulo.pk}"},
+                nome="Nova",
+            ),
         )
 
         assert response.status_code == HTTPStatus.OK
@@ -251,24 +261,22 @@ class TestMensagensCarrinho:
 
 
 class TestMensagensPedidoAdmin:
-    def _dados(self, usuario, **itens):
-        dados = {
+    def _dados(self, usuario, produto=""):
+        return {
             "usuario": usuario.pk if usuario else "",
-            "form-TOTAL_FORMS": "1",
-            "form-INITIAL_FORMS": "0",
-            "form-MIN_NUM_FORMS": "0",
-            "form-MAX_NUM_FORMS": "1000",
+            "itens-TOTAL_FORMS": "1",
+            "itens-INITIAL_FORMS": "0",
+            "itens-MIN_NUM_FORMS": "0",
+            "itens-MAX_NUM_FORMS": "1000",
+            "itens-0-produto": produto,
         }
-        for campo, valor in itens.items():
-            dados[f"form-0-{campo}"] = valor
-        return dados
 
     def test_criar(self, admin_client):
         modulo = ModuloFactory(preco=Decimal("100.00"))
 
         response = admin_client.post(
             reverse("vendas:pedido_admin_criar"),
-            self._dados(UsuarioFactory(), modulo=modulo.pk),
+            self._dados(UsuarioFactory(), f"modulo:{modulo.pk}"),
         )
 
         assert response.status_code == HTTPStatus.FOUND

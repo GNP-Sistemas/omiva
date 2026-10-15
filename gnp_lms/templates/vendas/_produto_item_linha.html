@@ -1,0 +1,30 @@
+{% load i18n %}
+
+<tr data-itens-linha>
+  <td>
+    {% for hidden in item_form.hidden_fields %}{{ hidden }}{% endfor %}
+    {{ item_form.produto }}
+    {% for error in item_form.produto.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+    {% for error in item_form.non_field_errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+  </td>
+  {% if com_preco %}
+    <td class="text-end text-nowrap" data-itens-preco>-</td>
+  {% endif %}
+  <td class="text-center">
+    {% if item_form.DELETE %}
+      <input type="checkbox"
+             class="form-check-input"
+             name="{{ item_form.DELETE.html_name }}"
+             id="{{ item_form.DELETE.auto_id }}"
+             aria-label="{% translate "Remover" %}"
+             {% if item_form.DELETE.value %}checked{% endif %} />
+    {% else %}
+      <button type="button"
+              class="btn btn-outline-danger btn-sm"
+              data-itens-remover
+              aria-label="{% translate "Remover" %}">
+        <i class="bi bi-trash"></i>
+      </button>
+    {% endif %}
+  </td>
+</tr>
