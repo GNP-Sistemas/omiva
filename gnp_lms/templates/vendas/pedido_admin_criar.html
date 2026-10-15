@@ -1,11 +1,15 @@
 {% extends "base/base.html" %}
 
-{% load i18n %}
+{% load static i18n %}
 {% load crispy_forms_tags %}
 
 {% block title %}
   {% translate "Criar pedido" %}
 {% endblock title %}
+{% block javascript %}
+  {{ block.super }}
+  <script defer src="{% static 'vendas/js/itens_formset.js' %}"></script>
+{% endblock javascript %}
 {% block content %}
   <div class="row justify-content-center">
     <div class="col-lg-8">
@@ -13,16 +17,47 @@
       <form method="post">
         {% csrf_token %}
         {{ form|crispy }}
-        <h2 class="h5 mt-4 mb-3">{% translate "Itens" %}</h2>
-        {{ formset.management_form }}
-        {% if formset.non_form_errors %}
-          <div class="alert alert-danger">{{ formset.non_form_errors }}</div>
-        {% endif %}
-        {% for item_form in formset %}
-          <div class="card mb-2">
-            <div class="card-body py-3">{{ item_form|crispy }}</div>
+        <div data-itens-formset data-prefixo="{{ formset.prefix }}">
+          <h2 class="h5 mt-4 mb-1">{% translate "Itens" %}</h2>
+          <p class="text-muted small">
+            {% translate "O preço é uma prévia, já com a promoção vigente; o valor do pedido é calculado ao criar." %}
+          </p>
+          {{ formset.management_form }}
+          {% if formset.non_form_errors %}
+            <div class="alert alert-danger">{{ formset.non_form_errors }}</div>
+          {% endif %}
+          <div class="table-responsive">
+            <table class="table align-middle">
+              <thead>
+                <tr>
+                  <th>{% translate "Produto" %}</th>
+                  <th class="text-end">{% translate "Preço" %}</th>
+                  <th class="text-center">{% translate "Remover" %}</th>
+                </tr>
+              </thead>
+              <tbody data-itens-linhas>
+                {% for item_form in formset %}
+                  {% include "vendas/_produto_item_linha.html" with item_form=item_form com_preco=True %}
+                {% endfor %}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th>{% translate "Total" %}</th>
+                  <th class="text-end text-nowrap" data-itens-total>-</th>
+                  <th></th>
+                </tr>
+              </tfoot>
+            </table>
           </div>
-        {% endfor %}
+          <template data-itens-modelo>
+            {% include "vendas/_produto_item_linha.html" with item_form=formset.empty_form com_preco=True %}
+          </template>
+          <button type="button"
+                  class="btn btn-outline-secondary btn-sm"
+                  data-itens-adicionar>
+            <i class="bi bi-plus-lg me-1"></i>{% translate "Adicionar item" %}
+          </button>
+        </div>
         <div class="d-flex gap-2 mt-3">
           <button type="submit" class="btn btn-brand">{% translate "Criar pedido" %}</button>
           <a class="btn btn-outline-secondary"

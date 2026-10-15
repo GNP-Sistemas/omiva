@@ -75,11 +75,11 @@ class TestPedidoAdmin:
     def _criar(self, admin_client, usuario, modulo, *, pular_pagamento):
         dados = {
             "usuario": usuario.pk,
-            "form-TOTAL_FORMS": "1",
-            "form-INITIAL_FORMS": "0",
-            "form-MIN_NUM_FORMS": "0",
-            "form-MAX_NUM_FORMS": "1000",
-            "form-0-modulo": modulo.pk,
+            "itens-TOTAL_FORMS": "1",
+            "itens-INITIAL_FORMS": "0",
+            "itens-MIN_NUM_FORMS": "0",
+            "itens-MAX_NUM_FORMS": "1000",
+            "itens-0-produto": f"modulo:{modulo.pk}",
         }
         if pular_pagamento:
             dados["pular_pagamento"] = "on"

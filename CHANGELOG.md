@@ -6,6 +6,18 @@ seguem o [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Alterado
+
+- Criar pedido pelo admin (#259): os itens começam com uma linha e se
+  adicionam ou removem sem recarregar a página. Cada linha tem um único campo
+  "Produto" (módulos, arquivos e pacotes agrupados e ordenados por nome) e
+  mostra a prévia do preço e do total. O produto repetido é recusado na
+  própria linha. A lista inclui produtos fora de venda, marcados, para
+  cortesia: sem "pular pagamento", o pedido precisa atingir o valor mínimo.
+  A promoção vigente do produto entra como desconto do item, como no
+  carrinho.
+- O cadastro de promoção usa o mesmo campo único de produto por linha (#259).
+
 ## [1.2.0] - 2026-10-14
 
 Catálogo público com busca, páginas de arquivo e de pacote, e-mails ao

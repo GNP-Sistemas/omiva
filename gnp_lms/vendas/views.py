@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.mixins import PermissionRequiredMixin
@@ -362,40 +364,84 @@ class PedidoAdminCriarView(PermissionRequiredMixin, View):
     template_name = "vendas/pedido_admin_criar.html"
     permission_required = ["vendas.add_pedido"]
 
+    def _formset(self, data=None):
+        return PedidoItemFormSet(
+            data, queryset=PedidoItem.objects.none(), prefix="itens"
+        )
+
+    def _render(self, form, formset):
+        return render(
+            self.request, self.template_name, {"form": form, "formset": formset}
+        )
+
     def get(self, request, *args, **kwargs):
-        form = PedidoAdminForm()
-        formset = PedidoItemFormSet(queryset=PedidoItem.objects.none())
-        return render(request, self.template_name, {"form": form, "formset": formset})
+        return self._render(PedidoAdminForm(), self._formset())
 
     def post(self, request, *args, **kwargs):
         form = PedidoAdminForm(request.POST)
-        formset = PedidoItemFormSet(request.POST, queryset=PedidoItem.objects.none())
+        formset = self._formset(request.POST)
 
         if not (form.is_valid() and formset.is_valid()):
             messages.error(request, MENSAGEM_FORM_INVALIDO)
-            return render(
-                request, self.template_name, {"form": form, "formset": formset}
-            )
+            return self._render(form, formset)
 
-        itens_formulario = [
-            item_form for item_form in formset if item_form.instance.produto is not None
+        produtos = [
+            item_form.cleaned_data["produto"]
+            for item_form in formset
+            if item_form.cleaned_data.get("produto") is not None
         ]
-        if not itens_formulario:
+        if not produtos:
             messages.error(request, "Adicione ao menos um item ao pedido.")
-            return render(
-                request, self.template_name, {"form": form, "formset": formset}
+            return self._render(form, formset)
+
+        # Mesma regra do carrinho: o item guarda o preço cheio e a promoção
+        # vigente entra como desconto do item, então o pedido cobra o
+        # `preco_promocional` mostrado na vitrine (e na prévia da tela).
+        itens = []
+        for produto in produtos:
+            promocao = Promocao.vigente_para(produto)
+            desconto = (
+                promocao.calcular_desconto(produto.preco)
+                if promocao
+                else Decimal("0.00")
             )
+            itens.append((produto, promocao, desconto))
+
+        pular_pagamento = form.cleaned_data["pular_pagamento"]
+        if not pular_pagamento:
+            # Sem "pular pagamento" o usuário paga pela Stripe, que recusa
+            # valores abaixo do mínimo (e a lista inclui produtos fora de
+            # venda, até de preço zero). Mesma regra do checkout.
+            total = sum(
+                (produto.preco - desconto for produto, _, desconto in itens),
+                Decimal("0.00"),
+            )
+            valor_minimo = ConfiguracaoVendas.carregar().valor_minimo_pedido
+            if total < valor_minimo:
+                messages.error(
+                    request,
+                    "O valor mínimo de um pedido a pagar é "
+                    f"R$ {number_format(valor_minimo, decimal_pos=2)}. Para "
+                    'uma cortesia, marque "pular pagamento".',
+                )
+                return self._render(form, formset)
 
         with transaction.atomic():
             pedido = Pedido.objects.create(usuario=form.cleaned_data["usuario"])
-            for item_form in itens_formulario:
-                item_form.instance.pedido = pedido
-                item_form.instance.preco = item_form.instance.produto.preco
-                item_form.instance.save()
+            for produto, promocao, desconto in itens:
+                pedido_item = PedidoItem.objects.create(
+                    pedido=pedido,
+                    **{produto.tipo_produto: produto},
+                    preco=produto.preco,
+                )
+                if promocao:
+                    PedidoItemDesconto.objects.create(
+                        pedido_item=pedido_item, promocao=promocao, valor=desconto
+                    )
 
             pedido.recalcular_preco()
 
-            if form.cleaned_data["pular_pagamento"]:
+            if pular_pagamento:
                 pagamento = Pagamento(
                     pedido=pedido,
                     provedor=Pagamento.Provedor.MANUAL,

@@ -23,7 +23,7 @@ def admin_client(client):
 
 def _dados(*linhas, iniciais=0):
     """POST do formulário de promoção; cada linha é um dict com os campos de
-    um PromocaoItemForm (modulo/arquivo/pacote, id, DELETE)."""
+    um PromocaoItemForm (produto, id, DELETE)."""
     dados = {
         "nome": "Black Friday",
         "tipo": "percentual",
@@ -40,6 +40,10 @@ def _dados(*linhas, iniciais=0):
     return dados
 
 
+def _valor(produto):
+    return f"{produto.tipo_produto}:{produto.pk}"
+
+
 def _produtos(promocao):
     return {item.produto for item in promocao.promocao_itens.all()}
 
@@ -53,7 +57,9 @@ class TestPromocaoProdutos:
         response = admin_client.post(
             reverse("vendas:promocao_criar"),
             _dados(
-                {"modulo": modulo.pk}, {"arquivo": arquivo.pk}, {"pacote": pacote.pk}
+                {"produto": _valor(modulo)},
+                {"produto": _valor(arquivo)},
+                {"produto": _valor(pacote)},
             ),
         )
 
@@ -75,7 +81,8 @@ class TestPromocaoProdutos:
         assert formset.prefix == "itens"
         assert len(formset.forms) == 1
         conteudo = response.content.decode()
-        assert 'id="promocao-item-adicionar"' in conteudo
+        assert "data-itens-adicionar" in conteudo
+        assert "vendas/js/itens_formset.js" in conteudo
         assert "- Selecione uma opção -" in conteudo
         assert "Select an option" not in conteudo
 
@@ -107,9 +114,9 @@ class TestPromocaoProdutos:
         response = admin_client.post(
             reverse("vendas:promocao_atualizar", kwargs={"pk": promocao.pk}),
             _dados(
-                {"id": item_mantido.pk, "modulo": mantido.pk},
-                {"id": item_removido.pk, "modulo": removido.pk, "DELETE": "on"},
-                {"arquivo": arquivo_novo.pk},
+                {"id": item_mantido.pk, "produto": _valor(mantido)},
+                {"id": item_removido.pk, "produto": _valor(removido), "DELETE": "on"},
+                {"produto": _valor(arquivo_novo)},
                 iniciais=2,
             ),
         )
@@ -119,14 +126,14 @@ class TestPromocaoProdutos:
         # o item mantido não é recriado
         assert PromocaoItem.objects.filter(pk=item_mantido.pk).exists()
 
-    def test_linha_com_mais_de_um_produto_e_rejeitada(self, admin_client):
+    @pytest.mark.parametrize("valor", ["modulo:999999", "curso:1", "modulo", "x"])
+    def test_produto_invalido_e_rejeitado(self, admin_client, valor):
         response = admin_client.post(
-            reverse("vendas:promocao_criar"),
-            _dados({"modulo": ModuloFactory().pk, "pacote": PacoteFactory().pk}),
+            reverse("vendas:promocao_criar"), _dados({"produto": valor})
         )
 
         assert response.status_code == HTTPStatus.OK
-        assert response.context["formset"].errors[0]
+        assert response.context["formset"].forms[0].errors["produto"]
         assert not Promocao.objects.exists()
 
     def test_produto_repetido_e_rejeitado(self, admin_client):
@@ -134,30 +141,34 @@ class TestPromocaoProdutos:
 
         response = admin_client.post(
             reverse("vendas:promocao_criar"),
-            _dados({"modulo": modulo.pk}, {"modulo": modulo.pk}),
+            _dados({"produto": _valor(modulo)}, {"produto": _valor(modulo)}),
         )
 
         assert response.status_code == HTTPStatus.OK
-        assert response.context["formset"].non_form_errors()
+        formset = response.context["formset"]
+        assert not formset.forms[0].errors
+        assert formset.forms[1].errors["produto"] == [
+            "Este produto já está em outra linha."
+        ]
         assert not Promocao.objects.exists()
 
     def test_promocao_invalida_preserva_produtos_informados(self, admin_client):
         modulo = ModuloFactory()
-        dados = _dados({"modulo": modulo.pk})
+        dados = _dados({"produto": _valor(modulo)})
         dados["valor"] = "0"
 
         response = admin_client.post(reverse("vendas:promocao_criar"), dados)
 
         assert response.status_code == HTTPStatus.OK
         assert response.context["formset"].is_bound
-        assert response.context["formset"].forms[0]["modulo"].value() == str(modulo.pk)
+        assert response.context["formset"].forms[0]["produto"].value() == _valor(modulo)
         assert not Promocao.objects.exists()
 
     def test_promocao_criada_pelo_formulario_aparece_na_home(self, admin_client):
         pacote = PacoteFactory(preco=100)
 
         admin_client.post(
-            reverse("vendas:promocao_criar"), _dados({"pacote": pacote.pk})
+            reverse("vendas:promocao_criar"), _dados({"produto": _valor(pacote)})
         )
         response = admin_client.get(reverse("paginas:home"))
 
