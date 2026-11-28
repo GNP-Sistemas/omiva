@@ -28,7 +28,7 @@ django.setup()
 
 # -- Project information -----------------------------------------------------
 
-project = "gnp-lms"
+project = "Omiva"
 copyright = """2026, Gustavo Nelson Paganelli"""  # noqa: A001
 author = "Gustavo Nelson Paganelli"
 

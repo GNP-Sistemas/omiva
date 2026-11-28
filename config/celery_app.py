@@ -7,7 +7,7 @@ from celery import Celery
 # vale se a variável não estiver definida (ex.: rodando o worker na mão).
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.local")
 
-app = Celery("gnp_lms")
+app = Celery("omiva")
 
 # Toda configuração do Celery vem do settings do Django, com prefixo CELERY_
 # (ex.: CELERY_BROKER_URL -> broker_url).

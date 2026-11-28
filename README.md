@@ -1,6 +1,6 @@
-# gnp-lms
+# Omiva
 
-Projeto Django para gerenciamento de conteúdo de cursos
+Plataforma de venda de infoprodutos (cursos online e e-books), com área do aluno e programa de afiliados.
 
 [![Built with Cookiecutter Django](https://img.shields.io/badge/built%20with-Cookiecutter%20Django-ff69b4.svg?logo=cookiecutter)](https://github.com/cookiecutter/cookiecutter-django/)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
@@ -25,7 +25,7 @@ For convenience, you can keep your normal user logged in on Chrome and your supe
 
 Running type checks with mypy:
 
-    uv run mypy gnp_lms
+    uv run mypy omiva
 
 ### Test coverage
 
@@ -64,7 +64,7 @@ Além dos e-mails da conta (allauth), o comprador recebe dois e-mails (issue #24
   não reenviam; a disputa ganha também não. Templates em `templates/pagamentos/email/pagamento_confirmado_*`.
 
 Os dois saem pelo `AccountAdapter`, com o mesmo remetente, prefixo de assunto e layout dos e-mails da conta, em
-tasks Celery enfileiradas depois do commit (`gnp_lms/core/emails.py`). Falha de SMTP tenta de novo 5 vezes, com
+tasks Celery enfileiradas depois do commit (`omiva/core/emails.py`). Falha de SMTP tenta de novo 5 vezes, com
 espera crescente, e depois fica no log; nunca derruba o webhook. Os links usam `URL_BASE`: `http://localhost:8000`
 fora de produção e, em produção, `https://` + o `DOMINIO` do `.env` da stack, que o `docker-compose.production.yml`
 repassa ao container como `DJANGO_DOMINIO`. O `Site` não serve para isso: ele tem um domínio só, e produção e
@@ -76,17 +76,17 @@ O app `pagamentos` usa a Stripe (Checkout Sessions, `ui_mode="elements"`). Vari�
 
 | Variável                      | Obrigatória em produção | Descrição                                                                                   |
 | ------------------------------ | ----------------------- | ------------------------------------------------------------------------------------------- |
-| `PAGAMENTOS_GATEWAY_PADRAO`    | não (padrão `stripe`)   | Provedor usado para novas cobranças (chave de `gnp_lms.pagamentos.gateways.GATEWAYS`).      |
+| `PAGAMENTOS_GATEWAY_PADRAO`    | não (padrão `stripe`)   | Provedor usado para novas cobranças (chave de `omiva.pagamentos.gateways.GATEWAYS`).      |
 | `STRIPE_API_KEY`               | **sim**                 | Chave secreta (`sk_live_...`; `sk_test_...` só em desenvolvimento/sandbox).                 |
 | `STRIPE_PUBLIC_KEY`            | **sim**                 | Chave publicável (`pk_live_...`), usada pelo front-end do checkout.                          |
 | `STRIPE_WEBHOOK_SECRET`        | **sim**                 | Segredo de assinatura do endpoint de webhook (`whsec_...`), gerado no Dashboard da Stripe.  |
-| `STRIPE_IDEMPOTENCY_PREFIX`    | **sim** (padrão `gnp-lms` fora de produção) | Prefixo somado ao pk do Pagamento nas idempotency keys enviadas à Stripe — evita que dois ambientes usando chaves do mesmo modo (test/live) colidam no mesmo pk (ex.: `producao`, `homologacao`). |
+| `STRIPE_IDEMPOTENCY_PREFIX`    | **sim** (padrão `omiva` fora de produção) | Prefixo somado ao pk do Pagamento nas idempotency keys enviadas à Stripe — evita que dois ambientes usando chaves do mesmo modo (test/live) colidam no mesmo pk (ex.: `producao`, `homologacao`). |
 
 Em desenvolvimento/testes as três primeiras podem ficar vazias (o app sobe, mas nenhuma cobrança funciona). Em
 produção (`config/settings/production.py`) todas as quatro são lidas **sem default**: se faltarem, o boot falha
 com `ImproperlyConfigured`. Além disso o system check `pagamentos.E001` (`manage.py check`) falha se uma das três
 primeiras estiver vazia com `DEBUG=False`, `pagamentos.W002` avisa se a chave de API for de teste fora de `DEBUG`,
-e `pagamentos.W003` avisa se `STRIPE_IDEMPOTENCY_PREFIX` ainda estiver no valor default (`gnp-lms`) fora de
+e `pagamentos.W003` avisa se `STRIPE_IDEMPOTENCY_PREFIX` ainda estiver no valor default (`omiva`) fora de
 `DEBUG` — cada ambiente real precisa do seu próprio valor, senão dois ambientes esquecidos colidem entre si.
 
 Exemplo para `.envs/.production/.django`:

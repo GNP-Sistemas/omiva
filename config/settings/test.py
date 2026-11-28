@@ -60,10 +60,10 @@ RATELIMIT_ENABLE = False
 # django-allauth
 # ------------------------------------------------------------------------------
 # Mesma lógica: os testes que usam staff (admin_client etc.) não precisam
-# cadastrar TOTP; gnp_lms/usuarios/tests/test_middleware.py liga de volta.
+# cadastrar TOTP; omiva/usuarios/tests/test_middleware.py liga de volta.
 STAFF_MFA_OBRIGATORIO = False
 # Fixo para os testes de login do admin não dependerem do .envs local
-# (gnp_lms/usuarios/admin.py lê o valor na importação).
+# (omiva/usuarios/admin.py lê o valor na importação).
 DJANGO_ADMIN_FORCE_ALLAUTH = True
 
 # Your stuff...

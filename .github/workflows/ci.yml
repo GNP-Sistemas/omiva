@@ -58,9 +58,9 @@ jobs:
           STRIPE_PUBLIC_KEY=${STRIPE_PUBLIC_KEY}
           EOF
           cat > .envs/.local/.postgres <<EOF
-          POSTGRES_DB=gnp_lms_test
-          POSTGRES_USER=gnp_lms
-          POSTGRES_PASSWORD=gnp_lms_ci
+          POSTGRES_DB=omiva_test
+          POSTGRES_USER=omiva
+          POSTGRES_PASSWORD=omiva_ci
           POSTGRES_HOST=postgres
           POSTGRES_PORT=5432
           EOF

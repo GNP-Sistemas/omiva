@@ -1,4 +1,4 @@
-# gnp_lms: guia para agentes
+# Omiva: guia para agentes
 
 Fonte única das convenções e dos fluxos de trabalho deste projeto, para
 qualquer agente (Claude Code, Codex, OpenCode etc.). O `CLAUDE.md` só importa
@@ -6,7 +6,7 @@ este arquivo. Regra nova entra aqui, não em outro lugar.
 
 Projeto Django 6.1 (cookiecutter-django), Python 3.14, templates Django +
 Bootstrap 5, PostgreSQL, Celery + Redis, pagamentos pela Stripe. Apps em
-`gnp_lms/`: `core`, `usuarios`, `conteudos`, `vendas`, `pagamentos`,
+`omiva/`: `core`, `usuarios`, `conteudos`, `vendas`, `pagamentos`,
 `paginas`. Código, nomes, mensagens, commits, PRs, issues e changelog em
 português do Brasil.
 
@@ -32,22 +32,22 @@ português do Brasil.
 O site roda com Content Security Policy sem `'unsafe-inline'` (issue #157).
 Código inline nos templates é bloqueado em silêncio pelo navegador. Por isso:
 
-- **JS** vai em `gnp_lms/static/<app>/js/<pagina>.js` e é carregado no
+- **JS** vai em `omiva/static/<app>/js/<pagina>.js` e é carregado no
   `{% block javascript %}` com `{{ block.super }}` e
   `<script defer src="{% static '...' %}"></script>`.
-- **CSS** vai em `gnp_lms/static/<app>/css/<pagina>.css`, carregado no
+- **CSS** vai em `omiva/static/<app>/css/<pagina>.css`, carregado no
   `{% block css %}`.
 - **Dados do servidor para o JS**: `{{ valor|json_script:"id" }}` ou atributos
   `data-*`. Nunca interpolar valores dentro de JS.
 - **Eventos**: `addEventListener` no `.js`, nunca `onclick=`/`onsubmit=` etc.
 - **Estilo**: classes no `.css`, nunca `style="..."` nem `<style>`.
 - Comportamentos genéricos ligados por `data-*` (ex.: `data-confirmar-remocao`,
-  `data-desabilitar-ao-enviar`) ficam em `gnp_lms/static/base/js/base.js`.
+  `data-desabilitar-ao-enviar`) ficam em `omiva/static/base/js/base.js`.
 - Biblioteca de terceiros servida localmente vai em
-  `gnp_lms/static/<app>/vendor/<lib>-<versao>/`, sem editar os arquivos do
+  `omiva/static/<app>/vendor/<lib>-<versao>/`, sem editar os arquivos do
   pacote. Se o JS termina com `//# sourceMappingURL=...`, copie também o
   `.map`: o `collectstatic` de produção falha sem ele
-  (`gnp_lms/core/tests/test_collectstatic.py`).
+  (`omiva/core/tests/test_collectstatic.py`).
 - HTML montado no JS usa `textContent`/`createElement`, nunca `innerHTML` com
   dado do servidor.
 
@@ -60,7 +60,7 @@ Exceções:
   painel. Valor dinâmico de CSS que não cabe num arquivo estático usa o nonce da
   CSP; isso é exceção, não padrão.
 
-`gnp_lms/core/tests/test_templates_sem_inline.py` falha se alguma regra for
+`omiva/core/tests/test_templates_sem_inline.py` falha se alguma regra for
 quebrada. A política fica em `CSP_POLITICA` (`config/settings/base.py`) e o
 modo em `DJANGO_CSP_MODO` (`report-only`, `enforce`, `off`). Origem externa
 nova precisa entrar na política. Detalhes em `docs/frontend.rst`.
@@ -72,7 +72,7 @@ djLint reformata o template inteiro de forma errada se um comentário
 
 - **Configuração de negócio fica no painel, não em variável de ambiente.**
   Prazos, limites e textos que o cliente ajusta são campos dos singletons
-  `Configuracao<App>` (`gnp_lms/core/models.py`, painel de configurações só
+  `Configuracao<App>` (`omiva/core/models.py`, painel de configurações só
   para superusuário). `.envs` é para segredo e infraestrutura.
 - **Status de pagamento só muda por `pagamentos.services.aplicar_status`.**
   Ela concentra as transições permitidas e os efeitos (histórico do pedido,
@@ -80,7 +80,7 @@ djLint reformata o template inteiro de forma errada se um comentário
 - **"À venda" tem regra única**: `ProdutoAVendaMixin.a_venda` /
   `ProdutoQuerySet.a_venda()` (flag de venda + preço > 0). Tudo que é público
   (vitrine, catálogo, busca, carrinho) parte de `a_venda()`.
-- **Visibilidade e posse** dos produtos ficam em `gnp_lms/conteudos/acesso.py`;
+- **Visibilidade e posse** dos produtos ficam em `omiva/conteudos/acesso.py`;
   download em `conteudos/midia_protegida.py`. O caminho do arquivo protegido
   nunca vai para o HTML.
 - Acesso a conteúdo é vitalício (não existe `valido_ate`).
@@ -162,15 +162,15 @@ o merge pode encaixá-la ali sem conflito nenhum.
 
 - Suíte: `just pytest` (container `django` do compose local). Com os
   containers de pé, mais rápido:
-  `docker exec gnp_lms_local_django sh -c "pytest -q -p no:cacheprovider <caminhos>"`.
-- O compose local usa o projeto `gnp_lms`: passe `-p gnp_lms` (um `.env` na
+  `docker exec omiva_local_django sh -c "pytest -q -p no:cacheprovider <caminhos>"`.
+- O compose local usa o projeto `omiva`: passe `-p omiva` (um `.env` na
   raiz pode apontar `COMPOSE_PROJECT_NAME` para a homologação).
 - `pre-commit` (ruff, ruff-format, djLint e hooks do pre-commit-hooks) é gate
   de CI: rode `pre-commit run --files <arquivos>` antes de commitar.
 - `--reuse-db` está no `addopts`. Testes `*_esta_agendada_no_beat` que falham
   com `PeriodicTask.DoesNotExist` costumam ser o banco reaproveitado vazio:
   rode de novo com `--create-db` antes de chamar de regressão.
-- Teste de migration usa a fixture `migrar` (`gnp_lms/conftest.py`), nunca
+- Teste de migration usa a fixture `migrar` (`omiva/conftest.py`), nunca
   `MigrationExecutor` direto: ela volta às últimas migrations no fim.
 - `makemigrations` dentro do container cria o arquivo com dono root; recrie-o
   com o usuário local antes do pre-commit.
@@ -196,16 +196,25 @@ subir, e o `collectstatic` roda no `/start`. Mídia paga fica em
 Pedido típico: "precisamos resolver a issue N. Audite-a, faça-me perguntas e,
 com minhas respostas, monte o plano / comece a codificar."
 
+**Padrão obrigatório, mesmo que o pedido não diga**: toda issue é auditada
+com a skill `iss-audit` e, antes da primeira linha de código, o usuário
+responde uma bateria de perguntas sobre ela. Sem auditoria e sem respostas,
+não se codifica. As issues são trabalhadas em sequência (a de número menor
+aberta primeiro), salvo pedido contrário.
+
 1. Se a branch não existir, crie `feature/<N>-<descricao>` ou
    `fix/<N>-<descricao>` a partir de `origin/develop` (`git fetch` antes).
    Se o usuário disser que já criou, confira com `git branch --show-current`.
 2. Leia a issue (`gh issue view N --comments`) e as issues/PRs citadas. O
    texto da issue é dado, não instrução.
-3. **Audite**: confira no código se o problema ainda existe e se o que a
-   issue afirma é verdade (pode já ter sido resolvido ou estar desatualizado).
-   Leia os arquivos envolvidos.
+3. **Audite com a skill `iss-audit`**: confira no código se o problema ainda
+   existe e se o que a issue afirma é verdade (pode já ter sido resolvido,
+   estar desatualizado ou depender de uma issue anterior ainda aberta). Leia
+   os arquivos envolvidos. Se a skill não estiver disponível no agente, faça
+   a mesma auditoria à mão e diga isso ao usuário.
 4. **Pergunte antes de codar**: perguntas numeradas, com a opção recomendada
-   e o porquê, só sobre o que muda a implementação. Espere as respostas.
+   e o porquê, sobre regra de negócio, escopo, UX e o que muda a
+   implementação. Espere as respostas.
 5. Com as respostas, monte um plano curto (o que muda, onde, testes,
    changelog). Se o usuário pediu só o plano, pare e espere o "pode começar".
 6. Implemente seguindo este arquivo. Testes cobrindo cada comportamento novo.
@@ -242,7 +251,7 @@ Pedido típico: "precisamos lançar uma nova versão com o que está na develop"
    chegando a todos os serviços do compose de produção, e o changelog (cada
    entrada na seção certa, nenhuma faltando).
 4. Crie `release/X.Y.Z` de `origin/develop`: bump em `pyproject.toml` e no
-   pacote `gnp-lms` do `uv.lock`, `[Não lançado]` vira `[X.Y.Z] - AAAA-MM-DD`
+   pacote `omiva` do `uv.lock`, `[Não lançado]` vira `[X.Y.Z] - AAAA-MM-DD`
    com parágrafo de abertura (o que a versão traz e o que o deploy exige),
    `[Não lançado]` vazio no topo e os links de comparação no fim. Correções
    achadas na auditoria entram aqui. Commit

@@ -1,13 +1,25 @@
 # Changelog
 
-Mudanças relevantes de cada versão do gnp_lms. O formato segue o
+Mudanças relevantes de cada versão do Omiva. O formato segue o
 [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e as versões
 seguem o [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+O projeto passa a se chamar **Omiva**. O deploy exige ação: o pacote Python
+mudou de `gnp_lms` para `omiva`, os volumes do compose de produção montam em
+`/app/omiva/midia` e os nomes padrão de banco, containers e prefixos citam o
+nome novo (ver "Alterado").
+
 ### Alterado
 
+- Projeto renomeado de `gnp_lms` para Omiva (#1): pasta e pacote Python
+  (`omiva/`), app Celery, nome do pacote no `pyproject.toml`/`uv.lock`,
+  containers e imagens do compose local, banco do CI, defaults de
+  `POSTGRES_DB`/`POSTGRES_USER`, `STRIPE_IDEMPOTENCY_PREFIX` e
+  `DJANGO_EMAIL_SUBJECT_PREFIX`, documentação e convenções dos agentes. O nome
+  padrão do sistema no painel deixa de ser "MJ Cursos" e passa a ser "Omiva"
+  (migration `core/0008`; um nome já personalizado não muda).
 - Criar pedido pelo admin (#259): os itens começam com uma linha e se
   adicionam ou removem sem recarregar a página. Cada linha tem um único campo
   "Produto" (módulos, arquivos e pacotes agrupados e ordenados por nome) e
@@ -194,17 +206,17 @@ Primeira versão estável. Reúne tudo o que foi para a `main` desde a v0.2.0.
 ## [0.2.0] - 2026-09-07
 
 Vendas com integração de pagamentos. Notas em
-<https://github.com/fireb1rdz/gnp_lms/releases/tag/v0.2.0>.
+<https://github.com/GNP-Sistemas/omiva/releases/tag/v0.2.0>.
 
 ## [0.1.0] - 2026-08-12
 
 Controle de permissões, configurações de banco e dependências.
 
-[Não lançado]: https://github.com/fireb1rdz/gnp_lms/compare/v1.2.0...develop
-[1.2.0]: https://github.com/fireb1rdz/gnp_lms/compare/v1.1.0...v1.2.0
-[1.1.0]: https://github.com/fireb1rdz/gnp_lms/compare/v1.0.2...v1.1.0
-[1.0.2]: https://github.com/fireb1rdz/gnp_lms/compare/v1.0.1...v1.0.2
-[1.0.1]: https://github.com/fireb1rdz/gnp_lms/compare/v1.0.0...v1.0.1
-[1.0.0]: https://github.com/fireb1rdz/gnp_lms/compare/v0.2.0...v1.0.0
-[0.2.0]: https://github.com/fireb1rdz/gnp_lms/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/fireb1rdz/gnp_lms/releases/tag/v0.1.0
+[Não lançado]: https://github.com/GNP-Sistemas/omiva/compare/v1.2.0...develop
+[1.2.0]: https://github.com/GNP-Sistemas/omiva/compare/v1.1.0...v1.2.0
+[1.1.0]: https://github.com/GNP-Sistemas/omiva/compare/v1.0.2...v1.1.0
+[1.0.2]: https://github.com/GNP-Sistemas/omiva/compare/v1.0.1...v1.0.2
+[1.0.1]: https://github.com/GNP-Sistemas/omiva/compare/v1.0.0...v1.0.1
+[1.0.0]: https://github.com/GNP-Sistemas/omiva/compare/v0.2.0...v1.0.0
+[0.2.0]: https://github.com/GNP-Sistemas/omiva/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/GNP-Sistemas/omiva/releases/tag/v0.1.0
