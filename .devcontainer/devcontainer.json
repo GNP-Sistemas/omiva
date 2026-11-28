@@ -1,6 +1,6 @@
 // For format details, see https://containers.dev/implementors/json_reference/
 {
-    "name": "gnp_lms_dev",
+    "name": "omiva_dev",
     "dockerComposeFile": [
         "../docker-compose.local.yml"
     ],

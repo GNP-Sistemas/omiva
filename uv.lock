@@ -767,7 +767,7 @@ wheels = [
 ]
 
 [[package]]
-name = "gnp-lms"
+name = "omiva"
 version = "1.2.0"
 source = { virtual = "." }
 dependencies = [

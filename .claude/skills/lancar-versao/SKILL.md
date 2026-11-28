@@ -1,6 +1,6 @@
 ---
 name: lancar-versao
-description: Lançar uma versão do gnp_lms pelo git-flow do projeto. Escolhe o número (semver), audita o que acumulou na develop, cria release/X.Y.Z com bump e changelog, abre o PR para main e, depois do merge e do CI verde, cria a tag anotada, o GitHub Release e o back-merge. Também cobre hotfix. Use quando o usuário pedir para lançar, fechar ou subir uma versão, levar a develop para a main, ou fazer um hotfix.
+description: Lançar uma versão do Omiva pelo git-flow do projeto. Escolhe o número (semver), audita o que acumulou na develop, cria release/X.Y.Z com bump e changelog, abre o PR para main e, depois do merge e do CI verde, cria a tag anotada, o GitHub Release e o back-merge. Também cobre hotfix. Use quando o usuário pedir para lançar, fechar ou subir uma versão, levar a develop para a main, ou fazer um hotfix.
 argument-hint: "[versão ou nível: patch|minor|major|hotfix] [observações]"
 ---
 

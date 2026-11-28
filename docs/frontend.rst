@@ -17,9 +17,9 @@ Regras
 ==========================================  ==============================================
 Não faça                                    Faça
 ==========================================  ==============================================
-``<script>`` com código no template         ``gnp_lms/static/<app>/js/<pagina>.js`` com ``defer``
+``<script>`` com código no template         ``omiva/static/<app>/js/<pagina>.js`` com ``defer``
 ``onclick=``, ``onsubmit=`` etc.            ``addEventListener`` no arquivo ``.js``
-``style="..."`` ou ``<style>``              classe em ``gnp_lms/static/<app>/css/<pagina>.css``
+``style="..."`` ou ``<style>``              classe em ``omiva/static/<app>/css/<pagina>.css``
 valor do servidor interpolado no JS         ``{{ valor|json_script:"id" }}`` ou ``data-*``
 ==========================================  ==============================================
 
@@ -106,6 +106,6 @@ Rollout
 Verificação
 ----------------------------------------------------------------------
 
-``gnp_lms/core/tests/test_templates_sem_inline.py`` varre os templates e falha
-se encontrar alguma violação. ``gnp_lms/core/tests/test_csp.py`` cobre a
+``omiva/core/tests/test_templates_sem_inline.py`` varre os templates e falha
+se encontrar alguma violação. ``omiva/core/tests/test_csp.py`` cobre a
 política, os modos e a view de relatório.

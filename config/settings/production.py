@@ -40,10 +40,10 @@ CACHES = {
 # O serviço django não publica porta nenhuma no host nesta stack (ver
 # docker-compose.production.yml): o Traefik é o único caminho até ele, então
 # X-Forwarded-For pode ser confiado sem checagem extra de IP de origem — ver
-# gnp_lms/core/middleware.py. Precisa rodar antes de qualquer coisa que leia
+# omiva/core/middleware.py. Precisa rodar antes de qualquer coisa que leia
 # REMOTE_ADDR (ex.: as views com @ratelimit(key="ip", ...)).
 MIDDLEWARE = [
-    "gnp_lms.core.middleware.TrustTraefikXForwardedForMiddleware",
+    "omiva.core.middleware.TrustTraefikXForwardedForMiddleware",
     *MIDDLEWARE,
 ]
 
@@ -91,7 +91,7 @@ STORAGES = {
         "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
     },
     "midia_protegida": {
-        "BACKEND": "gnp_lms.conteudos.storage.MidiaProtegidaStorage",
+        "BACKEND": "omiva.conteudos.storage.MidiaProtegidaStorage",
     },
 }
 # Mídia protegida (issue #195): o nginx processa o X-Accel-Redirect e valida o
@@ -122,7 +122,7 @@ SERVER_EMAIL = env("DJANGO_SERVER_EMAIL", default=DEFAULT_FROM_EMAIL)
 # https://docs.djangoproject.com/en/dev/ref/settings/#email-subject-prefix
 EMAIL_SUBJECT_PREFIX = env(
     "DJANGO_EMAIL_SUBJECT_PREFIX",
-    default="[homologação-gnp-lms] ",
+    default="[homologação-omiva] ",
 )
 ACCOUNT_EMAIL_SUBJECT_PREFIX = EMAIL_SUBJECT_PREFIX
 
@@ -172,7 +172,7 @@ LOGGING = {
             "handlers": ["console", "mail_admins"],
             "propagate": True,
         },
-        "gnp_lms.pagamentos": {
+        "omiva.pagamentos": {
             "handlers": ["mail_admins"],
             "level": "ERROR",
             "propagate": True,
@@ -191,12 +191,12 @@ LOGGING = {
 # derrubar o boot (ImproperlyConfigured). Com STRIPE_WEBHOOK_SECRET vazio o
 # webhook falha fechado — toda assinatura é rejeitada —, o que é correto, mas
 # silencioso: todos os pagamentos ficariam PENDENTE até alguém perceber.
-# Ver também gnp_lms/pagamentos/checks.py.
+# Ver também omiva/pagamentos/checks.py.
 STRIPE_API_KEY = env("STRIPE_API_KEY")
 STRIPE_PUBLIC_KEY = env("STRIPE_PUBLIC_KEY")
 STRIPE_WEBHOOK_SECRET = env("STRIPE_WEBHOOK_SECRET")
 # Também sem default aqui, ao contrário de base.py: um valor esquecido cairia
-# no mesmo "gnp-lms" de todo mundo, e é exatamente essa colisão entre
+# no mesmo "omiva" de todo mundo, e é exatamente essa colisão entre
 # ambientes que a issue #118 pede para evitar — cada deploy real precisa
 # escolher o seu (ex.: "producao", "homologacao").
 STRIPE_IDEMPOTENCY_PREFIX = env("STRIPE_IDEMPOTENCY_PREFIX")

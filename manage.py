@@ -20,9 +20,9 @@ def main():
         ) from exc
 
     # This allows easy placement of apps within the interior
-    # gnp_lms directory.
+    # omiva directory.
     current_path = Path(__file__).parent.resolve()
-    sys.path.append(str(current_path / "gnp_lms"))
+    sys.path.append(str(current_path / "omiva"))
 
     execute_from_command_line(sys.argv)
 

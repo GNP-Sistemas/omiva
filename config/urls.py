@@ -6,15 +6,15 @@ from django.urls import path
 from django.views import defaults as default_views
 from django.views.generic import RedirectView
 
-from gnp_lms.core.views import csp_relatorio
-from gnp_lms.usuarios.urls_perfil import ROTAS_ANTIGAS_CONTAS
+from omiva.core.views import csp_relatorio
+from omiva.usuarios.urls_perfil import ROTAS_ANTIGAS_CONTAS
 
 urlpatterns = [
-    path("", include("gnp_lms.paginas.urls")),
+    path("", include("omiva.paginas.urls")),
     # Django Admin, use {% url 'admin:index' %}
     path(settings.ADMIN_URL, admin.site.urls),
     # User management
-    path("usuarios/", include("gnp_lms.usuarios.urls")),
+    path("usuarios/", include("omiva.usuarios.urls")),
     *(
         path(
             f"contas/{antiga}",
@@ -24,16 +24,16 @@ urlpatterns = [
     ),
     path("contas/", include("allauth.urls")),
     # Depois do allauth: reusa nomes de rota dele (ver usuarios/urls_perfil.py).
-    path("meu-perfil/", include("gnp_lms.usuarios.urls_perfil")),
+    path("meu-perfil/", include("omiva.usuarios.urls_perfil")),
     # Your stuff: custom urls includes go here
-    path("conteudos/", include("gnp_lms.conteudos.urls")),
+    path("conteudos/", include("omiva.conteudos.urls")),
     path(
         settings.MIDIA_PROTEGIDA_URL.lstrip("/"),
-        include("gnp_lms.conteudos.urls_midia_protegida"),
+        include("omiva.conteudos.urls_midia_protegida"),
     ),
-    path("vendas/", include("gnp_lms.vendas.urls")),
-    path("pagamentos/", include("gnp_lms.pagamentos.urls")),
-    path("sistema/", include("gnp_lms.core.urls")),
+    path("vendas/", include("omiva.vendas.urls")),
+    path("pagamentos/", include("omiva.pagamentos.urls")),
+    path("sistema/", include("omiva.core.urls")),
     path(settings.CSP_URL_RELATORIO.lstrip("/"), csp_relatorio, name="csp_relatorio"),
     # Media files
     *static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT),

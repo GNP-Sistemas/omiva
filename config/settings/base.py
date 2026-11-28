@@ -8,8 +8,8 @@ from django.contrib.messages import constants as messages
 from django.utils.csp import CSP
 
 BASE_DIR = Path(__file__).resolve(strict=True).parent.parent.parent
-# gnp_lms/
-APPS_DIR = BASE_DIR / "gnp_lms"
+# omiva/
+APPS_DIR = BASE_DIR / "omiva"
 env = environ.Env()
 
 # GENERAL
@@ -34,7 +34,7 @@ LANGUAGE_CODE = "pt-br"
 SITE_ID = 1
 # Endereço público do site, sem barra no fim, para os links absolutos montados
 # fora de uma request (e-mails enviados pelas tasks Celery, ver
-# gnp_lms/core/emails.py). O Site acima não serve: a migration o fixa num
+# omiva/core/emails.py). O Site acima não serve: a migration o fixa num
 # domínio só, e produção e homologação rodam com domínios diferentes. Em
 # produção vem do DOMINIO da stack (config/settings/production.py).
 URL_BASE = "http://localhost:8000"
@@ -51,8 +51,8 @@ LOCALE_PATHS = [str(BASE_DIR / "locale")]
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
-        "NAME": env("POSTGRES_DB", default="gnp_lms"),
-        "USER": env("POSTGRES_USER", default="gnp_lms"),
+        "NAME": env("POSTGRES_DB", default="omiva"),
+        "USER": env("POSTGRES_USER", default="omiva"),
         "PASSWORD": env("POSTGRES_PASSWORD"),
         "HOST": env("POSTGRES_HOST", default="postgres"),
         "PORT": env("POSTGRES_PORT", default=5432),
@@ -94,12 +94,12 @@ THIRD_PARTY_APPS = [
 ]
 
 LOCAL_APPS = [
-    "gnp_lms.core",
-    "gnp_lms.usuarios",
-    "gnp_lms.conteudos",
-    "gnp_lms.vendas",
-    "gnp_lms.pagamentos",
-    "gnp_lms.paginas",
+    "omiva.core",
+    "omiva.usuarios",
+    "omiva.conteudos",
+    "omiva.vendas",
+    "omiva.pagamentos",
+    "omiva.paginas",
 ]
 # https://docs.djangoproject.com/en/dev/ref/settings/#installed-apps
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
@@ -107,7 +107,7 @@ INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
 # MIGRATIONS
 # ------------------------------------------------------------------------------
 # https://docs.djangoproject.com/en/dev/ref/settings/#migration-modules
-MIGRATION_MODULES = {"sites": "gnp_lms.contrib.sites.migrations"}
+MIGRATION_MODULES = {"sites": "omiva.contrib.sites.migrations"}
 
 # AUTHENTICATION
 # ------------------------------------------------------------------------------
@@ -158,8 +158,8 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "allauth.account.middleware.AccountMiddleware",
-    "gnp_lms.core.middleware.RatelimitedMiddleware",
-    "gnp_lms.usuarios.middleware.StaffMfaObrigatorioMiddleware",
+    "omiva.core.middleware.RatelimitedMiddleware",
+    "omiva.usuarios.middleware.StaffMfaObrigatorioMiddleware",
 ]
 
 # STATIC
@@ -186,7 +186,7 @@ MEDIA_URL = "/midia/"
 # MÍDIA PROTEGIDA (issue #195)
 # ------------------------------------------------------------------------------
 # Vídeos e arquivos pagos ficam fora de MEDIA_ROOT, num diretório que o nginx
-# não serve em /midia/. Só saem por gnp_lms/conteudos/midia_protegida.py, que
+# não serve em /midia/. Só saem por omiva/conteudos/midia_protegida.py, que
 # checa a posse a cada requisição e devolve X-Accel-Redirect.
 MIDIA_PROTEGIDA_ROOT = env(
     "MIDIA_PROTEGIDA_ROOT", default=str(BASE_DIR / "midia_protegida")
@@ -218,7 +218,7 @@ STORAGES = {
         "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
     },
     "midia_protegida": {
-        "BACKEND": "gnp_lms.conteudos.storage.MidiaProtegidaStorage",
+        "BACKEND": "omiva.conteudos.storage.MidiaProtegidaStorage",
     },
 }
 
@@ -245,9 +245,9 @@ TEMPLATES = [
                 "django.template.context_processors.tz",
                 "django.template.context_processors.csp",
                 "django.contrib.messages.context_processors.messages",
-                "gnp_lms.usuarios.context_processors.allauth_settings",
-                "gnp_lms.vendas.context_processors.carrinho",
-                "gnp_lms.core.context_processors.sistema",
+                "omiva.usuarios.context_processors.allauth_settings",
+                "omiva.vendas.context_processors.carrinho",
+                "omiva.core.context_processors.sistema",
             ],
         },
     },
@@ -429,7 +429,7 @@ CELERY_BEAT_SCHEDULER = "django_celery_beat.schedulers:DatabaseScheduler"
 # A transcodificação de vídeo vai para uma fila própria, consumida por um
 # worker de concorrência 1 (celeryworker-hls em docker-compose.production.yml).
 CELERY_TASK_ROUTES = {
-    "gnp_lms.conteudos.tasks.gerar_hls_video": {"queue": "hls"},
+    "omiva.conteudos.tasks.gerar_hls_video": {"queue": "hls"},
 }
 
 
@@ -453,15 +453,15 @@ ACCOUNT_REAUTHENTICATION_REQUIRED = True
 # https://docs.allauth.org/en/latest/account/configuration.html
 ACCOUNT_EMAIL_NOTIFICATIONS = True
 # https://docs.allauth.org/en/latest/account/configuration.html
-ACCOUNT_ADAPTER = "gnp_lms.usuarios.adapters.AccountAdapter"
+ACCOUNT_ADAPTER = "omiva.usuarios.adapters.AccountAdapter"
 # https://docs.allauth.org/en/latest/account/forms.html
-ACCOUNT_FORMS = {"signup": "gnp_lms.usuarios.forms.UsuarioSignupForm"}
+ACCOUNT_FORMS = {"signup": "omiva.usuarios.forms.UsuarioSignupForm"}
 # https://docs.allauth.org/en/latest/socialaccount/configuration.html
-SOCIALACCOUNT_ADAPTER = "gnp_lms.usuarios.adapters.SocialAccountAdapter"
+SOCIALACCOUNT_ADAPTER = "omiva.usuarios.adapters.SocialAccountAdapter"
 # https://docs.allauth.org/en/latest/socialaccount/configuration.html
-SOCIALACCOUNT_FORMS = {"signup": "gnp_lms.usuarios.forms.UsuarioSocialSignupForm"}
+SOCIALACCOUNT_FORMS = {"signup": "omiva.usuarios.forms.UsuarioSocialSignupForm"}
 # Staff e superuser sem TOTP são levados a ativá-lo antes de usar o sistema
-# (ver gnp_lms.usuarios.middleware.StaffMfaObrigatorioMiddleware).
+# (ver omiva.usuarios.middleware.StaffMfaObrigatorioMiddleware).
 STAFF_MFA_OBRIGATORIO = env.bool("DJANGO_STAFF_MFA_OBRIGATORIO", default=True)
 
 
@@ -471,16 +471,16 @@ STAFF_MFA_OBRIGATORIO = env.bool("DJANGO_STAFF_MFA_OBRIGATORIO", default=True)
 # Pagamentos
 # ------------------------------------------------------------------------------
 # Provedor usado para criar novas cobranças. Precisa ser uma chave registrada
-# em gnp_lms.pagamentos.gateways.GATEWAYS.
+# em omiva.pagamentos.gateways.GATEWAYS.
 PAGAMENTOS_GATEWAY_PADRAO = env("PAGAMENTOS_GATEWAY_PADRAO", default="stripe")
 STRIPE_API_KEY = env("STRIPE_API_KEY", default="")
 STRIPE_PUBLIC_KEY = env("STRIPE_PUBLIC_KEY", default="")
 STRIPE_WEBHOOK_SECRET = env("STRIPE_WEBHOOK_SECRET", default="")
 # Prefixo somado ao pk do Pagamento nas idempotency keys enviadas à Stripe
-# (ver gnp_lms.pagamentos.services.chave_idempotencia) — evita que dois
+# (ver omiva.pagamentos.services.chave_idempotencia) — evita que dois
 # ambientes usando o mesmo modo (test/live) de chave colidam nas mesmas
 # chaves (pk 42 de um pisando no pk 42 do outro). Aqui tem default para
 # desenvolvimento/testes não exigirem configuração; em produção
 # (config/settings/production.py) é obrigatório, para forçar um valor
 # distinto por ambiente real — ver também pagamentos.W003 em checks.py.
-STRIPE_IDEMPOTENCY_PREFIX = env("STRIPE_IDEMPOTENCY_PREFIX", default="gnp-lms")
+STRIPE_IDEMPOTENCY_PREFIX = env("STRIPE_IDEMPOTENCY_PREFIX", default="omiva")

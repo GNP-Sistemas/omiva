@@ -40,7 +40,7 @@ services:
     # A migração conteudos/0012 move a mídia paga de /midia/ para o volume
     # protegido, então precisa enxergar os dois.
     volumes:
-      - production_midia:/app/gnp_lms/midia
+      - production_midia:/app/omiva/midia
       - production_midia_protegida:/app/midia_protegida
     depends_on:
       postgres:
@@ -61,7 +61,7 @@ services:
     image: ${STACK:?defina STACK no .env}_django
     restart: unless-stopped
     volumes:
-      - production_midia:/app/gnp_lms/midia
+      - production_midia:/app/omiva/midia
       - production_midia_protegida:/app/midia_protegida
     depends_on:
       postgres:
@@ -98,7 +98,7 @@ services:
       # Issue #109: limite generoso e só aqui — a Stripe reenvia webhook em
       # caso de falha e desativa o endpoint sozinha se ele começar a levar
       # 4xx/5xx, então não pode cair no rate limit por usuário/IP das views
-      # normais (esse fica só no Django, ver gnp_lms/pagamentos/views.py).
+      # normais (esse fica só no Django, ver omiva/pagamentos/views.py).
       # Regra mais específica que a do router acima (Host + PathPrefix vs.
       # só Host), então o Traefik já prioriza esta automaticamente.
       - traefik.http.middlewares.${STACK}-webhook-ratelimit.ratelimit.average=300

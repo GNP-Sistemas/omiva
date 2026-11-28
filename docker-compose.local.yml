@@ -4,7 +4,7 @@ volumes:
 services:
   postgres:
     image: docker.io/postgres:18
-    container_name: gnp_lms_local_postgres
+    container_name: omiva_local_postgres
     volumes:
       # A partir da 18, a imagem espera o volume montado em
       # /var/lib/postgresql (sem "/data") e gerencia sozinha a subpasta
@@ -42,8 +42,8 @@ services:
     build:
       context: .
       dockerfile: ./compose/local/django/Dockerfile
-    image: gnp_lms_local_django
-    container_name: gnp_lms_local_django
+    image: omiva_local_django
+    container_name: omiva_local_django
     depends_on:
       mailpit:
         condition: service_started
@@ -65,12 +65,12 @@ services:
 
   redis:
     image: docker.io/redis:8.10
-    container_name: gnp_lms_local_redis
+    container_name: omiva_local_redis
 
   celeryworker:
     <<: *django
-    image: gnp_lms_local_celeryworker
-    container_name: gnp_lms_local_celeryworker
+    image: omiva_local_celeryworker
+    container_name: omiva_local_celeryworker
     depends_on:
       redis:
         condition: service_started
@@ -81,8 +81,8 @@ services:
 
   celerybeat:
     <<: *django
-    image: gnp_lms_local_celerybeat
-    container_name: gnp_lms_local_celerybeat
+    image: omiva_local_celerybeat
+    container_name: omiva_local_celerybeat
     depends_on:
       redis:
         condition: service_started
@@ -93,6 +93,6 @@ services:
 
   mailpit:
     image: docker.io/axllent/mailpit:latest
-    container_name: gnp_lms_local_mailpit
+    container_name: omiva_local_mailpit
     ports:
       - "8025:8025"

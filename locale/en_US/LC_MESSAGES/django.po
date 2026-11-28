@@ -1,4 +1,4 @@
-# Translations for the gnp-lms project
+# Translations for the Omiva project
 # Copyright (C) 2026 Gustavo Nelson Paganelli
 # Gustavo Nelson Paganelli <gustavo@gnpsistemas.com.br>, 2026.
 #

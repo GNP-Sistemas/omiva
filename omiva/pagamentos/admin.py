@@ -1,0 +1,164 @@
+import logging
+
+from django.contrib import admin
+from django.contrib import messages
+from django.contrib.admin.helpers import ACTION_CHECKBOX_NAME
+from django.shortcuts import render
+
+from omiva.pagamentos import services
+from omiva.pagamentos.gateways import EstornoFalhou
+from omiva.pagamentos.models import Pagamento
+from omiva.pagamentos.models import PagamentoEvento
+
+logger = logging.getLogger(__name__)
+
+
+class PagamentoEventoInline(admin.TabularInline):
+    model = PagamentoEvento
+    extra = 0
+    readonly_fields = ["origem", "tipo_evento", "payload", "data_criacao"]
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(Pagamento)
+class PagamentoAdmin(admin.ModelAdmin):
+    list_display = ["id", "pedido", "provedor", "status", "valor", "data_criacao"]
+    list_filter = ["provedor", "status"]
+    search_fields = ["pedido__id", "id_externo", "id_transacao_externo"]
+    ordering = ["-data_criacao"]
+    inlines = [PagamentoEventoInline]
+    actions = ["estornar_total"]
+    readonly_fields = [
+        "pedido",
+        "provedor",
+        "status",
+        "valor",
+        "id_externo",
+        "id_transacao_externo",
+        "data_criacao",
+        "data_atualizacao",
+    ]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_estornar_permission(self, request):
+        """Permissão da action `estornar_total` (ver `allowed_permissions`):
+        separada de change/delete para que só operadores explicitamente
+        autorizados a mexer em dinheiro vejam a ação."""
+        return request.user.has_perm("pagamentos.estornar_pagamento")
+
+    @admin.action(
+        description="Estornar totalmente os pagamentos selecionados",
+        permissions=["estornar"],
+    )
+    def estornar_total(self, request, queryset):
+        """Dispara o estorno total no provedor (ver
+        services.solicitar_estorno_total). Ação irreversível, por isso passa
+        por uma página de confirmação. O status do Pagamento não muda aqui:
+        o webhook de estorno do provedor é a fonte da verdade.
+
+        Este é o único caminho do app para disparar um estorno: nenhuma view
+        fora do admin expõe isso, e o comprador não tem como se auto-estornar.
+        """
+        queryset = queryset.select_related("pedido__usuario").order_by("pk")
+        estornaveis = [p for p in queryset if p.pode_ser_estornado]
+
+        # Os que não podem ser estornados são explicados um a um (a mensagem
+        # aparece na própria página de confirmação, ou na lista se não
+        # sobrar nada a confirmar) e nunca chegam ao provedor.
+        for pagamento in queryset:
+            if not pagamento.pode_ser_estornado:
+                self.message_user(
+                    request, self._motivo_recusa(pagamento), messages.ERROR
+                )
+        if not estornaveis:
+            return None
+
+        if request.POST.get("confirmar") != "sim":
+            return render(
+                request,
+                "admin/pagamentos/pagamento/estornar_total_confirmacao.html",
+                {
+                    **self.admin_site.each_context(request),
+                    "title": "Confirmar estorno total",
+                    "opts": self.model._meta,
+                    "estornaveis": estornaveis,
+                    "action_checkbox_name": ACTION_CHECKBOX_NAME,
+                },
+            )
+
+        solicitados = 0
+        for pagamento in estornaveis:
+            try:
+                # Revalida sob lock: o webhook de estorno pode ter chegado
+                # entre a confirmação e o clique.
+                refund_id = services.solicitar_estorno_total(
+                    pagamento.pk, usuario_id=request.user.pk
+                )
+            except services.EstornoNaoPermitido as exc:
+                self.message_user(request, str(exc), messages.ERROR)
+                continue
+            except EstornoFalhou:
+                logger.error(
+                    "Falha ao solicitar o estorno do pagamento #%s.",
+                    pagamento.pk,
+                    exc_info=True,
+                )
+                self.message_user(
+                    request,
+                    f"Pagamento #{pagamento.pk}: o provedor não aceitou o estorno. Tente novamente em "
+                    "instantes ou verifique no painel do provedor.",
+                    messages.ERROR,
+                )
+                continue
+            self.log_change(
+                request,
+                pagamento,
+                f"Estorno total solicitado ao provedor (refund {refund_id}).",
+            )
+            solicitados += 1
+
+        if solicitados:
+            self.message_user(
+                request,
+                f"Estorno solicitado para {solicitados} pagamento(s); o status será atualizado quando a "
+                "Stripe confirmar.",
+                messages.SUCCESS,
+            )
+        return None
+
+    @staticmethod
+    def _motivo_recusa(pagamento):
+        if pagamento.status != Pagamento.Status.APROVADO:
+            return (
+                f"Pagamento #{pagamento.pk} não pode ser estornado: está "
+                f"{pagamento.get_status_display().lower()}, e só pagamentos aprovados podem ser estornados."
+            )
+        return (
+            f"Pagamento #{pagamento.pk} não pode ser estornado: a transação no provedor ainda não é "
+            "conhecida (rode o comando preencher_id_transacao_externo ou aguarde a reconciliação)."
+        )
+
+
+@admin.register(PagamentoEvento)
+class PagamentoEventoAdmin(admin.ModelAdmin):
+    list_display = ["pagamento", "origem", "tipo_evento", "data_criacao"]
+    list_filter = ["origem"]
+    search_fields = ["pagamento__id", "tipo_evento"]
+    ordering = ["-data_criacao"]
+    readonly_fields = ["pagamento", "origem", "tipo_evento", "payload", "data_criacao"]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

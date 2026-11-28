@@ -1,7 +1,7 @@
 [project]
-name = "gnp-lms"
+name = "omiva"
 version = "1.2.0"
-description = "Projeto Django para gerenciamento de conteúdo de cursos"
+description = "Plataforma de venda de infoprodutos (cursos online e e-books), com área do aluno e programa de afiliados"
 readme = "README.md"
 license = { text = "Not open source" }
 authors = [
@@ -198,6 +198,6 @@ python_files = [
 
 [tool.coverage]
 # ==== Coverage ====
-run.include = [ "gnp_lms/**" ]
+run.include = [ "omiva/**" ]
 run.omit = [ "*/migrations/*", "*/tests/*" ]
 run.plugins = [ "django_coverage_plugin" ]

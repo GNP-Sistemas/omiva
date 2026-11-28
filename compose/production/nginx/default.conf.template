@@ -12,7 +12,7 @@ server {
 
   # Mídia protegida (issue #195). O Traefik manda só este prefixo para cá.
   # 1. secure_link: rejeita URL forjada ou expirada sem chegar ao Django
-  #    (mesmo cálculo de gnp_lms/conteudos/midia_protegida.py).
+  #    (mesmo cálculo de omiva/conteudos/midia_protegida.py).
   # 2. O Django confere sessão, token e posse e responde com X-Accel-Redirect.
   location /midia-protegida/ {
     secure_link $arg_s,$arg_e;
