@@ -5,10 +5,6 @@ from omiva.conteudos.models import ArquivoUsuario
 from omiva.conteudos.models import Aula
 from omiva.conteudos.models import AulaArquivo
 from omiva.conteudos.models import AulaUsuario
-from omiva.conteudos.models import Pacote
-from omiva.conteudos.models import PacoteArquivo
-from omiva.conteudos.models import PacoteModulo
-from omiva.conteudos.models import PacoteUsuario
 from omiva.conteudos.models import Modulo
 from omiva.conteudos.models import ModuloArquivo
 from omiva.conteudos.models import ModuloUsuario
@@ -29,35 +25,6 @@ class ArquivoAdmin(admin.ModelAdmin):
     ]
     search_fields = ["nome"]
     ordering = ["data_atualizacao"]
-
-
-@admin.register(Pacote)
-class PacoteAdmin(admin.ModelAdmin):
-    list_display = ["nome", "preco", "ativo", "data_criacao", "data_atualizacao"]
-    search_fields = ["nome"]
-    ordering = ["data_atualizacao"]
-    prepopulated_fields = {"slug": ("nome",)}
-
-
-@admin.register(PacoteModulo)
-class PacoteModuloAdmin(admin.ModelAdmin):
-    list_display = ["pacote", "modulo", "data_criacao"]
-    search_fields = ["pacote__nome", "modulo__nome"]
-    ordering = ["data_criacao"]
-
-
-@admin.register(PacoteArquivo)
-class PacoteArquivoAdmin(admin.ModelAdmin):
-    list_display = ["pacote", "arquivo", "data_criacao"]
-    search_fields = ["pacote__nome", "arquivo__nome"]
-    ordering = ["data_criacao"]
-
-
-@admin.register(PacoteUsuario)
-class PacoteUsuarioAdmin(admin.ModelAdmin):
-    list_display = ["usuario", "pacote", "data_criacao"]
-    search_fields = ["usuario__nome", "pacote__nome"]
-    ordering = ["data_criacao"]
 
 
 @admin.register(Modulo)

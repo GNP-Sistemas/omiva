@@ -5,10 +5,10 @@ from omiva.pagamentos import services
 
 class Command(BaseCommand):
     help = (
-        "Consulta o provedor para preencher Pagamento.id_transacao_externo (na Stripe, o "
-        "PaymentIntent) dos pagamentos APROVADO que ainda não o têm — os anteriores à "
-        "criação do campo. Sem ele o estorno pelo admin não é possível. Idempotente: pode "
-        "ser repetido até 'verificados' chegar a zero."
+        "Consulta o provedor para preencher Pagamento.id_transacao_externo dos pagamentos "
+        "APROVADO que ainda não o têm (a aprovação chegou sem ele e a consulta falhou). "
+        "Sem ele o estorno pelo admin não é possível. Idempotente: pode ser repetido até "
+        "'verificados' chegar a zero."
     )
 
     def add_arguments(self, parser):

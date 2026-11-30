@@ -12,10 +12,7 @@ from django.urls import reverse
 from omiva.conteudos.tests.factories import ArquivoFactory
 from omiva.conteudos.tests.factories import AulaFactory
 from omiva.conteudos.tests.factories import ModuloFactory
-from omiva.conteudos.tests.factories import PacoteFactory
 from omiva.usuarios.tests.factories import UsuarioFactory
-from omiva.vendas.models import Carrinho
-from omiva.vendas.models import CarrinhoItem
 
 pytestmark = pytest.mark.django_db
 
@@ -240,86 +237,3 @@ class TestMensagensArquivo:
         assert _mensagens(response) == [
             ("success", 'Arquivo "Apostila" excluído com sucesso.')
         ]
-
-
-class TestMensagensPacote:
-    def test_criar(self, admin_client):
-        response = admin_client.post(
-            reverse("conteudos:pacote_criar"),
-            data={
-                "nome": "Combo",
-                "descricao": "Tudo",
-                "preco": "50.00",
-                "modulos": [ModuloFactory().pk],
-            },
-        )
-
-        assert response.status_code == HTTPStatus.FOUND
-        assert _mensagens(response) == [
-            ("success", 'Pacote "Combo" criado com sucesso.')
-        ]
-
-    def test_criar_vazio_mostra_erro(self, admin_client):
-        response = admin_client.post(
-            reverse("conteudos:pacote_criar"),
-            data={"nome": "Vazio", "descricao": "Nada", "preco": "10.00"},
-        )
-
-        assert response.status_code == HTTPStatus.OK
-        assert _mensagens(response) == [ERRO_FORM]
-
-    def test_atualizar(self, admin_client):
-        pacote = PacoteFactory()
-
-        response = admin_client.post(
-            reverse("conteudos:pacote_atualizar", kwargs={"pk": pacote.pk}),
-            data={
-                "nome": "Combo",
-                "descricao": "Tudo",
-                "preco": "50.00",
-                "arquivos": [ArquivoFactory().pk],
-            },
-        )
-
-        assert response.status_code == HTTPStatus.FOUND
-        assert _mensagens(response) == [
-            ("success", 'Pacote "Combo" atualizado com sucesso.')
-        ]
-
-    def test_atualizar_com_erro(self, admin_client):
-        pacote = PacoteFactory()
-
-        response = admin_client.post(
-            reverse("conteudos:pacote_atualizar", kwargs={"pk": pacote.pk}),
-            data={},
-        )
-
-        assert response.status_code == HTTPStatus.OK
-        assert _mensagens(response) == [ERRO_FORM]
-
-    def test_excluir(self, admin_client):
-        pacote = PacoteFactory(nome="Combo")
-
-        response = admin_client.post(
-            reverse("conteudos:pacote_excluir", kwargs={"pk": pacote.pk})
-        )
-
-        assert response.status_code == HTTPStatus.FOUND
-        assert _mensagens(response) == [
-            ("success", 'Pacote "Combo" excluído com sucesso.')
-        ]
-
-    def test_excluir_protegido_mostra_so_o_erro(self, admin_client):
-        pacote = PacoteFactory()
-        carrinho = Carrinho.objects.create()
-        CarrinhoItem.objects.create(carrinho=carrinho, pacote=pacote, preco=10)
-
-        response = admin_client.post(
-            reverse("conteudos:pacote_excluir", kwargs={"pk": pacote.pk})
-        )
-
-        assert response.status_code == HTTPStatus.FOUND
-        mensagens = _mensagens(response)
-        assert len(mensagens) == 1
-        assert mensagens[0][0] == "danger"
-        assert "não pode ser excluído" in mensagens[0][1]

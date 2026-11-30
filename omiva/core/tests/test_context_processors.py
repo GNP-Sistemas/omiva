@@ -24,12 +24,12 @@ def test_paginas_renderizam_os_defaults(client):
 
     assert "--brand-color: #4c1d95;" in home
     assert "Aprenda no seu ritmo, com quem entende do assunto" in home
-    assert "Módulos, arquivos e kits para você evoluir na carreira." in home
+    assert "Módulos e arquivos para você evoluir na carreira." in home
     assert (
         "Cursos online com aulas em vídeo, materiais de apoio e acompanhamento "
         "do seu progresso." in home
     )
-    assert 'href="mailto:contato@mjcursos.com.br"' in home
+    assert 'href="mailto:contato@omiva.com.br"' in home
     assert "Todos os direitos reservados." in home
     assert "Conhecimento prático para você se destacar na carreira." in login
     assert "--brand-color: #4c1d95;" in login

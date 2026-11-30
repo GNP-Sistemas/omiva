@@ -3,7 +3,6 @@ from django import forms
 from .models import Arquivo
 from .models import Aula
 from .models import Modulo
-from .models import Pacote
 
 
 class MultipleFileInput(forms.ClearableFileInput):
@@ -69,29 +68,3 @@ class ArquivoForm(forms.ModelForm):
     class Meta:
         model = Arquivo
         fields = ["nome", "descricao", "arquivo_url", "preco", "disponivel_avulso"]
-
-
-class PacoteForm(forms.ModelForm):
-    modulos = forms.ModelMultipleChoiceField(
-        queryset=Modulo.objects.all(),
-        required=False,
-        widget=forms.CheckboxSelectMultiple,
-        label="Módulos",
-    )
-    arquivos = forms.ModelMultipleChoiceField(
-        queryset=Arquivo.objects.all(),
-        required=False,
-        widget=forms.CheckboxSelectMultiple,
-    )
-
-    class Meta:
-        model = Pacote
-        fields = ["nome", "descricao", "foto", "preco", "ativo"]
-        labels = {"descricao": "Descrição", "preco": "Preço"}
-
-    def clean(self):
-        cleaned_data = super().clean()
-        if not cleaned_data.get("modulos") and not cleaned_data.get("arquivos"):
-            msg = "Selecione ao menos um módulo ou arquivo para o pacote."
-            raise forms.ValidationError(msg)
-        return cleaned_data

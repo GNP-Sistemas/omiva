@@ -58,9 +58,8 @@ class CobrancaCriada:
     Attributes:
         id_externo (str): Identificador da cobrança no provedor.
         client_secret (str | None): Segredo usado pelo front-end para
-            confirmar o pagamento diretamente com o provedor (ex.: Stripe
-            Checkout Session em ui_mode="elements"). Ausente em provedores
-            que usam redirecionamento.
+            confirmar o pagamento diretamente com o provedor (formulário
+            embutido). Ausente em provedores que usam redirecionamento.
         url_pagamento (str | None): URL para redirecionar o usuário para
             concluir o pagamento. Ausente em provedores que usam client_secret.
     """
@@ -76,10 +75,9 @@ class ValorCobrado:
     Pagamento antes de aprová-lo (ver pagamentos.services.conferir_aprovacao).
 
     Attributes:
-        centavos (int | None): Valor total cobrado, em centavos (Stripe:
-            `amount_total` da Checkout Session). None se o provedor não
-            informou.
-        moeda (str): Código ISO da moeda (Stripe: `currency`, minúsculo).
+        centavos (int | None): Valor total cobrado, em centavos. None se o
+            provedor não informou.
+        moeda (str): Código ISO da moeda, em minúsculas.
         metadata (dict): Metadata da cobrança, como enviado em
             `criar_cobranca` (`pagamento_id` e `pedido_id`, como strings).
     """
@@ -115,9 +113,9 @@ class EventoWebhook:
     Attributes:
         id_externo (str): Identificador da cobrança no provedor. Usado para
             localizar o Pagamento quando o evento é sobre a própria cobrança
-            (ex.: checkout session). Vazio quando `pagamento_id` é usado no
-            lugar (ex.: eventos de estorno/disputa, que chegam sobre o
-            Charge/Dispute da Stripe, não sobre a checkout session).
+            (ex.: cobrança criada ou paga). Vazio quando `pagamento_id` é
+            usado no lugar (ex.: eventos de estorno/disputa, que podem chegar
+            sobre a transação e não sobre a cobrança).
         pagamento_id (int | None): Pk do Pagamento, quando o gateway consegue
             resolvê-lo diretamente (ex.: via metadata) em vez de por
             `id_externo`. Tem prioridade sobre `id_externo` quando presente.
@@ -128,19 +126,18 @@ class EventoWebhook:
             (ex.: tipo de evento que este gateway não processa) e a view deve
             responder 200 sem tentar localizar/atualizar nenhum Pagamento.
         id_evento_externo (str): Identificador único do evento no provedor
-            (ex.: `evt_...` na Stripe). Usado para reconhecer reentregas do
+            Usado para reconhecer reentregas do
             mesmo evento e não processá-las duas vezes. Vazio se o provedor
             não fornece um id por evento.
         id_transacao_externo (str): Identificador da transação cobrada no
-            provedor (ex.: PaymentIntent `pi_...` na Stripe), quando o evento
+            provedor, quando o evento
             o traz. Gravado em `Pagamento.id_transacao_externo` para que o
             estorno pelo app seja possível depois. Num evento localizado por
             `pagamento_id` (estorno/disputa), é a prova de que o evento é
             deste Pagamento (ver `services.conferir_transacao`). Vazio se o
             evento não o informa.
         cobrado (ValorCobrado | None): O que o provedor diz ter cobrado,
-            quando o evento é sobre a própria cobrança (ex.: checkout
-            session). None nos demais (estorno/disputa) — e, sem ele, um
+            quando o evento é sobre a própria cobrança. None nos demais (estorno/disputa) — e, sem ele, um
             Pagamento PENDENTE nunca é aprovado.
     """
 
@@ -156,8 +153,8 @@ class EventoWebhook:
 
 
 class PagamentoGateway(ABC):
-    """Interface que qualquer provedor de pagamento (Stripe, Pagar.me,
-    Mercado Pago, ...) precisa implementar.
+    """Interface que qualquer provedor de pagamento (Pagar.me, Mercado
+    Pago, ...) precisa implementar.
 
     O resto do app pagamentos (views, models) depende apenas desta
     interface — nunca de um SDK de provedor específico — para que trocar
@@ -216,11 +213,9 @@ class PagamentoGateway(ABC):
     @abstractmethod
     def consultar_id_transacao(self, pagamento: "Pagamento") -> str:
         """Consulta no provedor o identificador da transação cobrada para
-        este Pagamento (`pagamento.id_externo`) — na Stripe, o PaymentIntent
-        da Checkout Session — e o devolve; string vazia se a cobrança ainda
-        não gerou transação. Usado para preencher
-        `Pagamento.id_transacao_externo` quando o webhook não o trouxe
-        (reconciliação e pagamentos anteriores a esse campo).
+        este Pagamento (`pagamento.id_externo`) e o devolve; string vazia se
+        a cobrança ainda não gerou transação. Usado para preencher
+        `Pagamento.id_transacao_externo` quando o webhook não o trouxe.
 
         Deve levantar `ConsultaFalhou` se não conseguir consultar o provedor.
         """
@@ -247,22 +242,6 @@ class PagamentoGateway(ABC):
         correspondente. Usado pela reconciliação periódica para pegar um
         estorno ou disputa cujo webhook nunca chegou (ver
         pagamentos.services.reconciliar_estornos_disputas).
-
-        Deve levantar `ConsultaFalhou` se não conseguir consultar o provedor.
-        """
-
-    @abstractmethod
-    def eventos_nao_entregues(
-        self, *, desde: "datetime", limite: int = 200
-    ) -> list[EventoWebhook]:
-        """Busca no provedor eventos de estorno/disputa que ele não
-        conseguiu entregar por webhook, criados desde `desde`, normalizados
-        como se tivessem chegado pelo webhook (mesmo `EventoWebhook` de
-        `processar_webhook`). Complementa `consultar_estorno_disputa`: mais
-        barato (uma consulta em lote em vez de uma por Pagamento), mas
-        tipicamente limitado a uma janela bem menor pelo próprio provedor —
-        não substitui a janela de chargeback completa (ver
-        pagamentos.services.reconciliar_eventos_nao_entregues).
 
         Deve levantar `ConsultaFalhou` se não conseguir consultar o provedor.
         """

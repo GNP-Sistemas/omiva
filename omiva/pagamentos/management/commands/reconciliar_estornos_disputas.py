@@ -5,7 +5,7 @@ from omiva.pagamentos import services
 
 class Command(BaseCommand):
     help = (
-        "Consulta a Stripe (refunds.list/disputes.list) sobre os pagamentos "
+        "Consulta o provedor sobre os pagamentos "
         "APROVADO/EM_DISPUTA e corrige o status (mesma rotina da task periódica "
         "pagamentos.tasks.reconciliar_estornos_disputas; útil para execução "
         "manual/suporte)."

@@ -1,10 +1,8 @@
-from datetime import timedelta
 from http import HTTPStatus
 
 import pytest
 from django.test import Client
 from django.urls import reverse
-from django.utils import timezone
 
 from omiva.conteudos.models import Aula
 from omiva.conteudos.models import Modulo
@@ -426,41 +424,3 @@ class TestMeusConteudosEDetalheDoModulo:
 
         assert response.status_code == HTTPStatus.OK
         assert "progresso-barra" not in response.content.decode()
-
-
-@pytest.mark.django_db(transaction=True)
-class TestMigracaoDeduplicarProgresso:
-    ANTES = [("conteudos", "0016_video_aula_onetoone")]
-    DEPOIS = [("conteudos", "0018_progresso_por_tempo_de_video")]
-
-    def test_fica_o_concluido_ou_o_mais_recente(self, migrar):
-        usuario = UsuarioFactory()
-        apps = migrar(self.ANTES)
-        Modulo_ = apps.get_model("conteudos", "Modulo")
-        Aula_ = apps.get_model("conteudos", "Aula")
-        Progresso_ = apps.get_model("conteudos", "Progresso")
-        modulo = Modulo_.objects.create(nome="M", slug="m", descricao="x")
-        com_conclusao = Aula_.objects.create(
-            modulo=modulo, nome="A", slug="a", descricao="x"
-        )
-        sem_conclusao = Aula_.objects.create(
-            modulo=modulo, nome="B", slug="b", descricao="x"
-        )
-        concluido = Progresso_.objects.create(
-            usuario_id=usuario.pk, aula=com_conclusao, concluido=True
-        )
-        Progresso_.objects.create(usuario_id=usuario.pk, aula=com_conclusao)
-        antigo = Progresso_.objects.create(usuario_id=usuario.pk, aula=sem_conclusao)
-        recente = Progresso_.objects.create(usuario_id=usuario.pk, aula=sem_conclusao)
-        Progresso_.objects.filter(pk=antigo.pk).update(
-            data_atualizacao=timezone.now() - timedelta(days=1)
-        )
-
-        apps = migrar(self.DEPOIS)
-
-        restantes = set(
-            apps.get_model("conteudos", "Progresso").objects.values_list(
-                "pk", flat=True
-            )
-        )
-        assert restantes == {concluido.pk, recente.pk}

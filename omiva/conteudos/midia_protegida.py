@@ -48,7 +48,7 @@ def arquivos_baixaveis(usuario, arquivos):
     """Pks dos `arquivos` que o usuário pode baixar, numa consulta só.
 
     Material de aula/módulo vem junto com a posse da aula/módulo; o
-    ArquivoUsuario cobre a compra avulsa (ou via pacote).
+    ArquivoUsuario cobre a compra avulsa.
     """
     pks = {arquivo.pk for arquivo in arquivos}
     if not usuario.is_authenticated or not pks:

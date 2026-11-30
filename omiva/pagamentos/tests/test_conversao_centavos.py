@@ -1,7 +1,7 @@
 """Matriz de testes de `para_centavos` (issue #110).
 
 Não usa o banco: `para_centavos` é uma função pura, e o ponto do teste é
-justamente isolar a conversão de qualquer outra peça (Pedido, Promocao,
+justamente isolar a conversão de qualquer outra peça (Pedido,
 Cupom) que já quantiza seus próprios valores antes de chegar aqui.
 """
 
@@ -76,19 +76,19 @@ class TestParaCentavosTiposDeEntrada:
         assert para_centavos(100) == 10000
 
 
-class TestParaCentavosCupomEPromocaoEmpilhados:
-    """Cupom fixo aplicado sobre um subtotal que já tem desconto percentual
-    de promoção — a soma dos dois arredondamentos não pode gerar um
-    unit_amount diferente do preço final mostrado ao usuário."""
+class TestParaCentavosDescontosEmpilhados:
+    """Desconto fixo aplicado sobre um subtotal que já tem desconto
+    percentual — a soma dos dois arredondamentos não pode gerar um valor em
+    centavos diferente do preço final mostrado ao usuário."""
 
     def test_subtotal_com_desconto_percentual_e_cupom_fixo(self):
         subtotal = Decimal("199.90")
-        desconto_promocao = (subtotal * Decimal("12.5") / Decimal("100")).quantize(
+        desconto_percentual = (subtotal * Decimal("12.5") / Decimal("100")).quantize(
             Decimal("0.01"), rounding=ROUND_HALF_UP
         )
-        preco_com_promocao = subtotal - desconto_promocao
+        preco_com_percentual = subtotal - desconto_percentual
         desconto_cupom = Decimal("10.00")
-        preco_final = max(preco_com_promocao - desconto_cupom, Decimal("0.00"))
+        preco_final = max(preco_com_percentual - desconto_cupom, Decimal("0.00"))
 
         assert preco_final == Decimal("164.91")
         assert para_centavos(preco_final) == 16491

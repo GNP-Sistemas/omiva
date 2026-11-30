@@ -13,16 +13,15 @@ from django.db import transaction
 from django.utils import timezone
 from django_celery_beat.models import PeriodicTask
 
+from omiva.conftest import PROVEDOR_TESTE
 from omiva.conteudos.models import ModuloUsuario
 from omiva.conteudos.tests.factories import ModuloFactory
 from omiva.pagamentos import services
 from omiva.pagamentos.gateways import ConsultaFalhou
-from omiva.pagamentos.gateways import EventoWebhook
 from omiva.pagamentos.gateways import PagamentoGateway
 from omiva.pagamentos.gateways import SituacaoCobranca
 from omiva.pagamentos.models import Pagamento
 from omiva.pagamentos.tasks import reconciliar_estornos_disputas
-from omiva.pagamentos.tasks import reconciliar_eventos_nao_entregues
 from omiva.pagamentos.tasks import reconciliar_pagamentos_pendentes
 from omiva.pagamentos.tests.factories import PagamentoFactory
 from omiva.pagamentos.tests.factories import valor_cobrado_de
@@ -38,26 +37,22 @@ class GatewayConsultaFake(PagamentoGateway):
     batendo com o Pagamento), a SituacaoCobranca configurada ou levanta a
     exceção configurada, e registra quem foi consultado. `ids_transacao` faz o mesmo
     para consultar_id_transacao; `estorno_disputa` (por id_transacao_externo)
-    para consultar_estorno_disputa; `eventos` (lista de EventoWebhook, ou uma
-    exceção) para eventos_nao_entregues."""
+    para consultar_estorno_disputa."""
 
-    provedor = Pagamento.Provedor.STRIPE
+    provedor = PROVEDOR_TESTE
 
     def __init__(
         self,
         respostas=None,
         ids_transacao=None,
         estorno_disputa=None,
-        eventos=None,
     ):
         self.respostas = respostas or {}
         self.ids_transacao = ids_transacao or {}
         self.estorno_disputa = estorno_disputa or {}
-        self.eventos = eventos if eventos is not None else []
         self.consultados = []
         self.ids_consultados = []
         self.estorno_disputa_consultados = []
-        self.eventos_desde = []
 
     def criar_cobranca(self, pagamento, return_url, *, expira_em):
         raise NotImplementedError
@@ -95,12 +90,6 @@ class GatewayConsultaFake(PagamentoGateway):
         if isinstance(resposta, Exception):
             raise resposta
         return resposta
-
-    def eventos_nao_entregues(self, *, desde, limite=200):
-        self.eventos_desde.append(desde)
-        if isinstance(self.eventos, Exception):
-            raise self.eventos
-        return self.eventos
 
 
 def _com_gateway(gateway):
@@ -245,7 +234,7 @@ class TestReconciliarPagamento:
         assert gateway.consultados == []
 
     def test_pagamento_manual_nao_e_consultado(self):
-        pagamento = PagamentoFactory(provedor=Pagamento.Provedor.MANUAL, id_externo="x")
+        pagamento = PagamentoFactory(provedor="manual", id_externo="x")
         gateway = GatewayConsultaFake()
 
         with _com_gateway(gateway):
@@ -414,7 +403,7 @@ class TestPreencherIdsTransacao:
         )
         pendente = PagamentoFactory(status=Status.PENDENTE, id_externo="cs_d")
         manual = PagamentoFactory(
-            status=Status.APROVADO, provedor=Pagamento.Provedor.MANUAL, id_externo=""
+            status=Status.APROVADO, provedor="manual", id_externo=""
         )
         gateway = GatewayConsultaFake(
             ids_transacao={
@@ -585,7 +574,7 @@ class TestReconciliarEstornoDisputa:
     def test_pagamento_manual_nao_e_consultado(self):
         pagamento = PagamentoFactory(
             status=Status.APROVADO,
-            provedor=Pagamento.Provedor.MANUAL,
+            provedor="manual",
             id_transacao_externo="x",
         )
         gateway = GatewayConsultaFake()
@@ -681,210 +670,6 @@ class TestReconciliarEstornosDisputas:
         assert gateway.estorno_disputa_consultados == ["pi_1"]
 
 
-class TestReconciliarEventosNaoEntregues:
-    def test_reprocessa_evento_e_deduplica_por_id_evento_externo(self):
-        pagamento = PagamentoFactory(
-            status=Status.APROVADO, id_transacao_externo="pi_novo"
-        )
-        ja_processado = PagamentoFactory(
-            status=Status.APROVADO, id_transacao_externo="pi_dup"
-        )
-        ja_processado.eventos.create(
-            tipo_evento="refund.updated", payload={}, id_evento_externo="evt_dup"
-        )
-        gateway = GatewayConsultaFake(
-            eventos=[
-                EventoWebhook(
-                    id_externo="",
-                    pagamento_id=pagamento.pk,
-                    status=Status.ESTORNADO,
-                    tipo_evento="refund.updated",
-                    payload={"tipo": "novo"},
-                    id_evento_externo="evt_novo",
-                    id_transacao_externo="pi_novo",
-                ),
-                EventoWebhook(
-                    id_externo="",
-                    pagamento_id=ja_processado.pk,
-                    status=Status.ESTORNADO,
-                    tipo_evento="refund.updated",
-                    payload={"tipo": "duplicado"},
-                    id_evento_externo="evt_dup",
-                    id_transacao_externo="pi_dup",
-                ),
-            ]
-        )
-
-        with _com_gateway(gateway):
-            resultado = services.reconciliar_eventos_nao_entregues()
-
-        assert resultado == {"verificados": 2, "corrigidos": 1, "falhas": 0}
-        pagamento.refresh_from_db()
-        assert pagamento.status == Status.ESTORNADO
-        assert pagamento.eventos.get().origem == "reconciliacao"
-        ja_processado.refresh_from_db()
-        assert ja_processado.status == Status.APROVADO
-        assert ja_processado.eventos.count() == 1
-
-    def test_evento_sem_cobranca_nao_aprova_pagamento_pendente(self):
-        """Um refund.failed (status APROVADO) sobre um Pagamento ainda
-        PENDENTE não traz a cobrança: não pode aprovar."""
-        pagamento = PagamentoFactory(id_transacao_externo="pi_pendente")
-        gateway = GatewayConsultaFake(
-            eventos=[
-                EventoWebhook(
-                    id_externo="",
-                    pagamento_id=pagamento.pk,
-                    status=Status.APROVADO,
-                    tipo_evento="refund.failed",
-                    payload={},
-                    id_evento_externo="evt_falhou",
-                    id_transacao_externo="pi_pendente",
-                ),
-            ]
-        )
-
-        with _com_gateway(gateway):
-            resultado = services.reconciliar_eventos_nao_entregues()
-
-        assert resultado["corrigidos"] == 0
-        pagamento.refresh_from_db()
-        assert pagamento.status == Status.PENDENTE
-        assert pagamento.eventos.get().id_evento_externo == "evt_falhou"
-
-    def test_evento_ignorado_pelo_gateway_nao_e_aplicado(self):
-        gateway = GatewayConsultaFake(
-            eventos=[
-                EventoWebhook(
-                    id_externo="",
-                    status=Status.PENDENTE,
-                    tipo_evento="refund.updated",
-                    payload={},
-                    ignorar=True,
-                ),
-            ]
-        )
-
-        with _com_gateway(gateway):
-            resultado = services.reconciliar_eventos_nao_entregues()
-
-        assert resultado == {"verificados": 1, "corrigidos": 0, "falhas": 0}
-
-    def test_pagamento_nao_encontrado_loga_e_segue(self, caplog):
-        gateway = GatewayConsultaFake(
-            eventos=[
-                EventoWebhook(
-                    id_externo="cs_inexistente",
-                    status=Status.ESTORNADO,
-                    tipo_evento="refund.updated",
-                    payload={},
-                    id_evento_externo="evt_orfao",
-                ),
-            ]
-        )
-
-        with (
-            _com_gateway(gateway),
-            caplog.at_level(logging.WARNING, logger="omiva.pagamentos.services"),
-        ):
-            resultado = services.reconciliar_eventos_nao_entregues()
-
-        assert resultado == {"verificados": 1, "corrigidos": 0, "falhas": 0}
-        assert "pagamento não encontrado" in caplog.text.lower()
-
-    def test_evento_com_transacao_de_outro_pagamento_e_ignorado(self, caplog):
-        """Issue #201: `pagamento_id` válido, mas o PaymentIntent do evento
-        não é o deste Pagamento (ex.: estorno do #42 de outro ambiente na
-        mesma conta da Stripe)."""
-        pagamento = PagamentoFactory(
-            status=Status.APROVADO, id_transacao_externo="pi_daqui"
-        )
-        gateway = GatewayConsultaFake(
-            eventos=[
-                EventoWebhook(
-                    id_externo="",
-                    pagamento_id=pagamento.pk,
-                    status=Status.ESTORNADO,
-                    tipo_evento="refund.created",
-                    payload={},
-                    id_evento_externo="evt_alheio",
-                    id_transacao_externo="pi_de_la",
-                ),
-            ]
-        )
-
-        with (
-            _com_gateway(gateway),
-            caplog.at_level(logging.WARNING, logger="omiva.pagamentos.services"),
-        ):
-            resultado = services.reconciliar_eventos_nao_entregues()
-
-        assert resultado == {"verificados": 1, "corrigidos": 0, "falhas": 0}
-        pagamento.refresh_from_db()
-        assert pagamento.status == Status.APROVADO
-        assert not pagamento.eventos.exists()
-        assert "não é a do pagamento" in caplog.text
-
-    def test_sem_transacao_gravada_consulta_e_aplica_se_bater(self):
-        pagamento = PagamentoFactory(status=Status.APROVADO, id_transacao_externo="")
-        gateway = GatewayConsultaFake(
-            ids_transacao={pagamento.id_externo: "pi_consultado"},
-            eventos=[
-                EventoWebhook(
-                    id_externo="",
-                    pagamento_id=pagamento.pk,
-                    status=Status.ESTORNADO,
-                    tipo_evento="refund.created",
-                    payload={},
-                    id_evento_externo="evt_sem_pi",
-                    id_transacao_externo="pi_consultado",
-                ),
-            ],
-        )
-
-        with _com_gateway(gateway):
-            resultado = services.reconciliar_eventos_nao_entregues()
-
-        assert resultado["corrigidos"] == 1
-        pagamento.refresh_from_db()
-        assert pagamento.id_transacao_externo == "pi_consultado"
-        assert pagamento.status == Status.ESTORNADO
-
-    def test_falha_ao_consultar_transacao_pula_o_evento(self):
-        pagamento = PagamentoFactory(status=Status.APROVADO, id_transacao_externo="")
-        gateway = GatewayConsultaFake(
-            ids_transacao={pagamento.id_externo: ConsultaFalhou("rede")},
-            eventos=[
-                EventoWebhook(
-                    id_externo="",
-                    pagamento_id=pagamento.pk,
-                    status=Status.ESTORNADO,
-                    tipo_evento="refund.created",
-                    payload={},
-                    id_evento_externo="evt_falha",
-                    id_transacao_externo="pi_x",
-                ),
-            ],
-        )
-
-        with _com_gateway(gateway):
-            resultado = services.reconciliar_eventos_nao_entregues()
-
-        assert resultado["corrigidos"] == 0
-        pagamento.refresh_from_db()
-        assert pagamento.status == Status.APROVADO
-        assert not pagamento.eventos.exists()
-
-    def test_falha_ao_listar_eventos_conta_como_falha(self):
-        gateway = GatewayConsultaFake(eventos=ConsultaFalhou("rede"))
-
-        resultado = None
-        with _com_gateway(gateway):
-            resultado = services.reconciliar_eventos_nao_entregues()
-
-        assert resultado == {"verificados": 0, "corrigidos": 0, "falhas": 1}
-
-
 class TestTaskEComandoEstornosDisputas:
     def test_task_reconciliar_estornos_disputas_roda_eager(self):
         pagamento = PagamentoFactory(
@@ -922,67 +707,5 @@ class TestTaskEComandoEstornosDisputas:
             "Verificados: 1; corrigidos: 1; falhas de consulta: 0." in saida.getvalue()
         )
         assert "confira se o webhook" in saida.getvalue()
-        pagamento.refresh_from_db()
-        assert pagamento.status == Status.ESTORNADO
-
-    def test_task_reconciliar_eventos_nao_entregues_roda_eager(self):
-        pagamento = PagamentoFactory(
-            status=Status.APROVADO, id_transacao_externo="pi_evt"
-        )
-        gateway = GatewayConsultaFake(
-            eventos=[
-                EventoWebhook(
-                    id_externo="",
-                    pagamento_id=pagamento.pk,
-                    status=Status.ESTORNADO,
-                    tipo_evento="refund.updated",
-                    payload={},
-                    id_evento_externo="evt_task",
-                    id_transacao_externo="pi_evt",
-                ),
-            ]
-        )
-
-        with _com_gateway(gateway):
-            resultado = reconciliar_eventos_nao_entregues.delay().get()
-
-        assert resultado == {"verificados": 1, "corrigidos": 1, "falhas": 0}
-        pagamento.refresh_from_db()
-        assert pagamento.status == Status.ESTORNADO
-
-    def test_task_reconciliar_eventos_nao_entregues_esta_agendada_no_beat(self):
-        agenda = PeriodicTask.objects.get(
-            name="pagamentos-reconciliar-eventos-nao-entregues"
-        )
-
-        assert agenda.task == reconciliar_eventos_nao_entregues.name
-        assert agenda.enabled
-        assert agenda.interval.schedule.run_every == timedelta(hours=4)
-
-    def test_comando_reconciliar_eventos_nao_entregues(self):
-        pagamento = PagamentoFactory(
-            status=Status.APROVADO, id_transacao_externo="pi_evt_cmd"
-        )
-        gateway = GatewayConsultaFake(
-            eventos=[
-                EventoWebhook(
-                    id_externo="",
-                    pagamento_id=pagamento.pk,
-                    status=Status.ESTORNADO,
-                    tipo_evento="refund.updated",
-                    payload={},
-                    id_evento_externo="evt_cmd",
-                    id_transacao_externo="pi_evt_cmd",
-                ),
-            ]
-        )
-        saida = StringIO()
-
-        with _com_gateway(gateway):
-            call_command("reconciliar_eventos_nao_entregues", stdout=saida)
-
-        assert (
-            "Verificados: 1; corrigidos: 1; falhas de consulta: 0." in saida.getvalue()
-        )
         pagamento.refresh_from_db()
         assert pagamento.status == Status.ESTORNADO

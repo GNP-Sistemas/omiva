@@ -14,7 +14,6 @@ from django.urls import reverse_lazy
 from omiva.conteudos.models import Arquivo
 from omiva.conteudos.models import AulaArquivo
 from omiva.conteudos.models import ModuloArquivo
-from omiva.conteudos.models import PacoteArquivo
 from omiva.conteudos.models import Video
 from omiva.conteudos.tests.factories import ArquivoFactory
 from omiva.conteudos.tests.factories import ArquivoUsuarioFactory
@@ -22,7 +21,6 @@ from omiva.conteudos.tests.factories import AulaFactory
 from omiva.conteudos.tests.factories import AulaUsuarioFactory
 from omiva.conteudos.tests.factories import ModuloFactory
 from omiva.conteudos.tests.factories import ModuloUsuarioFactory
-from omiva.conteudos.tests.factories import PacoteFactory
 from omiva.conteudos.tests.factories import VideoFactory
 from omiva.usuarios.tests.factories import UsuarioFactory
 from omiva.vendas.models import Pedido
@@ -166,20 +164,6 @@ class TestMeusConteudosView:
         assert download.status_code == HTTPStatus.OK
         assert b"".join(download.streaming_content) == b"%PDF-1.4"
 
-    def test_arquivo_de_pacote_aparece(self, client):
-        usuario = UsuarioFactory()
-        arquivo = ArquivoFactory()
-        pacote = PacoteFactory()
-        PacoteArquivo.objects.create(pacote=pacote, arquivo=arquivo)
-        pedido = Pedido.objects.create(usuario=usuario)
-        PedidoItem.objects.create(pedido=pedido, pacote=pacote, preco=pacote.preco)
-        pedido.conceder_acesso()
-        client.force_login(usuario)
-
-        response = client.get(self.url)
-
-        assert list(response.context["arquivos"]) == [arquivo]
-
     def test_material_de_aula_e_modulo_nao_entra_em_arquivos(self, client):
         posse = ModuloUsuarioFactory()
         aula = AulaFactory(modulo=posse.modulo)  # signal libera a aula ao dono
@@ -290,7 +274,7 @@ class TestModuloDetalharView:
         assert response.status_code == HTTPStatus.OK
         assert "aulas_do_usuario" not in response.context
 
-    def test_dono_do_modulo_ve_botao_de_acessar_em_vez_de_comprar(self, client):
+    def test_dono_do_modulo_ve_que_ja_possui(self, client):
         posse = ModuloUsuarioFactory()
         client.force_login(posse.usuario)
 
@@ -300,9 +284,9 @@ class TestModuloDetalharView:
 
         assert response.status_code == HTTPStatus.OK
         assert response.context["possui_modulo"] is True
-        assert "Adicionar ao carrinho".encode() not in response.content
+        assert "Você já possui este módulo".encode() in response.content
 
-    def test_usuario_sem_posse_ve_botao_de_comprar(self, client):
+    def test_usuario_sem_posse_nao_ve_que_possui(self, client):
         modulo = ModuloFactory(preco=Decimal("100.00"))
         client.force_login(UsuarioFactory())
 
@@ -312,8 +296,9 @@ class TestModuloDetalharView:
 
         assert response.status_code == HTTPStatus.OK
         assert response.context["possui_modulo"] is False
-        assert "Adicionar ao carrinho".encode() in response.content
+        assert "Você já possui este módulo".encode() not in response.content
         assert "Acessar módulo".encode() not in response.content
+        assert "não está à venda".encode() not in response.content
 
     def test_superuser_ve_botao_de_acessar_mesmo_sem_registro_de_posse(self, client):
         modulo = ModuloFactory()
@@ -335,7 +320,7 @@ class TestModuloDetalharView:
 
         assert response.status_code == HTTPStatus.OK
         assert "possui_modulo" not in response.context
-        assert "Adicionar ao carrinho".encode() in response.content
+        assert "não está à venda".encode() not in response.content
 
     def test_materiais_aparecem_sem_link_de_download_para_quem_nao_possui(
         self,
@@ -441,7 +426,6 @@ class TestModuloForaDeVenda:
         response = self._detalhar(client, modulo)
 
         assert response.status_code == HTTPStatus.OK
-        assert "Adicionar ao carrinho".encode() not in response.content
         assert "Este módulo não está à venda no momento.".encode() in (response.content)
 
     def test_modulo_ativo_de_preco_zero_da_404_para_quem_nao_e_dono(self, client):
@@ -452,16 +436,14 @@ class TestModuloForaDeVenda:
         client.force_login(UsuarioFactory())
         assert self._detalhar(client, modulo).status_code == HTTPStatus.NOT_FOUND
 
-    def test_modulo_ativo_de_preco_zero_aparece_para_dono_sem_botao_de_comprar(
-        self, client
-    ):
+    def test_modulo_ativo_de_preco_zero_aparece_para_dono(self, client):
         posse = ModuloUsuarioFactory(modulo__preco=Decimal("0.00"))
         client.force_login(posse.usuario)
 
         response = self._detalhar(client, posse.modulo)
 
         assert response.status_code == HTTPStatus.OK
-        assert "Adicionar ao carrinho".encode() not in response.content
+        assert "Você já possui este módulo".encode() in response.content
 
     def test_formulario_desativa_o_modulo(self, client):
         modulo = ModuloFactory(preco=Decimal("100.00"))

@@ -24,12 +24,9 @@ TIME_ZONE = "America/Sao_Paulo"
 # https://docs.djangoproject.com/en/dev/ref/settings/#language-code
 LANGUAGE_CODE = "pt-br"
 # https://docs.djangoproject.com/en/dev/ref/settings/#languages
-# from django.utils.translation import gettext_lazy as _
-# LANGUAGES = [
-#     ('en', _('English')),
-#     ('fr-fr', _('French')),
-#     ('pt-br', _('Portuguese')),
-# ]
+# Só pt-BR: o LocaleMiddleware não troca o idioma pelo Accept-Language do
+# navegador.
+LANGUAGES = [("pt-br", "Português (Brasil)")]
 # https://docs.djangoproject.com/en/dev/ref/settings/#site-id
 SITE_ID = 1
 # Endereço público do site, sem barra no fim, para os links absolutos montados
@@ -246,7 +243,6 @@ TEMPLATES = [
                 "django.template.context_processors.csp",
                 "django.contrib.messages.context_processors.messages",
                 "omiva.usuarios.context_processors.allauth_settings",
-                "omiva.vendas.context_processors.carrinho",
                 "omiva.core.context_processors.sistema",
             ],
         },
@@ -289,40 +285,22 @@ X_FRAME_OPTIONS = "DENY"
 # https://docs.djangoproject.com/en/dev/ref/csp/
 # JS e CSS do projeto ficam em arquivos de static/ (ver docs/frontend.rst), por
 # isso não há 'unsafe-inline'. O nonce em style-src cobre o <style> da cor do
-# painel (base/base.html) e o do admin. Domínios da Stripe conforme
-# https://docs.stripe.com/security/guide#content-security-policy (Stripe.js,
-# 3D Secure em hooks.stripe.com e Link). blob: em media-src/worker-src é do
-# player HLS (MediaSource e worker do hls.js).
+# painel (base/base.html) e o do admin. blob: em media-src/worker-src é do
+# player HLS (MediaSource e worker do hls.js). As origens de um gateway de
+# pagamento entram aqui junto com o adaptador dele (#6).
 # Sem form-action: o Chrome aplica a diretiva ao redirect depois do POST, e o
 # "Pagar agora" pode redirecionar ao checkout de um provedor
 # (CobrancaCriada.url_pagamento), assim como o login social.
 CSP_URL_RELATORIO = "/csp-relatorio/"
 CSP_POLITICA = {
     "default-src": [CSP.SELF],
-    "script-src": [
-        CSP.SELF,
-        "https://cdn.jsdelivr.net",
-        "https://js.stripe.com",
-        "https://*.js.stripe.com",
-    ],
+    "script-src": [CSP.SELF, "https://cdn.jsdelivr.net"],
     "style-src": [CSP.SELF, CSP.NONCE, "https://cdn.jsdelivr.net"],
     "font-src": [CSP.SELF, "https://cdn.jsdelivr.net"],
-    "img-src": [CSP.SELF, "data:", "https://*.stripe.com", "https://*.link.com"],
+    "img-src": [CSP.SELF, "data:"],
     "media-src": [CSP.SELF, "blob:"],
     "worker-src": [CSP.SELF, "blob:"],
-    "connect-src": [
-        CSP.SELF,
-        "https://api.stripe.com",
-        "https://link.com",
-        "https://*.link.com",
-    ],
-    "frame-src": [
-        "https://js.stripe.com",
-        "https://*.js.stripe.com",
-        "https://hooks.stripe.com",
-        "https://link.com",
-        "https://*.link.com",
-    ],
+    "connect-src": [CSP.SELF],
     "object-src": [CSP.NONE],
     "base-uri": [CSP.SELF],
     "frame-ancestors": [CSP.NONE],
@@ -471,16 +449,14 @@ STAFF_MFA_OBRIGATORIO = env.bool("DJANGO_STAFF_MFA_OBRIGATORIO", default=True)
 # Pagamentos
 # ------------------------------------------------------------------------------
 # Provedor usado para criar novas cobranças. Precisa ser uma chave registrada
-# em omiva.pagamentos.gateways.GATEWAYS.
-PAGAMENTOS_GATEWAY_PADRAO = env("PAGAMENTOS_GATEWAY_PADRAO", default="stripe")
-STRIPE_API_KEY = env("STRIPE_API_KEY", default="")
-STRIPE_PUBLIC_KEY = env("STRIPE_PUBLIC_KEY", default="")
-STRIPE_WEBHOOK_SECRET = env("STRIPE_WEBHOOK_SECRET", default="")
-# Prefixo somado ao pk do Pagamento nas idempotency keys enviadas à Stripe
-# (ver omiva.pagamentos.services.chave_idempotencia) — evita que dois
-# ambientes usando o mesmo modo (test/live) de chave colidam nas mesmas
-# chaves (pk 42 de um pisando no pk 42 do outro). Aqui tem default para
+# em omiva.pagamentos.gateways.GATEWAYS; vazio enquanto nenhum adaptador
+# estiver registrado (#6/#8), e aí "Pagar agora" avisa que não há gateway.
+PAGAMENTOS_GATEWAY_PADRAO = env("PAGAMENTOS_GATEWAY_PADRAO", default="")
+# Prefixo somado ao pk do Pagamento nas chaves de idempotência enviadas ao
+# gateway (ver omiva.pagamentos.services.chave_idempotencia): evita que dois
+# ambientes apontando para a mesma conta do gateway colidam nas mesmas chaves
+# (pk 42 de um pisando no pk 42 do outro). Aqui tem default para
 # desenvolvimento/testes não exigirem configuração; em produção
 # (config/settings/production.py) é obrigatório, para forçar um valor
-# distinto por ambiente real — ver também pagamentos.W003 em checks.py.
-STRIPE_IDEMPOTENCY_PREFIX = env("STRIPE_IDEMPOTENCY_PREFIX", default="omiva")
+# distinto por ambiente real (ver também pagamentos.W003 em checks.py).
+PAGAMENTOS_IDEMPOTENCY_PREFIX = env("PAGAMENTOS_IDEMPOTENCY_PREFIX", default="omiva")

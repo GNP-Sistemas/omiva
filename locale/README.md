@@ -1,5 +1,7 @@
 # Translations
 
+O Omiva só tem pt-BR (`LANGUAGES` em `config/settings/base.py`). As instruções abaixo, do cookiecutter, valem se outro idioma voltar.
+
 Start by configuring the `LANGUAGES` settings in `base.py`, by uncommenting languages you are willing to support. Then, translation strings will be placed in this folder when running:
 
 ```bash

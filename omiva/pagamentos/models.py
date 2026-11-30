@@ -1,6 +1,18 @@
+from django.core.exceptions import ValidationError
 from django.db import models
 
+from omiva.pagamentos.gateways import GATEWAYS
 from omiva.vendas.models import Pedido
+
+
+def validar_provedor(valor):
+    """O provedor de um Pagamento novo precisa ser um gateway registrado em
+    `omiva.pagamentos.gateways.GATEWAYS`. Pagamentos antigos de um gateway
+    que saiu do registro continuam válidos no banco: a validação só roda no
+    `full_clean()` de quem cria a cobrança."""
+    if valor not in GATEWAYS:
+        msg = f"Provedor de pagamento não registrado: {valor!r}."
+        raise ValidationError(msg)
 
 
 class Pagamento(models.Model):
@@ -12,24 +24,17 @@ class Pagamento(models.Model):
 
     Attributes:
         pedido (Pedido): Pedido cobrado
-        provedor (str): Provedor usado nesta tentativa (stripe, pagarme, ...)
+        provedor (str): Provedor usado nesta tentativa (chave de GATEWAYS)
         status (str): Status atual do pagamento
         valor (Decimal): Valor cobrado (snapshot de pedido.preco no momento da criação)
-        id_externo (str): Identificador da cobrança no provedor (na Stripe,
-            a Checkout Session `cs_...`)
+        id_externo (str): Identificador da cobrança no provedor
         id_transacao_externo (str): Identificador da transação efetivamente
-            cobrada no provedor (na Stripe, o PaymentIntent `pi_...`). Só é
+            cobrada no provedor. Só é
             conhecido depois que a cobrança é concluída — preenchido pelo
             webhook/reconciliação — e é o que a API de estorno exige.
         data_criacao (datetime): Data de criação
         data_atualizacao (datetime): Data da última atualização de status
     """
-
-    class Provedor(models.TextChoices):
-        STRIPE = "stripe", "Stripe"
-        PAGARME = "pagarme", "Pagar.me"
-        MERCADO_PAGO = "mercado_pago", "Mercado Pago"
-        MANUAL = "manual", "Manual (sem gateway)"
 
     class Status(models.TextChoices):
         PENDENTE = "pendente", "Pendente"
@@ -43,7 +48,7 @@ class Pagamento(models.Model):
     pedido = models.ForeignKey(
         Pedido, on_delete=models.PROTECT, related_name="pagamentos"
     )
-    provedor = models.CharField(max_length=20, choices=Provedor.choices)
+    provedor = models.CharField(max_length=20, validators=[validar_provedor])
     status = models.CharField(
         max_length=20, choices=Status.choices, default=Status.PENDENTE
     )
@@ -91,8 +96,8 @@ class PagamentoEvento(models.Model):
         origem (str): Quem gerou o evento (webhook, reconciliacao, ...)
         tipo_evento (str): Tipo bruto do evento, conforme o provedor/origem
         payload (dict): Payload bruto do evento
-        id_evento_externo (str): Identificador do evento no provedor (ex.:
-            `evt_...` da Stripe). Único quando preenchido: uma reentrega do
+        id_evento_externo (str): Identificador do evento no provedor. Único
+            quando preenchido: uma reentrega do
             mesmo evento é reconhecida e ignorada pelo webhook.
         data_criacao (datetime): Data de recebimento do evento
     """
@@ -116,9 +121,9 @@ class PagamentoEvento(models.Model):
 
     class Meta:
         constraints = [
-            # Os ids de evento são únicos dentro de cada provedor e trazem um
-            # prefixo próprio (ex.: "evt_" na Stripe), então a unicidade
-            # global é suficiente para deduplicar reentregas de webhook.
+            # Deduplica reentregas de webhook. A unicidade é global, não por
+            # provedor: um adaptador cujos ids possam colidir com os de outro
+            # provedor precisa prefixá-los.
             models.UniqueConstraint(
                 fields=["id_evento_externo"],
                 condition=~models.Q(id_evento_externo=""),

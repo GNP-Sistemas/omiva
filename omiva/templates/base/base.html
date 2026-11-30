@@ -86,17 +86,10 @@
    href="{% url 'conteudos:modulo_listar_admin' %}">{% translate 'Módulos' %}</a></li>
                         <li><a class="dropdown-item"
    href="{% url 'conteudos:arquivo_listar_admin' %}">{% translate 'Arquivos' %}</a></li>
-                        <li><a class="dropdown-item"
-   href="{% url 'conteudos:pacote_listar_admin' %}">{% translate 'Pacotes' %}</a></li>
                         <li>
                           <hr class="dropdown-divider" />
                         </li>
                         <li><a class="dropdown-item" href="{% url 'vendas:cupom_listar_admin' %}">{% translate 'Cupons' %}</a></li>
-                        <li><a class="dropdown-item" href="{% url 'vendas:promocao_listar_admin' %}">{% translate 'Promoções' %}</a></li>
-                        <li>
-                          <hr class="dropdown-divider" />
-                        </li>
-                        <li><a class="dropdown-item" href="{% url 'vendas:pedido_admin_criar' %}">{% translate 'Criar pedido (admin)' %}</a></li>
                         {% if perms.usuarios.view_usuario %}
                           <li>
                             <hr class="dropdown-divider" />
@@ -116,17 +109,6 @@
                 {% endif %}
               </ul>
               <ul class="navbar-nav mb-2 mb-md-0">
-                <li class="nav-item">
-                  <button class="nav-link btn btn-link"
-                          type="button"
-                          data-bs-toggle="modal"
-                          data-bs-target="#carrinhoModal">
-                    {% translate 'Carrinho' %}
-                    {% if carrinho_atual.itens.all %}
-                      <span class="badge bg-brand rounded-pill">{{ carrinho_atual.itens.count }}</span>
-                    {% endif %}
-                  </button>
-                </li>
                 {% if request.user.is_authenticated %}
                   <li class="nav-item">
                     <a class="nav-link" href="{% url 'conteudos:meus_conteudos' %}">{% translate 'Meus conteúdos' %}</a>
@@ -206,7 +188,6 @@
     {% endblock body %}
     {% include "base/_mensagens.html" %}
     {% block modal %}
-      {% include "vendas/_carrinho_modal.html" %}
     {% endblock modal %}
   </body>
 </html>

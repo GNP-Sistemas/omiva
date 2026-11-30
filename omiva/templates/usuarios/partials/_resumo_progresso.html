@@ -5,7 +5,7 @@
     <i class="bi bi-graph-up text-brand me-1"></i>{% translate "Resumo de progresso" %}
   </h2>
   <div class="row g-3">
-    <div class="col-6 col-md-3">
+    <div class="col-6 col-md-4">
       <div class="card shadow-sm h-100 perfil-estatistica">
         <div class="card-body">
           <div class="valor">{{ resumo.aulas_liberadas }}</div>
@@ -13,7 +13,7 @@
         </div>
       </div>
     </div>
-    <div class="col-6 col-md-3">
+    <div class="col-6 col-md-4">
       <div class="card shadow-sm h-100 perfil-estatistica">
         <div class="card-body">
           <div class="valor">{{ resumo.modulos }}</div>
@@ -21,15 +21,7 @@
         </div>
       </div>
     </div>
-    <div class="col-6 col-md-3">
-      <div class="card shadow-sm h-100 perfil-estatistica">
-        <div class="card-body">
-          <div class="valor">{{ resumo.pacotes }}</div>
-          <div class="text-muted small">{% translate "Pacotes" %}</div>
-        </div>
-      </div>
-    </div>
-    <div class="col-6 col-md-3">
+    <div class="col-6 col-md-4">
       <div class="card shadow-sm h-100 perfil-estatistica">
         <div class="card-body">
           <div class="valor">{{ resumo.percentual_concluido }}%</div>

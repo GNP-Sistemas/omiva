@@ -5,8 +5,9 @@ from omiva.core.emails import url_absoluta
 from omiva.vendas.models import Pedido
 
 
-# Enfileirada por PedidoCheckoutView e PedidoAdminCriarView, depois do commit
-# (core.emails.agendar_email).
+# E-mail "pedido recebido" ao comprador. Enfileirado depois do commit
+# (core.emails.agendar_email) por quem fecha o pedido: o checkout por produto
+# da #7.
 @shared_task(bind=True, max_retries=5)
 def enviar_email_pedido_criado(self, pedido_id):
     pedido = Pedido.objects.select_related("usuario").get(pk=pedido_id)

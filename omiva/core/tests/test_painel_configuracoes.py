@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from decimal import Decimal
 from http import HTTPStatus
 
 import pytest
@@ -48,7 +47,6 @@ def dados_vendas(**alteracoes):
         "aba": "vendas",
         "vendas-cupom_reserva_checkout_minutos": 30,
         "vendas-cupom_reserva_pendente_horas": 24,
-        "vendas-valor_minimo_pedido": "0.50",
         "vendas-pedido_prazo_pagamento_horas": 24,
     }
     dados.update({f"vendas-{campo}": valor for campo, valor in alteracoes.items()})
@@ -120,7 +118,7 @@ class TestAbaSistema:
     def test_salvar_altera_o_nome_exibido_e_nao_mexe_nas_outras_abas(
         self, client, superusuario
     ):
-        vendas_antes = ConfiguracaoVendas.carregar().valor_minimo_pedido
+        vendas_antes = ConfiguracaoVendas.carregar().pedido_prazo_pagamento_horas
 
         response = client.post(
             URL, dados_sistema(nome_sistema="Escola Nova"), follow=True
@@ -128,7 +126,9 @@ class TestAbaSistema:
 
         assert response.redirect_chain[-1][0] == f"{URL}?aba=sistema"
         assert ConfiguracaoSistema.carregar().nome_sistema == "Escola Nova"
-        assert ConfiguracaoVendas.carregar().valor_minimo_pedido == vendas_antes
+        assert (
+            ConfiguracaoVendas.carregar().pedido_prazo_pagamento_horas == vendas_antes
+        )
         assert "Escola Nova" in response.content.decode()
         assert mensagens(response) == [
             ("success", "Configurações de sistema atualizadas.")
@@ -198,28 +198,30 @@ class TestAbaVendas:
     def test_salvar_atualiza_o_registro_unico(self, client, superusuario):
         response = client.post(
             URL,
-            dados_vendas(valor_minimo_pedido="20.00", pedido_prazo_pagamento_horas=48),
+            dados_vendas(
+                cupom_reserva_pendente_horas=72, pedido_prazo_pagamento_horas=48
+            ),
         )
 
         configuracao = ConfiguracaoVendas.carregar()
         assert response.status_code == HTTPStatus.FOUND
-        assert configuracao.valor_minimo_pedido == Decimal("20.00")
+        assert configuracao.cupom_reserva_pendente_horas == 72
         assert configuracao.pedido_prazo_pagamento_horas == 48
         assert ConfiguracaoVendas.objects.count() == 1
         assert mensagens(response) == [
             ("success", "Configurações de vendas atualizadas.")
         ]
 
-    def test_rejeita_valor_minimo_abaixo_do_piso_da_stripe_na_propria_aba(
+    def test_rejeita_prazo_de_pagamento_zerado_na_propria_aba(
         self, client, superusuario
     ):
-        response = client.post(URL, dados_vendas(valor_minimo_pedido="0.49"))
+        response = client.post(URL, dados_vendas(pedido_prazo_pagamento_horas=0))
 
         ativa = next(item for item in response.context["abas"] if item["ativa"])
         assert response.status_code == HTTPStatus.OK
         assert ativa["aba"].slug == "vendas"
-        assert "valor_minimo_pedido" in ativa["form"].errors
-        assert ConfiguracaoVendas.carregar().valor_minimo_pedido == Decimal("0.50")
+        assert "pedido_prazo_pagamento_horas" in ativa["form"].errors
+        assert ConfiguracaoVendas.carregar().pedido_prazo_pagamento_horas == 24
         assert not LogEntry.objects.exists()
         assert mensagens(response) == [
             ("danger", "Corrija os erros indicados no formulário.")
@@ -374,7 +376,7 @@ class TestAbaTarefas:
             nome for nome in configuracoes._tarefas if nome.startswith("pagamentos-")
         ]
 
-        assert len(registradas) == 4
+        assert len(registradas) == 3
         assert PeriodicTask.objects.filter(
             name__in=registradas, interval__isnull=False
         ).count() == len(registradas)

@@ -11,7 +11,7 @@ from .base import env
 # https://docs.djangoproject.com/en/dev/ref/settings/#secret-key
 SECRET_KEY = env("DJANGO_SECRET_KEY")
 # https://docs.djangoproject.com/en/dev/ref/settings/#allowed-hosts
-ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS", default=["gnpsistemas.com.br"])
+ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS")
 # DJANGO_DOMINIO é o DOMINIO do .env da stack (o mesmo que roteia o Traefik),
 # repassado ao container pelo docker-compose.production.yml.
 URL_BASE = f"https://{env('DJANGO_DOMINIO')}"
@@ -186,17 +186,8 @@ LOGGING = {
 
 # Pagamentos
 # ------------------------------------------------------------------------------
-# Relidas aqui SEM default: em base.py elas têm default="" para o app subir em
-# desenvolvimento/testes sem Stripe, mas em produção uma chave ausente precisa
-# derrubar o boot (ImproperlyConfigured). Com STRIPE_WEBHOOK_SECRET vazio o
-# webhook falha fechado — toda assinatura é rejeitada —, o que é correto, mas
-# silencioso: todos os pagamentos ficariam PENDENTE até alguém perceber.
-# Ver também omiva/pagamentos/checks.py.
-STRIPE_API_KEY = env("STRIPE_API_KEY")
-STRIPE_PUBLIC_KEY = env("STRIPE_PUBLIC_KEY")
-STRIPE_WEBHOOK_SECRET = env("STRIPE_WEBHOOK_SECRET")
-# Também sem default aqui, ao contrário de base.py: um valor esquecido cairia
-# no mesmo "omiva" de todo mundo, e é exatamente essa colisão entre
-# ambientes que a issue #118 pede para evitar — cada deploy real precisa
-# escolher o seu (ex.: "producao", "homologacao").
-STRIPE_IDEMPOTENCY_PREFIX = env("STRIPE_IDEMPOTENCY_PREFIX")
+# Sem default aqui, ao contrário de base.py: um valor esquecido cairia no
+# mesmo "omiva" de todo mundo, e é exatamente essa colisão entre ambientes
+# que a issue #118 pede para evitar. Cada deploy real escolhe o seu (ex.:
+# "producao"). Os segredos de cada gateway entram com o adaptador dele.
+PAGAMENTOS_IDEMPOTENCY_PREFIX = env("PAGAMENTOS_IDEMPOTENCY_PREFIX")

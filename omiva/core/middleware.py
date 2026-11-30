@@ -11,7 +11,7 @@ class TrustTraefikXForwardedForMiddleware:
     tráfego já passa obrigatoriamente por ali, o cabeçalho pode ser confiado
     sem checagem extra de IP de origem, mesma lógica já aplicada a
     SECURE_PROXY_SSL_HEADER. Sem isso, REMOTE_ADDR seria sempre o IP do
-    Traefik e o rate limit por IP (ex.: CarrinhoCupomAplicarView) cairia no
+    Traefik e o rate limit por IP (ex.: as sugestões da busca) cairia no
     mesmo balde para todo mundo.
     """
 

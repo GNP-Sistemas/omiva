@@ -28,31 +28,10 @@ def gerar_caminho_midia_protegida_arquivo(instance, filename):
     return f"arquivos/{uuid.uuid4().hex}{extensao}"
 
 
-def _menor_preco_promocional(preco, promocao_itens):
-    """Retorna o menor preço entre `preco` e o resultado de aplicar cada
-    promoção vigente em `promocao_itens` (queryset de PromocaoItem).
-    """
-    menor_preco = preco
-    for item in promocao_itens:
-        promocao = item.promocao
-        if promocao.vigente:
-            preco_com_desconto = promocao.calcular_preco(preco)
-            if preco_com_desconto < menor_preco:
-                menor_preco = preco_com_desconto
-    return menor_preco
-
-
 class ProdutoQuerySet(models.QuerySet):
     def a_venda(self):
-        """Só o que pode entrar no carrinho (ver ProdutoAVendaMixin)."""
+        """Só o que pode ser vendido (ver ProdutoAVendaMixin)."""
         return self.filter(**{self.model.CAMPO_A_VENDA: True}, preco__gt=0)
-
-    def com_promocao(self):
-        """Pré-carrega as promoções lidas por `preco_promocional`/`em_promocao`
-        (sem isso, cada card faz uma consulta)."""
-        return self.prefetch_related(
-            f"vendas_promocaoitem_{self.model._meta.model_name}__promocao"
-        )
 
     def buscar(self, termo, *, so_nome=False):
         """Filtra pelo `termo` em `CAMPOS_BUSCA` (ou só no nome), sem
@@ -83,11 +62,11 @@ class ProdutoQuerySet(models.QuerySet):
 
 
 class ProdutoAVendaMixin:
-    """Regra única de "à venda" de Modulo, Arquivo e Pacote: a flag de
+    """Regra única de "à venda" de Modulo e Arquivo: a flag de
     disponibilidade do produto (`CAMPO_A_VENDA`) ligada e preço maior que
     zero. Preço 0 nunca é vendido: um produto de graça ou ainda sem preço
-    entraria no carrinho e liberaria conteúdo pago junto com o resto do
-    pedido (issue #198). Vale no carrinho, no checkout e no pagamento.
+    entraria num pedido e liberaria conteúdo pago junto com o resto dele
+    (issue #198). Vale na vitrine, no checkout e no pagamento.
     """
 
     CAMPO_A_VENDA = "ativo"
@@ -99,7 +78,7 @@ class ProdutoAVendaMixin:
 
     @property
     def tipo_produto(self):
-        """Tipo do produto no catálogo público: "modulo", "arquivo" ou "pacote"."""
+        """Tipo do produto no catálogo público: "modulo" ou "arquivo"."""
         return self._meta.model_name
 
     def get_absolute_url(self):
@@ -173,16 +152,6 @@ class Modulo(ProdutoAVendaMixin, models.Model):
             self.slug = slugify(self.nome)
         super().save(*args, **kwargs)
 
-    @property
-    def preco_promocional(self):
-        return _menor_preco_promocional(
-            self.preco, self.vendas_promocaoitem_modulo.all()
-        )
-
-    @property
-    def em_promocao(self):
-        return self.preco_promocional < self.preco
-
 
 class Arquivo(ProdutoAVendaMixin, models.Model):
     """Representa um arquivo de arquivo de aula
@@ -246,16 +215,6 @@ class Arquivo(ProdutoAVendaMixin, models.Model):
             return f"{self.nome}{extensao}"
         return self.nome
 
-    @property
-    def preco_promocional(self):
-        return _menor_preco_promocional(
-            self.preco, self.vendas_promocaoitem_arquivo.all()
-        )
-
-    @property
-    def em_promocao(self):
-        return self.preco_promocional < self.preco
-
 
 class ModuloArquivo(models.Model):
     modulo = models.ForeignKey(
@@ -278,105 +237,6 @@ class ModuloArquivo(models.Model):
 
     def __str__(self):
         return f"{self.modulo} - {self.arquivo}"
-
-
-class Pacote(ProdutoAVendaMixin, models.Model):
-    """Representa um pacote/mix de módulos e arquivos vendidos em conjunto
-
-    Attributes:
-        nome (str): Nome do pacote
-        descricao (str): Descrição do pacote
-        foto (ImageField): Foto do pacote
-        preco (Decimal): Preço do pacote (independente da soma dos itens)
-        ativo (bool): Se o pacote está disponível para venda
-        modulos (Modulo): Módulos incluídos no pacote
-        arquivos (Arquivo): Arquivos incluídos no pacote
-        data_criacao (datetime): Data de criação do pacote
-        data_atualizacao (datetime): Data de atualização do pacote
-    """
-
-    nome = models.CharField(max_length=100, unique=True)
-    slug = models.SlugField(max_length=100, unique=True)
-    descricao = models.TextField()
-    foto = models.ImageField(upload_to="pacotes/fotos/", blank=True, null=True)
-    preco = models.DecimalField(max_digits=10, decimal_places=2, default=0.00)
-    ativo = models.BooleanField(default=True)
-    modulos = models.ManyToManyField(
-        Modulo,
-        through="PacoteModulo",
-        through_fields=("pacote", "modulo"),
-        related_name="pacotes",
-        blank=True,
-    )
-    arquivos = models.ManyToManyField(
-        Arquivo,
-        through="PacoteArquivo",
-        through_fields=("pacote", "arquivo"),
-        related_name="pacotes",
-        blank=True,
-    )
-    data_criacao = models.DateTimeField(auto_now_add=True)
-    data_atualizacao = models.DateTimeField(auto_now=True)
-
-    objects = ProdutoQuerySet.as_manager()
-
-    def __str__(self):
-        return self.nome
-
-    def save(self, *args, **kwargs):
-        if not self.slug:
-            self.slug = slugify(self.nome)
-        super().save(*args, **kwargs)
-
-    @property
-    def preco_promocional(self):
-        return _menor_preco_promocional(
-            self.preco, self.vendas_promocaoitem_pacote.all()
-        )
-
-    @property
-    def em_promocao(self):
-        return self.preco_promocional < self.preco
-
-
-class PacoteModulo(models.Model):
-    pacote = models.ForeignKey(
-        Pacote,
-        on_delete=models.CASCADE,
-        related_name="pacote_modulos",
-    )
-    modulo = models.ForeignKey(
-        Modulo,
-        on_delete=models.CASCADE,
-        related_name="pacote_modulos",
-    )
-    data_criacao = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        unique_together = ("pacote", "modulo")
-
-    def __str__(self):
-        return f"{self.pacote} - {self.modulo}"
-
-
-class PacoteArquivo(models.Model):
-    pacote = models.ForeignKey(
-        Pacote,
-        on_delete=models.CASCADE,
-        related_name="pacote_arquivos",
-    )
-    arquivo = models.ForeignKey(
-        Arquivo,
-        on_delete=models.CASCADE,
-        related_name="pacote_arquivos",
-    )
-    data_criacao = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        unique_together = ("pacote", "arquivo")
-
-    def __str__(self):
-        return f"{self.pacote} - {self.arquivo}"
 
 
 class Aula(models.Model):
@@ -575,31 +435,6 @@ class ArquivoUsuario(models.Model):
 
     def __str__(self):
         return f"{self.usuario.nome} - {self.arquivo.nome}"
-
-
-class PacoteUsuario(models.Model):
-    """Registra a compra de um pacote por um usuário.
-
-    Não é consultada para controle de acesso: ao comprar um pacote, o acesso
-    real aos módulos e arquivos incluídos é concedido criando os registros
-    correspondentes em ModuloUsuario e ArquivoUsuario. Este modelo serve
-    apenas como histórico/comprovante da compra do pacote em si.
-    """
-
-    usuario = models.ForeignKey(
-        Usuario,
-        on_delete=models.CASCADE,
-        related_name="pacotes_comprados",
-    )
-    pacote = models.ForeignKey(
-        Pacote,
-        on_delete=models.CASCADE,
-        related_name="usuarios_compradores",
-    )
-    data_criacao = models.DateTimeField(auto_now_add=True)
-
-    def __str__(self):
-        return f"{self.usuario.nome} - {self.pacote.nome}"
 
 
 class Progresso(models.Model):

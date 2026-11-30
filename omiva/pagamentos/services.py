@@ -42,19 +42,18 @@ Status = Pagamento.Status
 
 _CENTAVOS = Decimal("0.01")
 
-# Moeda de toda cobrança do app (código ISO em minúsculas, como a Stripe usa).
+# Moeda de toda cobrança do app (código ISO em minúsculas).
 MOEDA = "brl"
 
 # Chave do metadata que identifica o ambiente que criou a cobrança/estorno
 # (issue #201). O valor é o mesmo prefixo das idempotency keys
-# (`STRIPE_IDEMPOTENCY_PREFIX`), que já distingue os ambientes.
+# (`PAGAMENTOS_IDEMPOTENCY_PREFIX`), que já distingue os ambientes.
 CHAVE_AMBIENTE = "ambiente"
 
 
 def para_centavos(valor) -> int:
     """Converte um valor monetário em reais para a quantidade inteira de
-    centavos que os gateways de pagamento esperam (ex.: `unit_amount` da
-    Stripe).
+    centavos que os gateways de pagamento esperam.
 
     Quantiza para 2 casas com ROUND_HALF_UP antes de multiplicar por 100:
     um `int()` direto sobre `valor * 100` trunca em vez de arredondar
@@ -72,16 +71,16 @@ def metadata_da_cobranca(pagamento: Pagamento) -> dict[str, str]:
     return {
         "pagamento_id": str(pagamento.pk),
         "pedido_id": str(pagamento.pedido_id),
-        CHAVE_AMBIENTE: settings.STRIPE_IDEMPOTENCY_PREFIX,
+        CHAVE_AMBIENTE: settings.PAGAMENTOS_IDEMPOTENCY_PREFIX,
     }
 
 
 def de_outro_ambiente(metadata: dict) -> bool:
     """True se o metadata foi gravado por outro ambiente que usa a mesma
-    conta e o mesmo modo da Stripe. Sem a chave (cobranças anteriores à
+    conta do provedor. Sem a chave (cobranças anteriores à
     issue #201) não há como saber: não é tratado como de outro ambiente."""
     ambiente = metadata.get(CHAVE_AMBIENTE)
-    return ambiente is not None and ambiente != settings.STRIPE_IDEMPOTENCY_PREFIX
+    return ambiente is not None and ambiente != settings.PAGAMENTOS_IDEMPOTENCY_PREFIX
 
 
 def conferir_aprovacao(
@@ -122,7 +121,7 @@ def conferir_aprovacao(
         if CHAVE_AMBIENTE in cobrado.metadata:
             # Cobranças anteriores à issue #201 não têm a chave.
             comparacoes["ambiente"] = (
-                settings.STRIPE_IDEMPOTENCY_PREFIX,
+                settings.PAGAMENTOS_IDEMPOTENCY_PREFIX,
                 cobrado.metadata[CHAVE_AMBIENTE],
             )
         divergencias = [
@@ -145,14 +144,16 @@ def conferir_aprovacao(
 
 def chave_idempotencia(pagamento: Pagamento, operacao: str) -> str:
     """Monta a idempotency key enviada ao gateway de pagamento para uma
-    operação de escrita sobre `pagamento` (ex.: "checkout-session",
+    operação de escrita sobre `pagamento` (ex.: "cobranca",
     "refund-total") — ver issue #118.
 
-    O prefixo de `STRIPE_IDEMPOTENCY_PREFIX` isola os ambientes: sem ele,
-    dois ambientes usando chaves do mesmo modo (test/live) da Stripe fariam
-    o pk 42 de um colidir com o pk 42 do outro nas mesmas chaves.
+    O prefixo de `PAGAMENTOS_IDEMPOTENCY_PREFIX` isola os ambientes: sem
+    ele, dois ambientes apontando para a mesma conta do provedor fariam o
+    pk 42 de um colidir com o pk 42 do outro nas mesmas chaves.
     """
-    return f"{settings.STRIPE_IDEMPOTENCY_PREFIX}-pagamento-{pagamento.pk}-{operacao}"
+    return (
+        f"{settings.PAGAMENTOS_IDEMPOTENCY_PREFIX}-pagamento-{pagamento.pk}-{operacao}"
+    )
 
 
 # Transições permitidas: status atual -> conjunto de status de destino.
@@ -162,10 +163,10 @@ def chave_idempotencia(pagamento: Pagamento, operacao: str) -> str:
 #
 # ESTORNADO é só o estorno feito pelo lojista; a disputa perdida
 # (chargeback) é CHARGEBACK — ver issue #165. Uma cobrança em disputa não
-# pode ser estornada na Stripe, por isso EM_DISPUTA não vai para ESTORNADO.
-# APROVADO -> CHARGEBACK é permitido porque o "charge.dispute.created" pode
-# se perder ou chegar depois do "charge.dispute.closed" (a Stripe não
-# garante ordem), e a reconciliação pode encontrar a disputa já perdida.
+# pode ser estornada no provedor, por isso EM_DISPUTA não vai para ESTORNADO.
+# APROVADO -> CHARGEBACK é permitido porque o evento de abertura da disputa
+# pode se perder ou chegar depois do de encerramento (os provedores não
+# garantem ordem), e a reconciliação pode encontrar a disputa já perdida.
 #
 # A única exceção é REABERTURAS, abaixo.
 TRANSICOES: dict[str, frozenset[str]] = {
@@ -184,8 +185,8 @@ TRANSICOES: dict[str, frozenset[str]] = {
 # próprio provedor (webhook ou reconciliação), nunca de uma ação do app.
 #
 # CANCELADO -> APROVADO: o CANCELADO de um Pagamento com cobrança é uma
-# decisão nossa (ex.: "Pagar agora" achou a sessão encerrada), e a Stripe
-# nunca aprova uma sessão que ela mesma expirou. Se uma aprovação chega
+# decisão nossa (ex.: "Pagar agora" achou a cobrança encerrada), e o
+# provedor não deveria aprovar uma cobrança que ele mesmo expirou. Se uma aprovação chega
 # mesmo assim, o cliente pagou: o acesso é concedido e a equipe é avisada
 # por e-mail, porque provavelmente há outra cobrança paga no mesmo pedido
 # para estornar (issue #197).
@@ -216,8 +217,7 @@ def transicao_permitida(
 
 
 def registrar_id_transacao(pagamento: Pagamento, id_transacao_externo: str) -> bool:
-    """Grava `Pagamento.id_transacao_externo` (o PaymentIntent, na Stripe)
-    se ainda não conhecido. Uma vez gravado não muda: a transação cobrada
+    """Grava `Pagamento.id_transacao_externo` se ainda não conhecido. Uma vez gravado não muda: a transação cobrada
     de um Pagamento é uma só.
 
     Returns:
@@ -236,7 +236,7 @@ def conferir_transacao(
     """Confere, antes de aplicar um evento localizado por `pagamento_id`
     (estorno/disputa, cujo vínculo vem só do metadata), se a transação do
     evento é a deste Pagamento (issue #201). Sem isso, o metadata
-    `pagamento_id=42` de outro ambiente ou sistema na mesma conta da Stripe
+    `pagamento_id=42` de outro ambiente ou sistema na mesma conta do provedor
     estornaria o Pagamento #42 daqui, de outro cliente.
 
     Sem `id_transacao_externo` gravado (pagamento antigo, ou webhook de
@@ -498,8 +498,7 @@ def sincronizar_cobranca(
 
     Mesmo critério da reconciliação periódica, usado também com o cliente
     presente (página do pedido, "Pagar agora" com a sessão já concluída),
-    como a Stripe recomenda para não depender só do webhook, que pode
-    atrasar. Aprovar duas vezes é inofensivo: `aplicar_status` é no-op no
+    para não depender só do webhook, que pode atrasar. Aprovar duas vezes é inofensivo: `aplicar_status` é no-op no
     mesmo status e `conceder_acesso` é idempotente.
 
     Deve ser chamada com o Pagamento travado (`select_for_update`) dentro de
@@ -520,9 +519,8 @@ def sincronizar_cobranca(
         return situacao
 
     if status_consultado == Status.APROVADO:
-        # O webhook de checkout.session.completed traria o PaymentIntent;
-        # como ele não chegou, buscamos aqui para o estorno pelo app
-        # continuar possível. Falhar nesta consulta não impede a
+        # O webhook de aprovação traria o id da transação; como ele não
+        # chegou, buscamos aqui para o estorno pelo app continuar possível. Falhar nesta consulta não impede a
         # aprovação (o command preencher_id_transacao_externo cobre).
         try:
             registrar_id_transacao(pagamento, gateway.consultar_id_transacao(pagamento))
@@ -669,8 +667,8 @@ def _pedidos_vencidos(corte):
     """Pedidos não cancelados, criados antes de `corte`, que nunca foram
     pagos e sem cobrança em andamento no provedor.
 
-    Um Pagamento PENDENTE com `id_externo` é uma cobrança aberta (a própria
-    Stripe a expira no fim do prazo) ou um meio assíncrono (boleto/pix)
+    Um Pagamento PENDENTE com `id_externo` é uma cobrança aberta (o próprio
+    provedor a expira no fim do prazo) ou um meio assíncrono (boleto/pix)
     aguardando compensação: o pedido espera ela se resolver e é cancelado
     numa execução seguinte, se não for pago. Um PENDENTE sem `id_externo`
     nunca chegou ao provedor e não impede o cancelamento.
@@ -750,25 +748,14 @@ def cancelar_pedidos_vencidos(*, limite: int = 100) -> int:
 # ------------------------------------------------------------------------------
 # A reconciliação acima cobre o Pagamento nunca ter sido confirmado. Esta
 # cobre o caso inverso: o Pagamento já está APROVADO (ou EM_DISPUTA) e um
-# webhook de estorno/disputa (refund.*, charge.dispute.*) se perdeu, deixando
-# o acesso liberado indefinidamente mesmo depois de a Stripe já ter revertido
-# o dinheiro. Duas rotinas complementares (ver pagamentos.tasks e a issue
-# #117):
-#
-# - reconciliar_estornos_disputas: consulta a Stripe por Pagamento
-#   (refunds.list/disputes.list), 1x/dia, numa janela de `dias` (padrão 120,
-#   prazo típico de chargeback) — a rede de segurança completa, sem limite de
-#   quão antigo pode ser o webhook perdido dentro da janela.
-# - reconciliar_eventos_nao_entregues: consulta a Stripe por evento
-#   (events.list com delivery_success=False), com mais frequência e mais
-#   barata (uma consulta em lote em vez de uma por Pagamento), mas limitada
-#   aos últimos 30 dias pela própria API de eventos da Stripe — complementa a
-#   primeira para pegar webhooks recém-perdidos sem esperar o ciclo diário.
+# webhook de estorno/disputa se perdeu, deixando o acesso liberado mesmo
+# depois de o provedor já ter revertido o dinheiro. Roda 1x/dia (ver
+# pagamentos.tasks), consultando o provedor por Pagamento numa janela de
+# `dias` (padrão 120, prazo típico de chargeback).
 
 
 def reconciliar_estorno_disputa(pagamento_id: int) -> bool:
-    """Consulta a Stripe (refunds.list/disputes.list) sobre um Pagamento
-    APROVADO/EM_DISPUTA e corrige o status pela máquina de estados.
+    """Consulta o provedor sobre um Pagamento APROVADO/EM_DISPUTA e corrige o status pela máquina de estados.
 
     Mesma semântica de `reconciliar_pagamento`: lock com `skip_locked=True`
     (um webhook processando a mesma linha vence, a reconciliação só pula) e
@@ -859,114 +846,10 @@ def reconciliar_estornos_disputas(
     return resultado
 
 
-def reconciliar_eventos_nao_entregues(
-    *, limite: int = 200, dias: int = 3
-) -> dict[str, int]:
-    """Busca na Stripe eventos de estorno/disputa que ela não conseguiu
-    entregar por webhook (`delivery_success=False`) nos últimos `dias` e
-    reprocessa cada um pelo mesmo caminho do webhook, deduplicando por
-    `id_evento_externo`.
-
-    Mais barata que `reconciliar_estornos_disputas` (uma consulta em lote em
-    vez de uma por Pagamento) e pensada para rodar com mais frequência — mas
-    a API de eventos da Stripe só cobre os últimos 30 dias, por isso não
-    substitui a janela de chargeback completa de `reconciliar_estornos_disputas`,
-    que continua sendo a rede de segurança para webhooks perdidos há mais
-    tempo. Falha ao listar eventos de um provedor não aborta os demais.
-    """
-    desde = timezone.now() - timedelta(days=dias)
-    resultado = {"verificados": 0, "corrigidos": 0, "falhas": 0}
-    for provedor in GATEWAYS:
-        gateway = obter_gateway(provedor)
-        try:
-            eventos = gateway.eventos_nao_entregues(desde=desde, limite=limite)
-        except ConsultaFalhou:
-            resultado["falhas"] += 1
-            logger.warning(
-                "Reconciliação de eventos não entregues: falha ao listar eventos na Stripe (%s).",
-                provedor,
-                exc_info=True,
-            )
-            continue
-
-        resultado["verificados"] += len(eventos)
-        for evento in eventos:
-            if _aplicar_evento_nao_entregue(gateway, evento):
-                resultado["corrigidos"] += 1
-    return resultado
-
-
-def _aplicar_evento_nao_entregue(gateway: PagamentoGateway, evento) -> bool:
-    """Localiza o Pagamento de um EventoWebhook buscado por
-    `eventos_nao_entregues`, trava a linha, deduplica por `id_evento_externo`
-    e confere a transação (mesmas checagens de `PagamentoWebhookView.post`)
-    e aplica o status pela máquina de estados.
-
-    Lock com `skip_locked=True`: se um webhook estiver processando a mesma
-    linha neste instante, esta reconciliação pula em vez de esperar — o
-    webhook, ou a próxima execução desta task, resolve.
-    """
-    if evento.ignorar:
-        return False
-
-    provedor = gateway.provedor
-    with transaction.atomic():
-        pagamentos = Pagamento.objects.select_for_update(skip_locked=True).filter(
-            provedor=provedor
-        )
-        if evento.pagamento_id is not None:
-            pagamento = pagamentos.filter(pk=evento.pagamento_id).first()
-        else:
-            pagamento = pagamentos.filter(id_externo=evento.id_externo).first()
-
-        if pagamento is None:
-            logger.warning(
-                "Reconciliação de eventos não entregues: pagamento não encontrado "
-                "(provedor=%s, pagamento_id=%s, id_externo=%r, tipo_evento=%s, id_evento_externo=%s).",
-                provedor,
-                evento.pagamento_id,
-                evento.id_externo,
-                evento.tipo_evento,
-                evento.id_evento_externo,
-            )
-            return False
-
-        if (
-            evento.id_evento_externo
-            and pagamento.eventos.filter(
-                id_evento_externo=evento.id_evento_externo
-            ).exists()
-        ):
-            return False
-
-        try:
-            if not conferir_transacao(gateway, pagamento, evento):
-                return False
-        except ConsultaFalhou:
-            logger.warning(
-                "Reconciliação de eventos não entregues: falha ao consultar a transação "
-                "do pagamento #%s para conferir o evento %s; tenta de novo na próxima execução.",
-                pagamento.pk,
-                evento.id_evento_externo,
-                exc_info=True,
-            )
-            return False
-
-        registrar_id_transacao(pagamento, evento.id_transacao_externo)
-        return aplicar_status(
-            pagamento,
-            conferir_aprovacao(pagamento, evento.status, evento.cobrado),
-            origem=PagamentoEvento.Origem.RECONCILIACAO,
-            tipo_evento=evento.tipo_evento,
-            payload=evento.payload,
-            id_evento_externo=evento.id_evento_externo,
-        )
-
-
 def preencher_ids_transacao(*, limite: int = 100) -> dict[str, int]:
     """Consulta o provedor para preencher `id_transacao_externo` dos
-    Pagamentos APROVADO anteriores à existência desse campo (ou cujo webhook
-    de aprovação não o trouxe). Sem ele o estorno pelo app não é possível.
+    Pagamentos APROVADO cujo webhook de aprovação não o trouxe (e cuja
+    consulta na aprovação falhou). Sem ele o estorno pelo app não é possível.
     Falha ao consultar uma linha não aborta o lote.
     """
     ids = list(
@@ -1019,7 +902,7 @@ def solicitar_estorno_total(pagamento_id: int, *, usuario_id: int) -> str:
     registra a solicitação em PagamentoEvento ("app.estorno_solicitado").
 
     Não muda o status do Pagamento: o webhook de estorno do provedor
-    (refund.created/refund.updated na Stripe) continua sendo a fonte da
+    continua sendo a fonte da
     verdade — é ele que marca ESTORNADO e revoga o acesso, pela máquina de
     estados de `aplicar_status`.
 

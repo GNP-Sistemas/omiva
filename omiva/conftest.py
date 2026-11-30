@@ -26,18 +26,38 @@ def _media_storage(settings, tmpdir) -> None:
 
 @pytest.fixture(scope="session")
 def django_db_setup(django_db_setup, django_db_blocker) -> None:
-    """Recria a agenda do beat que as migrations 0006/0007 de pagamentos
-    gravam. O flush no fim de um teste `transaction=True` apaga essas linhas,
-    e com `--reuse-db` as migrations não rodam de novo na execução seguinte
-    (#236). Num banco novo as linhas já existem e o `get_or_create` das
-    migrations não muda nada."""
+    """Recria a agenda do beat que a migration 0002 de pagamentos grava. O
+    flush no fim de um teste `transaction=True` apaga essas linhas, e com
+    `--reuse-db` as migrations não rodam de novo na execução seguinte (#236).
+    Num banco novo as linhas já existem e o `get_or_create` da migration não
+    muda nada."""
     with django_db_blocker.unblock():
-        for migration in (
-            "0006_agendar_reconciliacoes",
-            "0007_agendar_cancelamento_pedidos",
-        ):
-            modulo = importlib.import_module(f"omiva.pagamentos.migrations.{migration}")
-            modulo.agendar(apps, None)
+        modulo = importlib.import_module(
+            "omiva.pagamentos.migrations.0002_agendar_tarefas"
+        )
+        modulo.agendar(apps, None)
+
+
+# Provedor registrado nos testes enquanto GATEWAYS não tem adaptador real
+# (#6/#8). Quem precisa do gateway faz patch de `obter_gateway`; se algum
+# teste esquecer, a classe abaixo falha alto em vez de cobrar de verdade.
+PROVEDOR_TESTE = "teste"
+
+
+class GatewaySemPatch:
+    def __init__(self):
+        msg = "Teste chamou o gateway sem fazer patch de obter_gateway."
+        raise AssertionError(msg)
+
+
+@pytest.fixture(autouse=True)
+def _gateway_de_teste(settings, monkeypatch) -> None:
+    from omiva.pagamentos import gateways
+
+    monkeypatch.setitem(
+        gateways.GATEWAYS, PROVEDOR_TESTE, "omiva.conftest.GatewaySemPatch"
+    )
+    settings.PAGAMENTOS_GATEWAY_PADRAO = PROVEDOR_TESTE
 
 
 @pytest.fixture

@@ -3,6 +3,7 @@ With these settings, tests run faster.
 """
 
 from .base import *  # noqa: F403
+from .base import APPS_DIR
 from .base import TEMPLATES
 from .base import env
 
@@ -36,6 +37,10 @@ WHITENOISE_AUTOREFRESH = True
 # DEBUGGING FOR TEMPLATES
 # ------------------------------------------------------------------------------
 TEMPLATES[0]["OPTIONS"]["debug"] = True  # type: ignore[index]
+# O checkout embutido renderiza pagamentos/pagamento_checkout_<provedor>.html,
+# que vem com cada adaptador; o provedor dos testes (omiva/conftest.py) usa o
+# desta pasta.
+TEMPLATES[0]["DIRS"].append(str(APPS_DIR / "pagamentos" / "tests" / "templates"))  # type: ignore[index]
 
 # MEDIA
 # ------------------------------------------------------------------------------

@@ -37,11 +37,6 @@ services:
       context: .
       dockerfile: ./compose/production/django/Dockerfile
     command: python manage.py migrate
-    # A migração conteudos/0012 move a mídia paga de /midia/ para o volume
-    # protegido, então precisa enxergar os dois.
-    volumes:
-      - production_midia:/app/omiva/midia
-      - production_midia_protegida:/app/midia_protegida
     depends_on:
       postgres:
         condition: service_healthy
@@ -95,8 +90,8 @@ services:
       - traefik.http.routers.${STACK}.tls=true
       - traefik.http.routers.${STACK}.tls.certresolver=letsencrypt
       - traefik.http.routers.${STACK}.service=${STACK}-django
-      # Issue #109: limite generoso e só aqui — a Stripe reenvia webhook em
-      # caso de falha e desativa o endpoint sozinha se ele começar a levar
+      # Issue #109: limite generoso e só aqui — o gateway reenvia webhook em
+      # caso de falha e pode desativar o endpoint se ele começar a levar
       # 4xx/5xx, então não pode cair no rate limit por usuário/IP das views
       # normais (esse fica só no Django, ver omiva/pagamentos/views.py).
       # Regra mais específica que a do router acima (Host + PathPrefix vs.

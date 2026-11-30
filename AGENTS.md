@@ -5,10 +5,11 @@ qualquer agente (Claude Code, Codex, OpenCode etc.). O `CLAUDE.md` só importa
 este arquivo. Regra nova entra aqui, não em outro lugar.
 
 Projeto Django 6.1 (cookiecutter-django), Python 3.14, templates Django +
-Bootstrap 5, PostgreSQL, Celery + Redis, pagamentos pela Stripe. Apps em
-`omiva/`: `core`, `usuarios`, `conteudos`, `vendas`, `pagamentos`,
-`paginas`. Código, nomes, mensagens, commits, PRs, issues e changelog em
-português do Brasil.
+Bootstrap 5, PostgreSQL, Celery + Redis, pagamentos por um gateway
+intercambiável (`omiva/pagamentos/gateways/`; o primeiro adaptador, Pagar.me,
+chega na #8). Apps em `omiva/`: `core`, `usuarios`, `conteudos`, `vendas`,
+`pagamentos`, `paginas`. Código, nomes, mensagens, commits, PRs, issues e
+changelog em português do Brasil.
 
 ## Regras que não se quebram
 
@@ -18,8 +19,8 @@ português do Brasil.
   `git restore` nesses caminhos e `sed -i`. Alteração só com confirmação.
   Variável nova é documentada no PR e no README, e quem a cria no `.envs` é o
   usuário.
-- Nunca mostrar ou copiar segredos (chaves da Stripe, senhas, `whsec_`) em
-  saída, commit, PR ou issue. `docker compose config` imprime os `.envs`
+- Nunca mostrar ou copiar segredos (chaves do gateway, senhas, segredos de
+  webhook) em saída, commit, PR ou issue. `docker compose config` imprime os `.envs`
   resolvidos: filtre a saída (`grep`) em vez de mostrar tudo.
 - Nenhum commit direto em `main` ou `develop`: tudo entra por PR.
 - O usuário troca de branch no próprio terminal entre um pedido e outro.
@@ -79,7 +80,7 @@ djLint reformata o template inteiro de forma errada se um comentário
   acesso, e-mail). Nenhum caminho novo grava `pagamento.status` direto.
 - **"À venda" tem regra única**: `ProdutoAVendaMixin.a_venda` /
   `ProdutoQuerySet.a_venda()` (flag de venda + preço > 0). Tudo que é público
-  (vitrine, catálogo, busca, carrinho) parte de `a_venda()`.
+  (vitrine, catálogo, busca, checkout) parte de `a_venda()`.
 - **Visibilidade e posse** dos produtos ficam em `omiva/conteudos/acesso.py`;
   download em `conteudos/midia_protegida.py`. O caminho do arquivo protegido
   nunca vai para o HTML.
