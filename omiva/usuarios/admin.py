@@ -6,6 +6,9 @@ from django.utils.translation import gettext_lazy as _
 
 from .forms import UsuarioAdminChangeForm
 from .forms import UsuarioAdminCreationForm
+from .models import DadosCadastrais
+from .models import Produtor
+from .models import SocioAdministrador
 from .models import Usuario
 
 if settings.DJANGO_ADMIN_FORCE_ALLAUTH:
@@ -48,3 +51,24 @@ class UsuarioAdmin(auth_admin.UserAdmin):
             },
         ),
     )
+
+
+class SocioAdministradorInline(admin.StackedInline):
+    model = SocioAdministrador
+    extra = 0
+
+
+@admin.register(DadosCadastrais)
+class DadosCadastraisAdmin(admin.ModelAdmin):
+    list_display = ["usuario", "tipo_pessoa", "__str__", "data_criacao"]
+    list_filter = ["tipo_pessoa"]
+    search_fields = ["usuario__email", "nome_completo", "razao_social", "documento"]
+    raw_id_fields = ["usuario"]
+    inlines = [SocioAdministradorInline]
+
+
+@admin.register(Produtor)
+class ProdutorAdmin(admin.ModelAdmin):
+    list_display = ["usuario", "data_criacao"]
+    search_fields = ["usuario__email", "usuario__nome"]
+    raw_id_fields = ["usuario"]

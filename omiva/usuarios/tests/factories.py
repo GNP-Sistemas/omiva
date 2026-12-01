@@ -1,9 +1,15 @@
 from __future__ import annotations
 
+from datetime import date
+from decimal import Decimal
+
 from factory import Faker
+from factory import SubFactory
 from factory import post_generation
 from factory.django import DjangoModelFactory
 
+from omiva.usuarios.models import DadosCadastrais
+from omiva.usuarios.models import Produtor
 from omiva.usuarios.models import Usuario
 
 
@@ -33,3 +39,30 @@ class UsuarioFactory(DjangoModelFactory[Usuario]):
         model = Usuario
         django_get_or_create = ["email"]
         skip_postgeneration_save = True
+
+
+class DadosCadastraisFactory(DjangoModelFactory[DadosCadastrais]):
+    usuario = SubFactory(UsuarioFactory)
+    tipo_pessoa = DadosCadastrais.TipoPessoa.FISICA
+    documento = "52998224725"
+    telefone = "11987654321"
+    nome_completo = Faker("name")
+    data_nascimento = date(1990, 5, 20)
+    renda_mensal = Decimal("5000.00")
+    ocupacao = "Professora"
+    cep = "01310100"
+    logradouro = "Avenida Paulista"
+    numero = "1000"
+    bairro = "Bela Vista"
+    cidade = "São Paulo"
+    uf = "SP"
+
+    class Meta:
+        model = DadosCadastrais
+
+
+class ProdutorFactory(DjangoModelFactory[Produtor]):
+    usuario = SubFactory(UsuarioFactory)
+
+    class Meta:
+        model = Produtor

@@ -24,3 +24,52 @@ document.querySelectorAll('form[data-desabilitar-ao-enviar]').forEach((form) => 
     form.querySelector('button[type=submit]').disabled = true
   })
 })
+
+// <input data-mascara="cep|telefone|cpf|cnpj">: formata enquanto o usuário
+// digita e também o valor que veio do servidor. O servidor aceita o valor com
+// ou sem a pontuação. O CNPJ aceita letras (formato alfanumérico).
+const aplicarPadrao = (caracteres, padrao) => {
+  let resultado = ''
+  let posicao = 0
+  for (const simbolo of padrao) {
+    if (posicao >= caracteres.length) {
+      break
+    }
+    if (simbolo === '#') {
+      resultado += caracteres[posicao]
+      posicao += 1
+    } else {
+      resultado += simbolo
+    }
+  }
+  return resultado
+}
+
+const soDigitos = (valor) => valor.replace(/\D/g, '')
+
+const MASCARAS = {
+  cep: (valor) => aplicarPadrao(soDigitos(valor).slice(0, 8), '#####-###'),
+  cpf: (valor) => aplicarPadrao(soDigitos(valor).slice(0, 11), '###.###.###-##'),
+  cnpj: (valor) => aplicarPadrao(
+    valor.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 14),
+    '##.###.###/####-##',
+  ),
+  telefone: (valor) => {
+    const digitos = soDigitos(valor).slice(0, 11)
+    return aplicarPadrao(
+      digitos,
+      digitos.length > 10 ? '(##) #####-####' : '(##) ####-####',
+    )
+  },
+}
+
+document.querySelectorAll('input[data-mascara]').forEach((campo) => {
+  const mascara = MASCARAS[campo.dataset.mascara]
+  if (!mascara) {
+    return
+  }
+  campo.value = mascara(campo.value)
+  campo.addEventListener('input', () => {
+    campo.value = mascara(campo.value)
+  })
+})

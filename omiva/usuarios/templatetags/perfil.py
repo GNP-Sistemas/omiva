@@ -14,6 +14,8 @@ class ItemMenu:
     rotulo: str
     # Rotas em que o item fica destacado; vazio = só a própria `rota`.
     destaca_em: frozenset[str] = frozenset()
+    # Rótulo para quem já é produtor, quando muda.
+    rotulo_produtor: str | None = None
 
 
 MENU_PERFIL = (
@@ -42,20 +44,28 @@ MENU_PERFIL = (
     ),
     ItemMenu("conteudos:meus_conteudos", "bi-collection-play", _("Meus conteúdos")),
     ItemMenu("vendas:pedido_usuario_listar", "bi-receipt", _("Meus pedidos")),
+    ItemMenu(
+        "meu_perfil_vender",
+        "bi-shop",
+        _("Quero vender"),
+        rotulo_produtor=_("Dados de produtor"),
+    ),
 )
 
 
 @register.inclusion_tag("usuarios/partials/_menu_perfil.html", takes_context=True)
 def menu_perfil(context):
     """Menu lateral do perfil, com o item da rota atual destacado."""
-    match = context["request"].resolver_match
+    request = context["request"]
+    match = request.resolver_match
     atual = match.view_name if match else None
+    produtor = request.user.eh_produtor
     return {
         "itens": [
             {
                 "url": reverse(item.rota),
                 "icone": item.icone,
-                "rotulo": item.rotulo,
+                "rotulo": (produtor and item.rotulo_produtor) or item.rotulo,
                 "ativo": atual in (item.destaca_em or {item.rota}),
             }
             for item in MENU_PERFIL

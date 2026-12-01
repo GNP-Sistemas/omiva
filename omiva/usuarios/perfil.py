@@ -117,11 +117,15 @@ def pedidos_recentes(usuario: Usuario) -> list[Pedido]:
     return pedidos
 
 
+def email_verificado(usuario: Usuario) -> bool:
+    return EmailAddress.objects.filter(
+        user=usuario, email__iexact=usuario.email, verified=True
+    ).exists()
+
+
 def seguranca(usuario: Usuario) -> Seguranca:
     return Seguranca(
-        email_verificado=EmailAddress.objects.filter(
-            user=usuario, email__iexact=usuario.email, verified=True
-        ).exists(),
+        email_verificado=email_verificado(usuario),
         mfa_ativo=Authenticator.objects.filter(user=usuario)
         .exclude(type=Authenticator.Type.RECOVERY_CODES)
         .exists(),
