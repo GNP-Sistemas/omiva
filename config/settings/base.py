@@ -300,7 +300,8 @@ CSP_POLITICA = {
     "img-src": [CSP.SELF, "data:"],
     "media-src": [CSP.SELF, "blob:"],
     "worker-src": [CSP.SELF, "blob:"],
-    "connect-src": [CSP.SELF],
+    # ViaCEP: o formulário de dados cadastrais (#3) preenche o endereço pelo CEP.
+    "connect-src": [CSP.SELF, "https://viacep.com.br"],
     "object-src": [CSP.NONE],
     "base-uri": [CSP.SELF],
     "frame-ancestors": [CSP.NONE],

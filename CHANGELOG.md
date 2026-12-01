@@ -15,6 +15,20 @@ banco, containers e prefixos citam o nome novo. As migrations foram zeradas
 `DJANGO_ALLOWED_HOSTS` passou a ser obrigatória em produção. Até o checkout
 por produto (#7) e o adaptador de pagamento (#8), não há compra pelo site.
 
+### Adicionado
+
+- Papel de produtor na mesma conta (#3): "Quero vender", no menu do perfil
+  (`/meu-perfil/vender/`), ativa o papel sem aprovação junto com os dados
+  cadastrais que o gateway pede ao recebedor, de pessoa física (CPF,
+  nascimento, renda, ocupação) ou jurídica (CNPJ, razão social, faturamento e
+  sócio-administrador), com telefone e endereço. Depois da ativação, o item
+  vira "Dados de produtor" e edita os mesmos dados. CPF, CNPJ, CEP e
+  telefone têm máscara (`data-mascara`, no `base.js`). Exige e-mail verificado e
+  18 anos completos; CPF e CNPJ têm o dígito verificador conferido (inclusive
+  o CNPJ alfanumérico) e não se repetem entre contas. O endereço é preenchido
+  pelo CEP com o ViaCEP, liberado no `connect-src` da CSP. Os dados ficam em
+  `DadosCadastrais`, que o afiliado (#10) vai reaproveitar.
+
 ### Alterado
 
 - Projeto renomeado de `gnp_lms` para Omiva (#1): pasta e pacote Python

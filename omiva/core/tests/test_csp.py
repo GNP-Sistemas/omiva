@@ -83,6 +83,13 @@ class TestPolitica:
         assert CSP.UNSAFE_EVAL not in script_src
         assert CSP.NONCE not in script_src
 
+    def test_connect_src_libera_so_o_proprio_site_e_o_viacep(self):
+        """#3: o formulário "Quero vender" busca o endereço pelo CEP."""
+        assert settings.CSP_POLITICA["connect-src"] == [
+            CSP.SELF,
+            "https://viacep.com.br",
+        ]
+
     def test_relatorio_aponta_para_a_view(self):
         assert settings.CSP_POLITICA["report-uri"] == [reverse("csp_relatorio")]
 

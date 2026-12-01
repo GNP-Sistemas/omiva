@@ -1,0 +1,12 @@
+{% load crispy_forms_tags %}
+
+<div class="row g-3" data-endereco>
+  <div class="col-sm-4">{{ form.cep|as_crispy_field }}</div>
+  <div class="col-sm-8">{{ form.logradouro|as_crispy_field }}</div>
+  <div class="col-sm-4">{{ form.numero|as_crispy_field }}</div>
+  <div class="col-sm-8">{{ form.complemento|as_crispy_field }}</div>
+  <div class="col-sm-5">{{ form.bairro|as_crispy_field }}</div>
+  <div class="col-sm-5">{{ form.cidade|as_crispy_field }}</div>
+  <div class="col-sm-2">{{ form.uf|as_crispy_field }}</div>
+  <div class="col-12">{{ form.ponto_referencia|as_crispy_field }}</div>
+</div>
