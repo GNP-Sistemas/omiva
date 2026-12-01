@@ -1,8 +1,6 @@
 from itertools import chain
 
-from django.db.models import Q
 from django.http import JsonResponse
-from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.utils.formats import number_format
 from django.utils.translation import gettext_lazy as _
@@ -13,7 +11,6 @@ from django_ratelimit.decorators import ratelimit
 
 from omiva.conteudos.models import Arquivo
 from omiva.conteudos.models import Modulo
-from omiva.conteudos.models import Pacote
 
 # Corta o termo da busca: ninguém digita mais que isso e um termo enorme só
 # pesa na consulta.
@@ -23,11 +20,10 @@ LIMITE_SUGESTOES = 8
 LIMITE_VITRINE_HOME = 12
 
 # Valor do ?tipo= do catálogo -> model. A chave é o `tipo_produto` do model.
-TIPOS_CATALOGO = {model._meta.model_name: model for model in (Modulo, Arquivo, Pacote)}
+TIPOS_CATALOGO = {model._meta.model_name: model for model in (Modulo, Arquivo)}
 ROTULOS_TIPO = {
     Modulo._meta.model_name: _("Módulo"),
     Arquivo._meta.model_name: _("Arquivo"),
-    Pacote._meta.model_name: _("Pacote"),
 }
 
 
@@ -39,7 +35,7 @@ def _produtos_a_venda(model, termo, *, so_nome=False):
     """Produtos do `model` que o público pode ver e comprar, filtrados pelo
     `termo`. Partir de `a_venda()` é o que impede a busca de expor produto
     inativo, sem preço ou arquivo que não é vendido avulso (issue #198)."""
-    return model.objects.a_venda().buscar(termo, so_nome=so_nome).com_promocao()
+    return model.objects.a_venda().buscar(termo, so_nome=so_nome)
 
 
 def _ordem_catalogo(produto):
@@ -49,7 +45,7 @@ def _ordem_catalogo(produto):
 def _vitrine(produtos):
     """Os primeiros `LIMITE_VITRINE_HOME` produtos de uma seção da home, em
     ordem alfabética; o resto fica no "Ver todos" do catálogo (issue #247)."""
-    return produtos.buscar("").com_promocao()[:LIMITE_VITRINE_HOME]
+    return produtos.buscar("")[:LIMITE_VITRINE_HOME]
 
 
 class HomePageView(TemplateView):
@@ -57,31 +53,13 @@ class HomePageView(TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        agora = timezone.now()
-        promocao_vigente = (
-            Q(vendas_promocaoitem_modulo__promocao__ativo=True)
-            & (
-                Q(vendas_promocaoitem_modulo__promocao__data_inicio__isnull=True)
-                | Q(vendas_promocaoitem_modulo__promocao__data_inicio__lte=agora)
-            )
-            & (
-                Q(vendas_promocaoitem_modulo__promocao__data_fim__isnull=True)
-                | Q(vendas_promocaoitem_modulo__promocao__data_fim__gte=agora)
-            )
-        )
         context.update(
             {
                 "titulo": "Página Inicial",
                 "modulos_em_alta": _vitrine(
                     Modulo.objects.a_venda().filter(em_alta=True)
                 ),
-                "modulos_em_promocao": _vitrine(
-                    Modulo.objects.a_venda().filter(promocao_vigente).distinct()
-                ),
                 "arquivos_disponiveis": _vitrine(Arquivo.objects.a_venda()),
-                "pacotes_disponiveis": _vitrine(
-                    Pacote.objects.a_venda().prefetch_related("modulos", "arquivos")
-                ),
             }
         )
         return context
@@ -89,9 +67,9 @@ class HomePageView(TemplateView):
 
 class CatalogoView(ListView):
     """Catálogo público: busca (?q=) e filtro por tipo (?tipo=) sobre os
-    módulos, arquivos e pacotes à venda (issue #246).
+    módulos e arquivos à venda (issue #246).
 
-    Sem ?tipo= (ou com um valor desconhecido) lista os três tipos juntos,
+    Sem ?tipo= (ou com um valor desconhecido) lista os dois tipos juntos,
     intercalados pela mesma ordem de `ProdutoQuerySet.buscar`.
     """
 
@@ -99,24 +77,18 @@ class CatalogoView(ListView):
     context_object_name = "produtos"
     paginate_by = 12
 
-    def _produtos(self, model):
-        produtos = _produtos_a_venda(model, self.termo)
-        if model is Pacote:
-            # O card do pacote lista o que vem nele.
-            produtos = produtos.prefetch_related("modulos", "arquivos")
-        return produtos
-
     def get_queryset(self):
         self.termo = _termo_busca(self.request)
         self.tipo = self.request.GET.get("tipo")
         if self.tipo in TIPOS_CATALOGO:
-            return self._produtos(TIPOS_CATALOGO[self.tipo])
+            return _produtos_a_venda(TIPOS_CATALOGO[self.tipo], self.termo)
         self.tipo = None
-        # O paginador aceita lista: os três tipos são juntados e ordenados aqui
-        # porque um UNION entre models diferentes perderia o prefetch.
+        # O paginador aceita lista: os dois tipos (models diferentes) são
+        # juntados e ordenados aqui.
         return sorted(
             chain.from_iterable(
-                self._produtos(model) for model in TIPOS_CATALOGO.values()
+                _produtos_a_venda(model, self.termo)
+                for model in TIPOS_CATALOGO.values()
             ),
             key=_ordem_catalogo,
         )
@@ -132,7 +104,6 @@ class CatalogoView(ListView):
                     (None, _("Tudo")),
                     (Modulo._meta.model_name, _("Módulos")),
                     (Arquivo._meta.model_name, _("Arquivos")),
-                    (Pacote._meta.model_name, _("Pacotes")),
                 ],
             }
         )
@@ -169,8 +140,7 @@ class CatalogoSugestoesView(View):
                         "tipo_rotulo": str(ROTULOS_TIPO[produto.tipo_produto]),
                         "nome": produto.nome,
                         "url": produto.get_absolute_url(),
-                        "preco": "R$ "
-                        + number_format(produto.preco_promocional, decimal_pos=2),
+                        "preco": "R$ " + number_format(produto.preco, decimal_pos=2),
                     }
                     for produto in produtos
                 ]

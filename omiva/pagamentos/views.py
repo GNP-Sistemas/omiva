@@ -13,13 +13,11 @@ from django.shortcuts import redirect
 from django.shortcuts import render
 from django.urls import reverse
 from django.utils.decorators import method_decorator
-from django.utils.formats import number_format
 from django.views import View
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django_ratelimit.decorators import ratelimit
 
-from omiva.core.models import ConfiguracaoVendas
 from omiva.pagamentos.gateways import CobrancaConcluida
 from omiva.pagamentos.gateways import CobrancaFalhou
 from omiva.pagamentos.gateways import ConsultaFalhou
@@ -48,10 +46,12 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
 
     Provedores que hospedam o próprio checkout (`CobrancaCriada.url_pagamento`)
     redirecionam o usuário para lá. Provedores que expõem um client_secret
-    para um formulário embutido (ex.: Stripe) renderizam
-    `pagamentos/pagamento_checkout_<provedor>.html` — o template varia por
-    provedor porque cada um tem seu próprio SDK/JS de front-end; a view e o
-    restante do app não sabem qual.
+    para um formulário embutido renderizam
+    `pagamentos/pagamento_checkout_<provedor>.html`, que recebe a `cobranca`
+    — o template varia por provedor porque cada um tem seu próprio JS de
+    front-end; a view e o restante do app não sabem qual. Sem gateway
+    configurado (PAGAMENTOS_GATEWAY_PADRAO vazio), o pagamento é recusado
+    com uma mensagem.
 
     Nunca há mais de uma cobrança pagável por pedido: o Pedido é travado
     (select_for_update) durante a requisição — ATOMIC_REQUESTS=True já
@@ -81,17 +81,16 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
         if pedido.prazo_pagamento_vencido:
             messages.error(
                 request,
-                "O prazo para pagar este pedido terminou. Adicione os itens ao "
-                "carrinho e finalize a compra de novo, com os preços atuais.",
+                "O prazo para pagar este pedido terminou. Faça uma nova compra, "
+                "com os preços atuais.",
             )
             return redirect("vendas:pedido_detalhar", pk=pedido.pk)
 
-        valor_minimo = ConfiguracaoVendas.carregar().valor_minimo_pedido
-        if pedido.preco < valor_minimo:
+        if not settings.PAGAMENTOS_GATEWAY_PADRAO:
             messages.error(
                 request,
-                "O valor mínimo para pagamento é "
-                f"R$ {number_format(valor_minimo, decimal_pos=2)}.",
+                "O pagamento pelo site ainda não está disponível: nenhum gateway "
+                "de pagamento configurado.",
             )
             return redirect("vendas:pedido_detalhar", pk=pedido.pk)
 
@@ -152,7 +151,7 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
         # full_clean() antes de salvar: um DecimalField grava truncando
         # silenciosamente um valor com mais de 2 casas decimais, então sem
         # isso um bug de arredondamento em pedido.preco só apareceria como
-        # divergência de centavos na Stripe, nunca como erro aqui.
+        # divergência de centavos no provedor, nunca como erro aqui.
         pagamento.full_clean()
         pagamento.save()
         try:
@@ -220,7 +219,7 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
         cobrança, mas nunca uma cobrança que o cliente já concluiu: o que já
         foi pago é honrado (issue #198).
         """
-        itens = pedido.itens.select_related("modulo", "arquivo", "pacote")
+        itens = pedido.itens.select_related("modulo", "arquivo")
         return [item.produto for item in itens if not item.produto.a_venda]
 
     @staticmethod
@@ -228,8 +227,8 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
         nomes = ", ".join(f'"{produto}"' for produto in produtos)
         messages.error(
             request,
-            f"Este pedido tem itens que não estão mais à venda: {nomes}. Adicione "
-            "ao carrinho os itens disponíveis e finalize a compra de novo.",
+            f"Este pedido tem itens que não estão mais à venda: {nomes}. Faça uma "
+            "nova compra com os itens disponíveis.",
         )
         return redirect("vendas:pedido_detalhar", pk=pedido.pk)
 
@@ -276,11 +275,9 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
             {
                 "pedido": pedido,
                 "pagamento": pagamento,
-                # Vai para o JS via json_script, nunca interpolado numa string JS.
-                "stripe_config": {
-                    "publicKey": settings.STRIPE_PUBLIC_KEY,
-                    "clientSecret": cobranca.client_secret,
-                },
+                # O template passa o client_secret ao JS via json_script,
+                # nunca interpolado numa string JS.
+                "cobranca": cobranca,
                 "return_url": self._return_url(request, pagamento),
             },
         )
@@ -292,8 +289,8 @@ class PagamentoRetornoView(LoginRequiredMixin, View):
 
     O webhook (PagamentoWebhookView) pode ainda não ter chegado quando o
     usuário retorna aqui, então a cobrança é consultada no provedor
-    (`sincronizar_cobrancas_do_pedido`), como a Stripe recomenda para a
-    página de retorno: um pagamento já pago é aprovado na hora.
+    (`sincronizar_cobrancas_do_pedido`): um pagamento já pago é aprovado na
+    hora.
     """
 
     def get(self, request, *args, **kwargs):
@@ -325,7 +322,7 @@ class PedidoStatusPagamentoView(LoginRequiredMixin, View):
     Só lê o banco, nunca consulta o provedor: quem aprova é o webhook, a
     consulta feita ao abrir a página (#197) e a reconciliação periódica.
     Assim um poll a cada poucos segundos custa uma query, não uma chamada à
-    Stripe com a linha do Pagamento travada.
+    provedor com a linha do Pagamento travada.
 
     `status`:
     - "aprovado": algum Pagamento do pedido foi aprovado;
@@ -381,7 +378,7 @@ class PagamentoWebhookView(View):
             )
             return HttpResponse(status=200)
 
-        # select_for_update + atomic: a Stripe reentrega webhooks (timeout,
+        # select_for_update + atomic: os provedores reentregam webhooks (timeout,
         # 5xx, etc.), então duas entregas do mesmo evento podem chegar quase
         # simultaneamente. Travar a linha do Pagamento serializa as duas: a
         # segunda só roda depois que a primeira gravou seu PagamentoEvento,
@@ -403,9 +400,9 @@ class PagamentoWebhookView(View):
                         id_externo=evento.id_externo,
                     )
             except Http404:
-                # Responde 200: para a Stripe, 404 é falha e ela reentrega o
-                # mesmo evento por até 3 dias, contaminando as métricas de
-                # saúde do endpoint. Um Pagamento não encontrado (ambiente
+                # Responde 200: para o provedor, 404 é falha e ele reentrega
+                # o mesmo evento por dias, contaminando as métricas de saúde
+                # do endpoint. Um Pagamento não encontrado (ambiente
                 # errado, registro perdido) não vai se resolver com
                 # reentrega — só fica registrado no log para investigação.
                 logger.warning(
@@ -436,7 +433,7 @@ class PagamentoWebhookView(View):
             try:
                 transacao_confere = conferir_transacao(gateway, pagamento, evento)
             except ConsultaFalhou:
-                # 500: a Stripe reentrega e a consulta é tentada de novo.
+                # 500: o provedor reentrega e a consulta é tentada de novo.
                 logger.warning(
                     "Webhook %s: falha ao consultar a transação do pagamento #%s "
                     "para conferir o evento %s.",
@@ -459,7 +456,7 @@ class PagamentoWebhookView(View):
 
             # Uma divergência mantém o Pagamento PENDENTE, mas o evento é
             # gravado e a resposta continua 200: reentregar o mesmo evento
-            # não mudaria o que a Stripe cobrou.
+            # não mudaria o que o provedor cobrou.
             aplicar_status(
                 pagamento,
                 conferir_aprovacao(pagamento, evento.status, evento.cobrado),

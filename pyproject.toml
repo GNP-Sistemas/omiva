@@ -32,7 +32,6 @@ dependencies = [
   "psycopg2-binary>=2.9.12",
   "python-slugify==8.0.4",
   "redis==8.1.0",
-  "stripe>=15.6.0",
   "whitenoise==6.12.0",
 ]
 
@@ -178,17 +177,10 @@ addopts = [
   "--ds=config.settings.test",
   "--reuse-db",
   "--import-mode=importlib",
-  # Testes que chamam a sandbox da Stripe de verdade ficam fora da suíte
-  # padrão; rodar com `pytest -m stripe` (o último -m prevalece).
-  "-m",
-  "not stripe",
 ]
 filterwarnings = [
   # Depreciações do Django 7.0 quebram a suíte em vez de virar ruído (#171).
   "error::django.utils.deprecation.RemovedInDjango70Warning",
-]
-markers = [
-  "stripe: chama a API da Stripe de verdade (sandbox); exige STRIPE_API_KEY sk_test_",
 ]
 minversion = "9.0"
 python_files = [

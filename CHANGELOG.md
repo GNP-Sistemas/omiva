@@ -6,29 +6,59 @@ seguem o [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
-O projeto passa a se chamar **Omiva**. O deploy exige ação: o pacote Python
-mudou de `gnp_lms` para `omiva`, os volumes do compose de produção montam em
-`/app/omiva/midia` e os nomes padrão de banco, containers e prefixos citam o
-nome novo (ver "Alterado").
+O projeto passa a se chamar **Omiva** e deixa de ser o LMS de um cliente só. O
+deploy exige ação: o pacote Python mudou de `gnp_lms` para `omiva`, os volumes
+do compose de produção montam em `/app/omiva/midia` e os nomes padrão de
+banco, containers e prefixos citam o nome novo. As migrations foram zeradas
+(um banco existente precisa ser recriado), as variáveis `STRIPE_*` saíram,
+`STRIPE_IDEMPOTENCY_PREFIX` virou `PAGAMENTOS_IDEMPOTENCY_PREFIX` e
+`DJANGO_ALLOWED_HOSTS` passou a ser obrigatória em produção. Até o checkout
+por produto (#7) e o adaptador de pagamento (#8), não há compra pelo site.
 
 ### Alterado
 
 - Projeto renomeado de `gnp_lms` para Omiva (#1): pasta e pacote Python
   (`omiva/`), app Celery, nome do pacote no `pyproject.toml`/`uv.lock`,
   containers e imagens do compose local, banco do CI, defaults de
-  `POSTGRES_DB`/`POSTGRES_USER`, `STRIPE_IDEMPOTENCY_PREFIX` e
-  `DJANGO_EMAIL_SUBJECT_PREFIX`, documentação e convenções dos agentes. O nome
-  padrão do sistema no painel deixa de ser "MJ Cursos" e passa a ser "Omiva"
-  (migration `core/0008`; um nome já personalizado não muda).
-- Criar pedido pelo admin (#259): os itens começam com uma linha e se
-  adicionam ou removem sem recarregar a página. Cada linha tem um único campo
-  "Produto" (módulos, arquivos e pacotes agrupados e ordenados por nome) e
-  mostra a prévia do preço e do total. O produto repetido é recusado na
-  própria linha. A lista inclui produtos fora de venda, marcados, para
-  cortesia: sem "pular pagamento", o pedido precisa atingir o valor mínimo.
-  A promoção vigente do produto entra como desconto do item, como no
-  carrinho.
-- O cadastro de promoção usa o mesmo campo único de produto por linha (#259).
+  `POSTGRES_DB`/`POSTGRES_USER` e `DJANGO_EMAIL_SUBJECT_PREFIX`, documentação
+  e convenções dos agentes. O nome padrão do sistema no painel passa a ser
+  "Omiva".
+- Migrations zeradas (#2): um `0001_initial` por app e a `pagamentos/0002`,
+  que agenda as tarefas periódicas no beat. O `contrib/sites` mantém as
+  migrations do cookiecutter (o allauth depende delas), com o domínio
+  `omiva.com.br`.
+- `STRIPE_IDEMPOTENCY_PREFIX` renomeada para `PAGAMENTOS_IDEMPOTENCY_PREFIX`
+  (#2), e `DJANGO_ALLOWED_HOSTS` não tem mais o default `gnpsistemas.com.br`
+  em produção.
+- `Pagamento.provedor` deixa de ter uma lista fixa de opções e é validado
+  pelo registro `GATEWAYS` (#2). O system check `pagamentos.E001` recusa um
+  `PAGAMENTOS_GATEWAY_PADRAO` que não esteja registrado; vazio é permitido e
+  "Pagar agora" avisa que o pagamento pelo site não está disponível.
+- E-mail de contato padrão do rodapé: `contato@omiva.com.br` (#2).
+- Só pt-BR: `LANGUAGES` fixado em `pt-br` (#2).
+
+### Removido
+
+- Stripe (#2): adaptador, checkout embutido e o JS dele, check de
+  configuração, variáveis `STRIPE_*`, origens da Stripe na CSP, pacote
+  `stripe`, testes contra a sandbox e secrets do CI. A interface
+  `PagamentoGateway` e o registro `GATEWAYS` continuam, vazios até o
+  adaptador Pagar.me (#6, #8).
+- Reconciliação de eventos não entregues (task, agendamento e comando) e o
+  comando `preencher_id_transacao_externo` (#2): o primeiro dependia da API
+  de eventos da Stripe e o segundo preenchia dados antigos.
+- Pacotes (#2): models, cadastro, página pública, card, seção da home e
+  filtro do catálogo.
+- Promoções globais e preço promocional na vitrine (#2). O cupom continua; na
+  #5 ele passa a ser do produtor.
+- Carrinho, checkout pelo carrinho e criação de pedido pela equipe (#2), com
+  os descontos e acréscimos por item que só eles criavam. O checkout por
+  produto chega na #7.
+- Valor mínimo do pedido no painel (#2): volta como capacidade do gateway
+  (#6).
+- Traduções `en_US` e `fr_FR` (#2).
+- `compose/production/traefik/`, que não era usado (o Traefik é externo), e
+  as entradas órfãs do dependabot (#2).
 
 ## [1.2.0] - 2026-10-14
 

@@ -56,11 +56,11 @@ With Mailpit running, to view messages that are sent by your application, open y
 
 Além dos e-mails da conta (allauth), o comprador recebe dois e-mails (issue #245):
 
-- **Pedido recebido**, ao fechar o pedido (checkout, ou pedido criado pela equipe sem "pular pagamento"): itens,
-  total, prazo para pagar e o botão "Pagar agora". Templates em `templates/vendas/email/pedido_criado_*`.
+- **Pedido recebido**, ao fechar o pedido (o checkout por produto chega na #7): itens, total, prazo para pagar e o
+  botão "Pagar agora". Templates em `templates/vendas/email/pedido_criado_*`.
 - **Pagamento confirmado**, quando um pagamento passa de pendente (ou de cancelado, na reabertura) para aprovado em
   `pagamentos.services.aplicar_status`, seja qual for a origem (webhook, "Pagar agora", página do pedido ou de
-  retorno, reconciliação, "pular pagamento" no pedido criado pela equipe). Webhook reentregue ou aprovação repetida
+  retorno, reconciliação). Webhook reentregue ou aprovação repetida
   não reenviam; a disputa ganha também não. Templates em `templates/pagamentos/email/pagamento_confirmado_*`.
 
 Os dois saem pelo `AccountAdapter`, com o mesmo remetente, prefixo de assunto e layout dos e-mails da conta, em
@@ -70,78 +70,63 @@ fora de produção e, em produção, `https://` + o `DOMINIO` do `.env` da stack
 repassa ao container como `DJANGO_DOMINIO`. O `Site` não serve para isso: ele tem um domínio só, e produção e
 homologação rodam com domínios diferentes.
 
-### Pagamentos (Stripe)
+### Pagamentos
 
-O app `pagamentos` usa a Stripe (Checkout Sessions, `ui_mode="elements"`). Variáveis de ambiente:
+O app `pagamentos` fala com o gateway só pela interface `PagamentoGateway` (`omiva/pagamentos/gateways/base.py`);
+cada provedor é um adaptador registrado em `omiva.pagamentos.gateways.GATEWAYS`. **Ainda não há adaptador
+registrado**: a Stripe saiu na #2 e o primeiro gateway (Pagar.me, com split) chega na #6/#8. Até lá, "Pagar agora"
+avisa que o pagamento pelo site não está disponível.
 
-| Variável                      | Obrigatória em produção | Descrição                                                                                   |
-| ------------------------------ | ----------------------- | ------------------------------------------------------------------------------------------- |
-| `PAGAMENTOS_GATEWAY_PADRAO`    | não (padrão `stripe`)   | Provedor usado para novas cobranças (chave de `omiva.pagamentos.gateways.GATEWAYS`).      |
-| `STRIPE_API_KEY`               | **sim**                 | Chave secreta (`sk_live_...`; `sk_test_...` só em desenvolvimento/sandbox).                 |
-| `STRIPE_PUBLIC_KEY`            | **sim**                 | Chave publicável (`pk_live_...`), usada pelo front-end do checkout.                          |
-| `STRIPE_WEBHOOK_SECRET`        | **sim**                 | Segredo de assinatura do endpoint de webhook (`whsec_...`), gerado no Dashboard da Stripe.  |
-| `STRIPE_IDEMPOTENCY_PREFIX`    | **sim** (padrão `omiva` fora de produção) | Prefixo somado ao pk do Pagamento nas idempotency keys enviadas à Stripe — evita que dois ambientes usando chaves do mesmo modo (test/live) colidam no mesmo pk (ex.: `producao`, `homologacao`). |
+| Variável                        | Obrigatória em produção                   | Descrição                                                                                   |
+| ------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `PAGAMENTOS_GATEWAY_PADRAO`     | não (padrão vazio)                        | Provedor usado para novas cobranças (chave de `GATEWAYS`). Vazio = pagamento indisponível. |
+| `PAGAMENTOS_IDEMPOTENCY_PREFIX` | **sim** (padrão `omiva` fora de produção) | Prefixo somado ao pk do Pagamento nas chaves de idempotência enviadas ao gateway: evita que dois ambientes na mesma conta do gateway colidam no mesmo pk (ex.: `producao`). |
 
-Em desenvolvimento/testes as três primeiras podem ficar vazias (o app sobe, mas nenhuma cobrança funciona). Em
-produção (`config/settings/production.py`) todas as quatro são lidas **sem default**: se faltarem, o boot falha
-com `ImproperlyConfigured`. Além disso o system check `pagamentos.E001` (`manage.py check`) falha se uma das três
-primeiras estiver vazia com `DEBUG=False`, `pagamentos.W002` avisa se a chave de API for de teste fora de `DEBUG`,
-e `pagamentos.W003` avisa se `STRIPE_IDEMPOTENCY_PREFIX` ainda estiver no valor default (`omiva`) fora de
-`DEBUG` — cada ambiente real precisa do seu próprio valor, senão dois ambientes esquecidos colidem entre si.
+Em produção (`config/settings/production.py`) `PAGAMENTOS_IDEMPOTENCY_PREFIX` é lida **sem default**: se faltar,
+o boot falha com `ImproperlyConfigured`. O system check `pagamentos.E001` (`manage.py check`) falha se
+`PAGAMENTOS_GATEWAY_PADRAO` apontar para um provedor que não está em `GATEWAYS`, e `pagamentos.W003` avisa se o
+prefixo ainda estiver no valor default (`omiva`) fora de `DEBUG`. Os segredos de cada gateway entram com o adaptador
+dele.
 
-Exemplo para `.envs/.production/.django`:
+O webhook de cada provedor chega em `/pagamentos/webhook/<provedor>/`.
 
-    PAGAMENTOS_GATEWAY_PADRAO=stripe
-    STRIPE_API_KEY=sk_live_...
-    STRIPE_PUBLIC_KEY=pk_live_...
-    STRIPE_WEBHOOK_SECRET=whsec_...
-    STRIPE_IDEMPOTENCY_PREFIX=producao
-
-O endpoint de webhook (`/pagamentos/webhook/stripe/`) precisa estar habilitado no Dashboard da Stripe (produção e
-sandbox) para os eventos: `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
-`checkout.session.async_payment_failed`, `checkout.session.expired`, `refund.created`, `refund.updated`,
-`refund.failed`, `charge.dispute.created` e `charge.dispute.closed`.
+Variáveis que saíram na #2, junto com a Stripe: `STRIPE_API_KEY`, `STRIPE_PUBLIC_KEY` e `STRIPE_WEBHOOK_SECRET`
+(apagar do `.envs`) e `STRIPE_IDEMPOTENCY_PREFIX` (renomeada para `PAGAMENTOS_IDEMPOTENCY_PREFIX`, mesmo valor).
+`DJANGO_ALLOWED_HOSTS` passou a ser obrigatória em produção (não tem mais o default `gnpsistemas.com.br`).
 
 #### Estorno total pelo admin
 
 Um estorno total pode ser disparado pelo admin (`Pagamentos › Pagamentos`, action "Estornar totalmente os
 pagamentos selecionados"), com página de confirmação. Só aparece para usuários com a permissão
 `pagamentos | pagamento | Pode estornar pagamento` (`pagamentos.estornar_pagamento`) — conceda-a a poucos
-operadores; superusuários já a têm. A action apenas solicita o estorno à Stripe (idempotente por pagamento) e
+operadores; superusuários já a têm. A action apenas solicita o estorno ao provedor (idempotente por pagamento) e
 grava um `PagamentoEvento` `app.estorno_solicitado`; o status do pagamento (e a revogação do acesso) continua
-vindo dos webhooks `refund.*`.
+vindo dos webhooks de estorno do provedor.
 
-Só pagamentos **aprovados** com `id_transacao_externo` (o PaymentIntent `pi_...`) preenchido podem ser
-estornados. O campo é preenchido pelo webhook `checkout.session.completed` e pela reconciliação; para os
-pagamentos aprovados antes de o campo existir, rode uma vez após migrar (idempotente, repita até
+Só pagamentos **aprovados** com `id_transacao_externo` preenchido (pelo webhook ou pela reconciliação) podem ser
+estornados. Se a aprovação chegou sem ele e a consulta ao provedor falhou, rode (idempotente, repita até
 "Verificados: 0"):
 
     just manage preencher_id_transacao_externo
 
-#### Preços no carrinho e no checkout
+#### Prazo de pagamento do pedido
 
-O cliente paga sempre o preço **atual** do produto; o carrinho não garante o preço de quando o item foi
-adicionado. Ao abrir a página do carrinho e ao finalizar a compra, `Carrinho.reprecificar()` atualiza o preço de
-cada item, refaz os descontos pela promoção vigente (a mesma que a vitrine mostra) e recalcula o valor do cupom.
-Se o total mudou no checkout, o pedido não é criado: o usuário volta ao carrinho com um aviso e confirma de novo.
+Um pedido mantém os valores do momento em que foi fechado, mas só pelo **prazo de pagamento** definido no painel
+(Configurações de vendas → "Prazo para pagar o pedido", padrão 24 horas):
 
-Um pedido já criado mantém os valores do momento do checkout, mas só pelo **prazo de pagamento** definido no admin
-(Configurações de vendas → "Prazo para pagar o pedido", padrão 24 horas, contado a partir do checkout):
-
-- a cobrança na Stripe nasce expirando no fim do prazo. A Stripe exige de 30 minutos a 24 horas de validade: faltando
-  menos de 30 minutos, a sessão dura 30 minutos; com prazo acima de 24 horas, o cliente gera outra sessão depois;
-- "Pagar agora" recusa pedido vencido e orienta o cliente a refazer a compra pelo carrinho, com os preços atuais;
+- a cobrança no provedor nasce expirando no fim do prazo (cada adaptador ajusta aos limites de validade do provedor);
+- "Pagar agora" recusa pedido vencido e orienta o cliente a fazer uma nova compra, com os preços atuais;
 - a task `pagamentos-cancelar-pedidos-vencidos` (a cada 10 minutos) cancela o pedido vencido sem pagamento
   (`Pedido.cancelado_em` e "cancelado" no histórico), o que libera na hora o uso do cupom. Um pedido com cobrança
-  ainda em andamento no provedor (sessão aberta, boleto/pix aguardando) espera ela se resolver. Se um pagamento for
-  aprovado mesmo assim, o pagamento vale: o pedido volta a ser pago e o caso fica registrado em log ERROR.
+  ainda em andamento no provedor (boleto/pix aguardando) espera ela se resolver. Se um pagamento for aprovado mesmo
+  assim, o pagamento vale: o pedido volta a ser pago e o caso fica registrado em log ERROR.
 
 ### Celery (worker + beat)
 
 Tarefas assíncronas e periódicas rodam no Celery, com o Redis da stack como broker (`CELERY_BROKER_URL`, padrão
 `REDIS_URL`). A configuração está em `config/celery_app.py` e no bloco `# Celery` de `config/settings/base.py`;
 cada app define suas tasks em `tasks.py`. A agenda das periódicas fica no banco (`django-celery-beat`): cada entrada é
-criada por data migration (ex.: `pagamentos/migrations/0006_agendar_reconciliacoes.py`) e os intervalos são ajustados
+criada por data migration (ex.: `pagamentos/migrations/0002_agendar_tarefas.py`) e os intervalos são ajustados
 pelo admin em "Periodic tasks", sem reiniciar o beat.
 
 Os serviços `celeryworker` e `celerybeat` sobem junto com a stack (`just up`) tanto em

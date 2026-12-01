@@ -97,8 +97,8 @@ Rollout
 ~~~~~~~
 
 1. Subir em ``report-only`` e exercitar os fluxos principais por alguns dias:
-   login (com 2FA), catálogo, carrinho, checkout com cartão e com 3D Secure,
-   player de aula, área do aluno, forms de conteúdo e de promoção, e o admin.
+   login (com 2FA), catálogo, checkout com cartão e com 3D Secure, player de
+   aula, área do aluno, forms de conteúdo e de cupom, e o admin.
 2. Corrigir cada violação legítima que aparecer no log.
 3. Com o log limpo, trocar para ``DJANGO_CSP_MODO=enforce``, primeiro em
    homologação e depois em produção.

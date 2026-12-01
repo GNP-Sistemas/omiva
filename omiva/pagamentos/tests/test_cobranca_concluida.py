@@ -1,4 +1,4 @@
-"""Issue #197: "Pagar agora" depois de a Checkout Session ser concluída
+"""Issue #197: "Pagar agora" depois de a cobrança ser concluída
 (paga ou boleto/pix aguardando compensação), e a aprovação que chega para
 um Pagamento já CANCELADO."""
 
@@ -251,9 +251,7 @@ class TestSincronizarCobrancasDoPedido:
     def test_so_consulta_pendentes_com_cobranca(self):
         pedido = PagamentoFactory(status=Status.APROVADO, id_externo="cs_ok").pedido
         PagamentoFactory(pedido=pedido, id_externo="")
-        PagamentoFactory(
-            pedido=pedido, id_externo="", provedor=Pagamento.Provedor.MANUAL
-        )
+        PagamentoFactory(pedido=pedido, id_externo="", provedor="manual")
         gateway = GatewayConsultaFake()
 
         assert not self._sincronizar(pedido, gateway)

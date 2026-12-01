@@ -60,17 +60,12 @@
       {% endif %}
     </div>
   </div>
-  {% if modulos or pacotes %}
+  {% if modulos %}
     <h2 class="h4 mb-3">{% translate "Também incluído em" %}</h2>
     <ul class="list-group mb-4">
       {% for modulo in modulos %}
         <li class="list-group-item">
           <i class="bi bi-mortarboard me-2"></i><a href="{{ modulo.get_absolute_url }}">{{ modulo.nome }}</a>
-        </li>
-      {% endfor %}
-      {% for pacote in pacotes %}
-        <li class="list-group-item">
-          <i class="bi bi-box-seam me-2"></i><a href="{{ pacote.get_absolute_url }}">{{ pacote.nome }}</a>
         </li>
       {% endfor %}
     </ul>

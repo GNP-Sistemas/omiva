@@ -43,7 +43,7 @@ class AulaUsuarioLiberadoMixin:
 
 
 class ProdutoDetalharMixin:
-    """DetailView pública de módulo, arquivo ou pacote: 404 para quem não pode
+    """DetailView pública de módulo ou arquivo: 404 para quem não pode
     ver o produto (regra em omiva/conteudos/acesso.py)."""
 
     def get_object(self, queryset=None):

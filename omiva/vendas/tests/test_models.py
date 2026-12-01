@@ -5,8 +5,6 @@ import pytest
 from omiva.conteudos.models import ArquivoUsuario
 from omiva.conteudos.models import AulaUsuario
 from omiva.conteudos.models import ModuloUsuario
-from omiva.conteudos.models import Pacote
-from omiva.conteudos.models import PacoteModulo
 from omiva.conteudos.tests.factories import ArquivoFactory
 from omiva.conteudos.tests.factories import AulaFactory
 from omiva.conteudos.tests.factories import ModuloFactory
@@ -115,7 +113,7 @@ class TestPedidoRevogarAcesso:
         PedidoItem.objects.create(pedido=pedido_2, modulo=modulo, preco=modulo.preco)
         Pagamento.objects.create(
             pedido=pedido_2,
-            provedor=Pagamento.Provedor.MANUAL,
+            provedor="manual",
             status=Pagamento.Status.APROVADO,
             valor=modulo.preco,
         )
@@ -136,7 +134,7 @@ class TestPedidoRevogarAcesso:
         PedidoItem.objects.create(pedido=pedido_2, arquivo=arquivo, preco=arquivo.preco)
         Pagamento.objects.create(
             pedido=pedido_2,
-            provedor=Pagamento.Provedor.MANUAL,
+            provedor="manual",
             status=Pagamento.Status.APROVADO,
             valor=arquivo.preco,
         )
@@ -147,28 +145,6 @@ class TestPedidoRevogarAcesso:
 
         assert ArquivoUsuario.objects.filter(usuario=usuario, arquivo=arquivo).exists()
 
-    def test_preserva_acesso_se_outro_pedido_aprovado_da_o_modulo_via_pacote(self):
-        usuario = UsuarioFactory()
-        modulo = ModuloFactory()
-        pacote = Pacote.objects.create(nome="Pacote X", descricao="desc")
-        PacoteModulo.objects.create(pacote=pacote, modulo=modulo)
-        pedido_1 = Pedido.objects.create(usuario=usuario)
-        pedido_2 = Pedido.objects.create(usuario=usuario)
-        PedidoItem.objects.create(pedido=pedido_1, modulo=modulo, preco=modulo.preco)
-        PedidoItem.objects.create(pedido=pedido_2, pacote=pacote, preco=pacote.preco)
-        Pagamento.objects.create(
-            pedido=pedido_2,
-            provedor=Pagamento.Provedor.MANUAL,
-            status=Pagamento.Status.APROVADO,
-            valor=pacote.preco,
-        )
-        pedido_1.conceder_acesso()
-        pedido_2.conceder_acesso()
-
-        pedido_1.revogar_acesso()
-
-        assert ModuloUsuario.objects.filter(usuario=usuario, modulo=modulo).exists()
-
     def test_revoga_se_outro_pedido_do_mesmo_modulo_nao_esta_aprovado(self):
         usuario = UsuarioFactory()
         modulo = ModuloFactory()
@@ -178,7 +154,7 @@ class TestPedidoRevogarAcesso:
         PedidoItem.objects.create(pedido=pedido_2, modulo=modulo, preco=modulo.preco)
         Pagamento.objects.create(
             pedido=pedido_2,
-            provedor=Pagamento.Provedor.MANUAL,
+            provedor="manual",
             status=Pagamento.Status.PENDENTE,
             valor=modulo.preco,
         )

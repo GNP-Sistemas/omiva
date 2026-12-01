@@ -18,7 +18,6 @@ from django.db.models import Subquery
 from omiva.conteudos.models import AulaUsuario
 from omiva.conteudos.models import Modulo
 from omiva.conteudos.models import ModuloUsuario
-from omiva.conteudos.models import PacoteUsuario
 from omiva.conteudos.models import Progresso
 from omiva.conteudos.progresso import anotar_progresso_modulos
 from omiva.vendas.models import Pedido
@@ -46,7 +45,6 @@ class ResumoProgresso:
     aulas_liberadas: int
     aulas_concluidas: int
     modulos: int
-    pacotes: int
 
     @property
     def percentual_concluido(self) -> int:
@@ -71,7 +69,6 @@ def resumo_progresso(usuario: Usuario) -> ResumoProgresso:
             aula__in=aulas_liberadas.values("aula"),
         ).count(),
         modulos=ModuloUsuario.objects.filter(usuario=usuario).count(),
-        pacotes=PacoteUsuario.objects.filter(usuario=usuario).count(),
     )
 
 

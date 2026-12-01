@@ -27,19 +27,9 @@
     {% translate "Ver todos os módulos" as rotulo_ver_todos %}
     {% include "paginas/_vitrine.html" with id="vitrine-modulos-em-alta" icone="bi-fire" produtos=modulos_em_alta tipo_ver_todos="modulo" selo=selo_em_alta selo_icone="bi-fire" %}
   {% endif %}
-  {% if modulos_em_promocao %}
-    {% translate "Módulos em promoção" as titulo_secao %}
-    {% translate "Ver todos os módulos" as rotulo_ver_todos %}
-    {% include "paginas/_vitrine.html" with id="vitrine-modulos-em-promocao" icone="bi-percent" produtos=modulos_em_promocao tipo_ver_todos="modulo" %}
-  {% endif %}
   {% if arquivos_disponiveis %}
     {% translate "Arquivos" as titulo_secao %}
     {% translate "Ver todos" as rotulo_ver_todos %}
     {% include "paginas/_vitrine.html" with id="vitrine-arquivos" icone="bi-file-earmark-spreadsheet-fill" produtos=arquivos_disponiveis tipo_ver_todos="arquivo" %}
-  {% endif %}
-  {% if pacotes_disponiveis %}
-    {% translate "Pacotes" as titulo_secao %}
-    {% translate "Ver todos" as rotulo_ver_todos %}
-    {% include "paginas/_vitrine.html" with id="vitrine-pacotes" icone="bi-box-seam-fill" produtos=pacotes_disponiveis tipo_ver_todos="pacote" %}
   {% endif %}
 {% endblock content %}

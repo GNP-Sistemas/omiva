@@ -24,8 +24,6 @@
         <tr>
           <th>{% translate "Item" %}</th>
           <th>{% translate "Preço" %}</th>
-          <th>{% translate "Descontos" %}</th>
-          <th>{% translate "Acréscimos" %}</th>
         </tr>
       </thead>
       <tbody>
@@ -33,12 +31,6 @@
           <tr>
             <td>{{ item.produto }}</td>
             <td>R$ {{ item.preco }}</td>
-            <td>
-              {% for desconto in item.descontos.all %}R$ {{ desconto.valor }}{% if not forloop.last %}, {% endif %}{% endfor %}
-            </td>
-            <td>
-              {% for acrescimo in item.acrescimos.all %}R$ {{ acrescimo.valor }}{% if not forloop.last %}, {% endif %}{% endfor %}
-            </td>
           </tr>
         {% endfor %}
       </tbody>
@@ -48,7 +40,7 @@
     <ul class="list-unstyled mb-3">
       {% for desconto in pedido.descontos.all %}
         <li class="text-success">
-          <i class="bi bi-tag-fill me-1"></i>{{ desconto.origem }} − R$ {{ desconto.valor }}
+          <i class="bi bi-tag-fill me-1"></i>{{ desconto.cupom }} − R$ {{ desconto.valor }}
         </li>
       {% endfor %}
     </ul>
@@ -93,7 +85,7 @@
       {% else %}
         {% translate "O prazo para pagar este pedido terminou." %}
       {% endif %}
-      {% translate "Para comprar, adicione os itens ao carrinho e finalize a compra de novo, com os preços atuais." %}
+      {% translate "Para comprar, faça uma nova compra, com os preços atuais." %}
     </div>
   {% elif not tem_pagamento_aprovado %}
     <div class="d-flex justify-content-end align-items-center gap-3 mb-4">
@@ -115,7 +107,7 @@
     <ul class="list-group mb-4">
       {% for pagamento in pedido.pagamentos.all %}
         <li class="list-group-item d-flex justify-content-between">
-          <span>{{ pagamento.get_provedor_display }}</span>
+          <span>{{ pagamento.provedor }}</span>
           <span class="badge bg-light text-dark border">{{ pagamento.get_status_display }}</span>
           <span class="text-muted small">{{ pagamento.data_atualizacao }}</span>
         </li>

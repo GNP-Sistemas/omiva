@@ -21,11 +21,6 @@ from omiva.conteudos.views import ModuloCriarView
 from omiva.conteudos.views import ModuloDetalharView
 from omiva.conteudos.views import ModuloExcluirView
 from omiva.conteudos.views import ModuloListarAdminView
-from omiva.conteudos.views import PacoteAtualizarView
-from omiva.conteudos.views import PacoteCriarView
-from omiva.conteudos.views import PacoteDetalharView
-from omiva.conteudos.views import PacoteExcluirView
-from omiva.conteudos.views import PacoteListarAdminView
 from omiva.conteudos.views import arquivo_baixar
 from omiva.conteudos.views import playlist_hls
 
@@ -106,22 +101,5 @@ urlpatterns = [
         "arquivos/<int:pk>/excluir/",
         ArquivoExcluirView.as_view(),
         name="arquivo_excluir",
-    ),
-    path(
-        "pacotes/listar/",
-        PacoteListarAdminView.as_view(),
-        name="pacote_listar_admin",
-    ),
-    path("pacotes/criar/", PacoteCriarView.as_view(), name="pacote_criar"),
-    path("pacotes/<int:pk>/", PacoteDetalharView.as_view(), name="pacote_detalhar"),
-    path(
-        "pacotes/<int:pk>/editar/",
-        PacoteAtualizarView.as_view(),
-        name="pacote_atualizar",
-    ),
-    path(
-        "pacotes/<int:pk>/excluir/",
-        PacoteExcluirView.as_view(),
-        name="pacote_excluir",
     ),
 ]

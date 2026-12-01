@@ -279,7 +279,7 @@ class TestConferirAprovacao:
         assert resultado == Status.PENDENTE
 
     def test_cobranca_de_outro_ambiente_mantem_pendente(self, caplog):
-        """issue #201: metadata de outro ambiente na mesma conta da Stripe."""
+        """issue #201: metadata de outro ambiente na mesma conta do provedor."""
         pagamento = PagamentoFactory()
         metadata = {**valor_cobrado_de(pagamento).metadata, "ambiente": "outro"}
 
@@ -361,7 +361,7 @@ class TestRegistrarIdTransacao:
 
 class TestChaveIdempotencia:
     def test_inclui_prefixo_pk_e_operacao(self):
-        with override_settings(STRIPE_IDEMPOTENCY_PREFIX="staging"):
+        with override_settings(PAGAMENTOS_IDEMPOTENCY_PREFIX="staging"):
             pagamento = PagamentoFactory()
 
             assert (
@@ -374,9 +374,9 @@ class TestChaveIdempotencia:
         idempotency key."""
         pagamento = PagamentoFactory()
 
-        with override_settings(STRIPE_IDEMPOTENCY_PREFIX="producao"):
+        with override_settings(PAGAMENTOS_IDEMPOTENCY_PREFIX="producao"):
             chave_producao = chave_idempotencia(pagamento, "refund-total")
-        with override_settings(STRIPE_IDEMPOTENCY_PREFIX="staging"):
+        with override_settings(PAGAMENTOS_IDEMPOTENCY_PREFIX="staging"):
             chave_staging = chave_idempotencia(pagamento, "refund-total")
 
         assert chave_producao != chave_staging

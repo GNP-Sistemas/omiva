@@ -56,7 +56,6 @@ class TestLogin:
         assert 'name="password"' in conteudo
         assert reverse("account_reset_password") in conteudo
         assert reverse("account_signup") in conteudo
-        assert "carrinhoModal" not in conteudo
 
     def test_senha_errada_mostra_erro_e_nao_devolve_a_senha(self, client, aluno):
         response = client.post(

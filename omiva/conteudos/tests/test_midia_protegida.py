@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import importlib
 import posixpath
 import re
 import time
@@ -21,7 +20,6 @@ from django.urls import reverse
 
 from omiva.conteudos import midia_protegida
 from omiva.conteudos import tasks
-from omiva.conteudos.models import Arquivo
 from omiva.conteudos.models import AulaUsuario
 from omiva.conteudos.models import Video
 from omiva.conteudos.storage import storage_midia_protegida
@@ -602,40 +600,6 @@ class TestAulaAtualizarViewVideo:
         assert not diretorio_antigo.exists()
 
 
-@pytest.mark.django_db(transaction=True)
-class TestMigracaoUmVideoPorAula:
-    ANTES = [("conteudos", "0014_remove_valido_ate")]
-    DEPOIS = [("conteudos", "0016_video_aula_onetoone")]
-
-    def test_mantem_o_video_mais_recente_e_apaga_a_midia_dos_outros(self, migrar):
-        apps = migrar(self.ANTES)
-        Modulo = apps.get_model("conteudos", "Modulo")
-        Aula = apps.get_model("conteudos", "Aula")
-        VideoAntigo = apps.get_model("conteudos", "Video")
-        modulo = Modulo.objects.create(nome="M", slug="m", descricao="x")
-        aula = Aula.objects.create(modulo=modulo, nome="A", slug="a", descricao="x")
-        outra_aula = Aula.objects.create(
-            modulo=modulo, nome="B", slug="b", descricao="x"
-        )
-        storage = storage_midia_protegida()
-        nomes = {}
-        for rotulo, dono in (("velho", aula), ("novo", aula), ("unico", outra_aula)):
-            nome = storage.save(f"videos/{rotulo}/original.mp4", ContentFile(b"mp4"))
-            nomes[rotulo] = nome
-            VideoAntigo.objects.create(aula=dono, nome=rotulo, video_url=nome)
-
-        apps = migrar(self.DEPOIS)
-
-        Video_ = apps.get_model("conteudos", "Video")
-        assert sorted(Video_.objects.values_list("nome", flat=True)) == [
-            "novo",
-            "unico",
-        ]
-        assert not storage.exists(nomes["velho"])
-        assert storage.exists(nomes["novo"])
-        assert storage.exists(nomes["unico"])
-
-
 class TestAulaCriarViewVideo:
     def test_video_enviado_na_criacao_e_salvo(self, admin_client):
         modulo = ModuloFactory()
@@ -655,39 +619,6 @@ class TestAulaCriarViewVideo:
         assert response.status_code == HTTPStatus.FOUND
         video = Video.objects.get(aula__nome="Aula com vídeo")
         assert video.status_hls == Video.StatusHLS.PENDENTE
-
-
-class TestMigracaoMidia:
-    def test_move_arquivos_de_media_root_para_o_storage_protegido(self, settings):
-        migracao = importlib.import_module(
-            "omiva.conteudos.migrations.0012_mover_midia_para_storage_protegido"
-        )
-        arquivo = ArquivoFactory()
-        antigo = default_storage.save("None/arquivos/apostila.pdf", ContentFile(b"a"))
-        Arquivo.objects.filter(pk=arquivo.pk).update(arquivo_url=antigo)
-
-        migracao._mover(
-            Arquivo, "arquivo_url", migracao.gerar_caminho_midia_protegida_arquivo
-        )
-
-        arquivo.refresh_from_db()
-        assert re.fullmatch(r"arquivos/[0-9a-f]{32}\.pdf", arquivo.arquivo_url.name)
-        assert storage_midia_protegida().open(arquivo.arquivo_url.name).read() == b"a"
-        assert not default_storage.exists(antigo)
-
-    def test_arquivo_ja_movido_nao_e_tocado(self):
-        migracao = importlib.import_module(
-            "omiva.conteudos.migrations.0012_mover_midia_para_storage_protegido"
-        )
-        arquivo = ArquivoFactory()
-        nome = arquivo.arquivo_url.name
-
-        migracao._mover(
-            Arquivo, "arquivo_url", migracao.gerar_caminho_midia_protegida_arquivo
-        )
-
-        arquivo.refresh_from_db()
-        assert arquivo.arquivo_url.name == nome
 
 
 class TestComandoGerarHlsPendentes:

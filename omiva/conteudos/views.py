@@ -14,12 +14,10 @@ from django.contrib.auth.mixins import PermissionRequiredMixin
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.utils.decorators import method_decorator
 from django.utils.text import slugify
-from omiva.conteudos.acesso import posse_do_pacote
 from omiva.conteudos.mixins import ModuloUsuarioLiberadoMixin
 from omiva.conteudos.mixins import ProdutoDetalharMixin
 from omiva.conteudos.mixins import AulaUsuarioLiberadoMixin
 
-from django.db.models import ProtectedError
 from django.shortcuts import get_object_or_404
 from django.shortcuts import redirect
 from django.urls import reverse
@@ -36,7 +34,6 @@ from django_ratelimit.decorators import ratelimit
 from omiva.conteudos.forms import ArquivoForm
 from omiva.conteudos.forms import AulaForm
 from omiva.conteudos.forms import ModuloForm
-from omiva.conteudos.forms import PacoteForm
 from omiva.conteudos.midia_protegida import assinar_url
 from omiva.conteudos.midia_protegida import pode_assistir_aula
 from omiva.conteudos.midia_protegida import pode_baixar_arquivo
@@ -50,7 +47,6 @@ from omiva.conteudos.models import AulaUsuario
 from omiva.conteudos.models import Modulo
 from omiva.conteudos.models import ModuloArquivo
 from omiva.conteudos.models import ModuloUsuario
-from omiva.conteudos.models import Pacote
 from omiva.conteudos.models import Progresso
 from omiva.conteudos.progresso import anotar_progresso_aulas
 from omiva.conteudos.progresso import anotar_progresso_modulos
@@ -85,7 +81,7 @@ class ModuloListarAdminView(PermissionRequiredMixin, ListView):
 
 
 class ModuloDetalharView(ProdutoDetalharMixin, DetailView):
-    queryset = Modulo.objects.com_promocao()
+    model = Modulo
     template_name = "conteudos/modulo_detalhar.html"
     context_object_name = "modulo"
 
@@ -115,7 +111,7 @@ class ArquivoDetalharView(ProdutoDetalharMixin, DetailView):
     nunca vai para o HTML: quem pode baixar recebe o link estável
     `conteudos:arquivo_baixar`, que confere a posse a cada clique."""
 
-    queryset = Arquivo.objects.com_promocao()
+    model = Arquivo
     template_name = "conteudos/arquivo_detalhar.html"
     context_object_name = "arquivo"
 
@@ -125,37 +121,6 @@ class ArquivoDetalharView(ProdutoDetalharMixin, DetailView):
             {
                 "possui_arquivo": pode_baixar_arquivo(self.request.user, self.object),
                 "modulos": self.object.modulos.a_venda().order_by("nome"),
-                "pacotes": self.object.pacotes.a_venda().order_by("nome"),
-            }
-        )
-        return context
-
-
-class PacoteDetalharView(ProdutoDetalharMixin, DetailView):
-    """Página pública do pacote (issue #248). Cada item vira link só se tiver
-    página visível para o usuário (à venda ou já possuído); os que ele já tem
-    ganham um selo, e quem já tem tudo não vê a compra."""
-
-    queryset = Pacote.objects.com_promocao()
-    template_name = "conteudos/pacote_detalhar.html"
-    context_object_name = "pacote"
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        modulos = list(self.object.modulos.order_by("nome"))
-        arquivos = list(self.object.arquivos.order_by("nome"))
-        modulos_pks, arquivos_pks, possui_pacote = posse_do_pacote(
-            self.request.user, self.object, modulos, arquivos
-        )
-        for itens, possuidos in ((modulos, modulos_pks), (arquivos, arquivos_pks)):
-            for item in itens:
-                item.possuido = item.pk in possuidos
-                item.com_pagina = item.a_venda or item.possuido
-        context.update(
-            {
-                "modulos": modulos,
-                "arquivos": arquivos,
-                "possui_pacote": possui_pacote,
             }
         )
         return context
@@ -239,7 +204,7 @@ class ModuloExcluirView(PermissionRequiredMixin, MensagemSucessoMixin, DeleteVie
 
 class MeusConteudosView(LoginRequiredMixin, TemplateView):
     """Tudo o que o usuário possui: módulos, aulas (agrupadas por módulo) e
-    arquivos liberados pelo ArquivoUsuario (compra avulsa ou via pacote).
+    arquivos liberados pelo ArquivoUsuario (compra avulsa).
     Material anexado a aula/módulo aparece dentro deles. Staff e superuser
     também só veem o que possuem; a visão completa fica no admin."""
 
@@ -522,85 +487,6 @@ class ArquivoExcluirView(
     def form_valid(self, form):
         self.object.arquivo_url.delete(save=False)
         return super().form_valid(form)
-
-
-class PacoteListarAdminView(LoginRequiredMixin, PermissionRequiredMixin, ListView):
-    model = Pacote
-    template_name = "conteudos/pacote_listar_admin.html"
-    context_object_name = "pacotes"
-    permission_required = ["conteudos.view_pacote"]
-
-    def get_queryset(self):
-        return Pacote.objects.prefetch_related("modulos", "arquivos").order_by("nome")
-
-
-class PacoteItensMixin:
-    """Sincroniza os módulos/arquivos escolhidos no PacoteForm com o pacote."""
-
-    def form_valid(self, form):
-        response = super().form_valid(form)
-        self.object.modulos.set(form.cleaned_data["modulos"])
-        self.object.arquivos.set(form.cleaned_data["arquivos"])
-        return response
-
-
-class PacoteCriarView(
-    LoginRequiredMixin,
-    PermissionRequiredMixin,
-    MensagemSucessoMixin,
-    MensagemFormInvalidoMixin,
-    PacoteItensMixin,
-    CreateView,
-):
-    model = Pacote
-    template_name = "conteudos/pacote_form.html"
-    form_class = PacoteForm
-    success_url = reverse_lazy("conteudos:pacote_listar_admin")
-    permission_required = ["conteudos.add_pacote"]
-    success_message = 'Pacote "%(objeto)s" criado com sucesso.'
-
-
-class PacoteAtualizarView(
-    LoginRequiredMixin,
-    PermissionRequiredMixin,
-    MensagemSucessoMixin,
-    MensagemFormInvalidoMixin,
-    PacoteItensMixin,
-    UpdateView,
-):
-    model = Pacote
-    template_name = "conteudos/pacote_form.html"
-    form_class = PacoteForm
-    success_url = reverse_lazy("conteudos:pacote_listar_admin")
-    permission_required = ["conteudos.change_pacote"]
-    success_message = 'Pacote "%(objeto)s" atualizado com sucesso.'
-
-    def get_initial(self):
-        initial = super().get_initial()
-        initial["modulos"] = self.object.modulos.all()
-        initial["arquivos"] = self.object.arquivos.all()
-        return initial
-
-
-class PacoteExcluirView(
-    LoginRequiredMixin, PermissionRequiredMixin, MensagemSucessoMixin, DeleteView
-):
-    model = Pacote
-    template_name = "conteudos/pacote_excluir.html"
-    success_url = reverse_lazy("conteudos:pacote_listar_admin")
-    permission_required = ["conteudos.delete_pacote"]
-    success_message = 'Pacote "%(objeto)s" excluído com sucesso.'
-
-    def form_valid(self, form):
-        try:
-            return super().form_valid(form)
-        except ProtectedError:
-            messages.error(
-                self.request,
-                "Este pacote já está em pedidos, carrinhos ou promoções e não "
-                "pode ser excluído. Desative-o para tirá-lo da venda.",
-            )
-            return redirect("conteudos:pacote_listar_admin")
 
 
 # Mídia protegida (issue #195) — ver omiva/conteudos/midia_protegida.py.

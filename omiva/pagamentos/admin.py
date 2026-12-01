@@ -127,8 +127,8 @@ class PagamentoAdmin(admin.ModelAdmin):
         if solicitados:
             self.message_user(
                 request,
-                f"Estorno solicitado para {solicitados} pagamento(s); o status será atualizado quando a "
-                "Stripe confirmar.",
+                f"Estorno solicitado para {solicitados} pagamento(s); o status será atualizado quando o "
+                "provedor confirmar.",
                 messages.SUCCESS,
             )
         return None

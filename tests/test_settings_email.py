@@ -20,10 +20,8 @@ ENV_PRODUCAO = {
     "DJANGO_EMAIL_HOST_PASSWORD": "senha",
     "DJANGO_DEFAULT_FROM_EMAIL": "noreply@exemplo.com",
     "DJANGO_DOMINIO": "cursos.exemplo.com.br",
-    "STRIPE_API_KEY": "x",
-    "STRIPE_PUBLIC_KEY": "x",
-    "STRIPE_WEBHOOK_SECRET": "x",
-    "STRIPE_IDEMPOTENCY_PREFIX": "teste",
+    "DJANGO_ALLOWED_HOSTS": "cursos.exemplo.com.br",
+    "PAGAMENTOS_IDEMPOTENCY_PREFIX": "teste",
 }
 
 

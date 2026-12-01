@@ -73,7 +73,7 @@ class TestCancelarPedidosVencidos:
         assert pedido.cancelado_em is None
 
     def test_cobranca_em_andamento_no_provedor_espera(self):
-        """Sessão aberta (a Stripe a expira no fim do prazo) ou boleto/pix
+        """Sessão aberta (o provedor a expira no fim do prazo) ou boleto/pix
         aguardando: o pedido só é cancelado depois que ela se resolver."""
         pedido = _pedido_criado_ha(hours=25)
         pendente = PagamentoFactory(pedido=pedido, id_externo="cs_aberta")

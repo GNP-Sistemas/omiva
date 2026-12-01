@@ -26,12 +26,11 @@ __all__ = [
     "obter_gateway",
 ]
 
-# Registro de provedores disponíveis. Adicionar um novo provedor (Pagar.me,
+# Registro de provedores disponíveis (chave = `PagamentoGateway.provedor`,
+# gravada em `Pagamento.provedor`). Adicionar um novo provedor (Pagar.me,
 # Mercado Pago, ...) é: implementar uma subclasse de PagamentoGateway e
-# adicionar uma entrada aqui — nada mais no app pagamentos precisa mudar.
-GATEWAYS = {
-    "stripe": "omiva.pagamentos.gateways.stripe_gateway.StripeGateway",
-}
+# adicionar uma entrada aqui. Vazio até o primeiro adaptador (#6/#8).
+GATEWAYS: dict[str, str] = {}
 
 
 def obter_gateway(provedor: str | None = None) -> PagamentoGateway:

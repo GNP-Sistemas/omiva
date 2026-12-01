@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from decimal import Decimal
 from http import HTTPStatus
 
 import pytest
@@ -30,13 +29,13 @@ class TestConfiguracaoSistema:
             "Aprenda no seu ritmo, com quem entende do assunto"
         )
         assert configuracao.home_subtitulo == (
-            "Módulos, arquivos e kits para você evoluir na carreira."
+            "Módulos e arquivos para você evoluir na carreira."
         )
         assert configuracao.rodape_descricao == (
             "Cursos online com aulas em vídeo, materiais de apoio e "
             "acompanhamento do seu progresso."
         )
-        assert configuracao.email_contato == "contato@mjcursos.com.br"
+        assert configuracao.email_contato == "contato@omiva.com.br"
         assert configuracao.rodape_direitos == "Todos os direitos reservados."
 
     @pytest.mark.parametrize("cor", ["#4c1d95", "#A1B2C3"])
@@ -65,7 +64,7 @@ class TestConfiguracaoVendas:
         assert configuracao.pk == 1
         assert configuracao.cupom_reserva_checkout_minutos == 30
         assert configuracao.cupom_reserva_pendente_horas == 24
-        assert configuracao.valor_minimo_pedido == Decimal("0.50")
+        assert configuracao.pedido_prazo_pagamento_horas == 24
 
     def test_nunca_existe_mais_de_um_registro(self):
         ConfiguracaoVendas.carregar()
@@ -93,7 +92,6 @@ class TestConfiguracaoVendasAdmin:
             {
                 "cupom_reserva_checkout_minutos": 15,
                 "cupom_reserva_pendente_horas": 72,
-                "valor_minimo_pedido": "20.00",
                 "pedido_prazo_pagamento_horas": 48,
             },
         )
@@ -101,22 +99,7 @@ class TestConfiguracaoVendasAdmin:
         configuracao = ConfiguracaoVendas.carregar()
         assert configuracao.cupom_reserva_checkout_minutos == 15
         assert configuracao.cupom_reserva_pendente_horas == 72
-        assert configuracao.valor_minimo_pedido == Decimal("20.00")
         assert configuracao.pedido_prazo_pagamento_horas == 48
-
-    def test_rejeita_valor_minimo_abaixo_do_piso_da_stripe(self, admin):
-        response = admin.post(
-            reverse("admin:core_configuracaovendas_changelist"),
-            {
-                "cupom_reserva_checkout_minutos": 30,
-                "cupom_reserva_pendente_horas": 24,
-                "valor_minimo_pedido": "0.49",
-                "pedido_prazo_pagamento_horas": 24,
-            },
-        )
-
-        assert response.status_code == HTTPStatus.OK
-        assert "valor_minimo_pedido" in response.context["adminform"].form.errors
 
     def test_rejeita_prazo_de_pagamento_zerado(self, admin):
         response = admin.post(
@@ -124,7 +107,6 @@ class TestConfiguracaoVendasAdmin:
             {
                 "cupom_reserva_checkout_minutos": 30,
                 "cupom_reserva_pendente_horas": 24,
-                "valor_minimo_pedido": "0.50",
                 "pedido_prazo_pagamento_horas": 0,
             },
         )
@@ -133,7 +115,7 @@ class TestConfiguracaoVendasAdmin:
         assert (
             "pedido_prazo_pagamento_horas" in response.context["adminform"].form.errors
         )
-        assert ConfiguracaoVendas.carregar().valor_minimo_pedido == Decimal("0.50")
+        assert ConfiguracaoVendas.carregar().pedido_prazo_pagamento_horas == 24
 
     def test_nao_permite_adicionar_outro_nem_apagar(self, admin):
         configuracao = ConfiguracaoVendas.carregar()
@@ -145,24 +127,3 @@ class TestConfiguracaoVendasAdmin:
 
         assert adicionar.status_code == HTTPStatus.FORBIDDEN
         assert apagar.status_code == HTTPStatus.FORBIDDEN
-
-
-@pytest.mark.django_db(transaction=True)
-class TestMigracaoNomeSistemaOmiva:
-    ANTES = [("core", "0007_configuracaoconteudos")]
-    DEPOIS = [("core", "0008_nome_sistema_omiva")]
-
-    @pytest.mark.parametrize(
-        ("nome_antes", "nome_depois"),
-        [("MJ Cursos", "Omiva"), ("Escola Nova", "Escola Nova")],
-    )
-    def test_so_troca_o_nome_padrao_antigo(self, migrar, nome_antes, nome_depois):
-        apps = migrar(self.ANTES)
-        apps.get_model("core", "ConfiguracaoSistema").objects.update_or_create(
-            pk=1, defaults={"nome_sistema": nome_antes}
-        )
-
-        apps = migrar(self.DEPOIS)
-
-        configuracao = apps.get_model("core", "ConfiguracaoSistema").objects.get(pk=1)
-        assert configuracao.nome_sistema == nome_depois

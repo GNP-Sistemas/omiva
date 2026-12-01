@@ -1,9 +1,9 @@
 from django.db import migrations
 from django.utils import timezone
 
-# Agenda inicial das reconciliações no django-celery-beat. Depois de criadas,
-# os intervalos são ajustados pelo admin (Periodic tasks) e o beat aplica a
-# mudança sem reiniciar.
+# Agenda inicial das tarefas periódicas de pagamentos no django-celery-beat.
+# Depois de criadas, os intervalos são ajustados no painel de configurações
+# (ver pagamentos/configuracoes.py) e o beat aplica a mudança sem reiniciar.
 AGENDA = [
     # Pagamentos PENDENTE cujo webhook não chegou: consulta o provedor e
     # corrige o status (ver pagamentos/services.py).
@@ -13,25 +13,21 @@ AGENDA = [
         5,
     ),
     # Pagamentos APROVADO/EM_DISPUTA cujo webhook de estorno/disputa se
-    # perdeu (refund.*, charge.dispute.*): consulta refunds.list/disputes.list
-    # por Pagamento numa janela de 120 dias (prazo típico de chargeback) e
-    # corrige o status. Rede de segurança completa; roda 1x/dia por ser uma
-    # consulta por Pagamento (mais cara que a de baixo).
+    # perdeu: consulta o provedor por Pagamento numa janela de 120 dias
+    # (prazo típico de chargeback). Roda 1x/dia por ser uma consulta por
+    # Pagamento.
     (
         "pagamentos-reconciliar-estornos-disputas",
         "omiva.pagamentos.tasks.reconciliar_estornos_disputas",
         24 * 60,
     ),
-    # Mesmo objetivo, mais barata: busca em lote os eventos de estorno/disputa
-    # que a Stripe não conseguiu entregar (events.list com
-    # delivery_success=False) e reprocessa pelo caminho do webhook. Roda com
-    # mais frequência para pegar webhooks recém-perdidos sem esperar o ciclo
-    # diário, mas a API de eventos da Stripe só cobre os últimos 30 dias —
-    # não substitui a tarefa acima.
+    # Pedidos que venceram o prazo de pagamento sem serem pagos. Um pedido
+    # vencido já é recusado no "Pagar agora" antes de a task passar; ela só
+    # registra o cancelamento e libera o cupom.
     (
-        "pagamentos-reconciliar-eventos-nao-entregues",
-        "omiva.pagamentos.tasks.reconciliar_eventos_nao_entregues",
-        4 * 60,
+        "pagamentos-cancelar-pedidos-vencidos",
+        "omiva.pagamentos.tasks.cancelar_pedidos_vencidos",
+        10,
     ),
 ]
 
@@ -67,7 +63,7 @@ def _avisar_beat(PeriodicTasks):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("pagamentos", "0005_pagamento_id_transacao_externo_estornar"),
+        ("pagamentos", "0001_initial"),
         ("django_celery_beat", "0019_alter_periodictasks_options"),
     ]
 

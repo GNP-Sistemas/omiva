@@ -11,16 +11,12 @@ from django.test.utils import CaptureQueriesContext
 
 from omiva.conteudos.models import Arquivo
 from omiva.conteudos.models import Modulo
-from omiva.conteudos.models import Pacote
 from omiva.conteudos.tests.factories import ArquivoFactory
 from omiva.conteudos.tests.factories import ModuloFactory
-from omiva.conteudos.tests.factories import PacoteFactory
 from omiva.core.models import ConfiguracaoSistema
 from omiva.paginas.views import LIMITE_SUGESTOES
 from omiva.paginas.views import LIMITE_VITRINE_HOME
 from omiva.paginas.views import CatalogoView
-from omiva.vendas.models import Promocao
-from omiva.vendas.models import PromocaoItem
 
 pytestmark = pytest.mark.django_db
 
@@ -42,39 +38,13 @@ class TestHomePageView:
         assert list(response.context["arquivos_disponiveis"]) == []
         assert b"Descri\xc3\xa7\xc3\xa3o breve do arquivo" not in response.content
 
-    def test_home_exibe_preco_promocional_do_arquivo(self, client):
-        arquivo = ArquivoFactory(disponivel_avulso=True, preco=100)
-        promocao = Promocao.objects.create(
-            nome="Promo", ativo=True, tipo="percentual", valor=10
-        )
-        PromocaoItem.objects.create(promocao=promocao, arquivo=arquivo)
+    def test_home_exibe_preco_do_arquivo(self, client):
+        ArquivoFactory(disponivel_avulso=True, preco=100)
 
         response = client.get(reverse("paginas:home"))
 
-        assert response.status_code == 200
-        conteudo = response.content.decode()
-        assert "Promoção" in conteudo
-        assert "R$ 90,00" in conteudo
-
-    def test_lista_apenas_pacotes_ativos(self, client):
-        ativo = PacoteFactory(nome="Pacote ativo", ativo=True, preco=150)
-        ativo.modulos.add(ModuloFactory(nome="Módulo incluso"))
-        PacoteFactory(nome="Pacote inativo", ativo=False)
-
-        response = client.get(reverse("paginas:home"))
-
-        assert list(response.context["pacotes_disponiveis"]) == [ativo]
-        conteudo = response.content.decode()
-        assert "Pacote ativo" in conteudo
-        assert "Módulo incluso" in conteudo
-        assert "R$ 150,00" in conteudo
-        assert ativo.get_absolute_url() in conteudo
-        assert "Pacote inativo" not in conteudo
-
-    def test_home_sem_pacotes_nao_exibe_secao(self, client):
-        response = client.get(reverse("paginas:home"))
-
-        assert "vitrine-pacotes" not in response.content.decode()
+        assert response.status_code == HTTPStatus.OK
+        assert "R$ 100,00" in response.content.decode()
 
     def test_footer_usa_nome_do_sistema(self, client):
         configuracao = ConfiguracaoSistema.carregar()
@@ -86,23 +56,6 @@ class TestHomePageView:
         conteudo = response.content.decode()
         assert "Omiva" not in conteudo
         assert conteudo.count("Escola Nova") >= 3  # título, navbar e footer
-
-    def test_card_de_modulo_em_promocao_leva_ao_modulo(self, client):
-        modulo = ModuloFactory(preco=200)
-        promocao = Promocao.objects.create(
-            nome="Promo", ativo=True, tipo="fixo", valor=50
-        )
-        PromocaoItem.objects.create(promocao=promocao, modulo=modulo)
-
-        response = client.get(reverse("paginas:home"))
-
-        conteudo = response.content.decode()
-        assert list(response.context["modulos_em_promocao"]) == [modulo]
-        assert "-30%" not in conteudo
-        assert "R$ 150,00" in conteudo
-        assert (
-            reverse("conteudos:modulo_detalhar", kwargs={"pk": modulo.pk}) in conteudo
-        )
 
 
 def _produtos_a_venda():
@@ -116,15 +69,12 @@ def _produtos_a_venda():
         "arquivo": ArquivoFactory(
             nome="Matemática exercícios", disponivel_avulso=True, preco=20
         ),
-        "pacote": PacoteFactory(nome="Pacote Matemática", descricao="Tudo.", preco=150),
         "fora_de_venda": [
             ModuloFactory(nome="Matemática inativa", ativo=False, preco=100),
             ModuloFactory(nome="Matemática sem preço", preco=0),
             ArquivoFactory(
                 nome="Matemática não avulso", disponivel_avulso=False, preco=20
             ),
-            PacoteFactory(nome="Matemática pacote inativo", ativo=False, preco=50),
-            PacoteFactory(nome="Matemática pacote sem preço", preco=0),
         ],
     }
 
@@ -169,7 +119,6 @@ class TestGetAbsoluteUrl:
         [
             (ModuloFactory, "modulo"),
             (ArquivoFactory, "arquivo"),
-            (PacoteFactory, "pacote"),
         ],
     )
     def test_leva_a_pagina_de_detalhe(self, factory, tipo):
@@ -183,7 +132,7 @@ class TestGetAbsoluteUrl:
 class TestCatalogoView:
     url = reverse_lazy("paginas:catalogo")
 
-    def test_sem_filtro_lista_os_tres_tipos_a_venda(self, client):
+    def test_sem_filtro_lista_os_dois_tipos_a_venda(self, client):
         produtos = _produtos_a_venda()
 
         response = client.get(self.url)
@@ -192,10 +141,9 @@ class TestCatalogoView:
         assert set(response.context["produtos"]) == {
             produtos["modulo"],
             produtos["arquivo"],
-            produtos["pacote"],
         }
 
-    @pytest.mark.parametrize("tipo", ["modulo", "arquivo", "pacote"])
+    @pytest.mark.parametrize("tipo", ["modulo", "arquivo"])
     def test_filtra_por_tipo_com_e_sem_termo(self, client, tipo):
         produtos = _produtos_a_venda()
 
@@ -206,7 +154,7 @@ class TestCatalogoView:
         assert list(com_termo.context["produtos"]) == [produtos[tipo]]
         assert com_termo.context["tipo"] == tipo
 
-    def test_busca_sem_acento_acha_os_tres_tipos(self, client):
+    def test_busca_sem_acento_acha_os_dois_tipos(self, client):
         produtos = _produtos_a_venda()
         ModuloFactory(nome="Português", descricao="Gramática.", preco=100)
 
@@ -215,7 +163,6 @@ class TestCatalogoView:
         assert set(response.context["produtos"]) == {
             produtos["modulo"],
             produtos["arquivo"],
-            produtos["pacote"],
         }
 
     def test_nunca_mostra_produto_fora_de_venda(self, client):
@@ -232,23 +179,16 @@ class TestCatalogoView:
         response = client.get(self.url, {"tipo": "aula"})
 
         assert response.context["tipo"] is None
-        assert len(response.context["produtos"]) == 3
+        assert len(response.context["produtos"]) == 2
 
-    def test_cards_mostram_promocao_e_levam_ao_detalhe(self, client):
+    def test_cards_mostram_preco_e_levam_ao_detalhe(self, client):
         produtos = _produtos_a_venda()
-        promocao = Promocao.objects.create(
-            nome="Promo", ativo=True, tipo="percentual", valor=10
-        )
-        PromocaoItem.objects.create(promocao=promocao, modulo=produtos["modulo"])
 
         conteudo = client.get(self.url).content.decode()
 
-        assert "R$ 90,00" in conteudo
-        for tipo in ("modulo", "arquivo", "pacote"):
+        assert "R$ 100,00" in conteudo
+        for tipo in ("modulo", "arquivo"):
             assert f'href="{produtos[tipo].get_absolute_url()}"' in conteudo
-        assert "carrinho_item_adicionar" not in conteudo
-        assert 'name="arquivo_id"' not in conteudo
-        assert 'name="pacote_id"' not in conteudo
 
     def test_pagina_os_resultados(self, client):
         for i in range(CatalogoView.paginate_by + 1):
@@ -269,9 +209,7 @@ class TestCatalogoView:
         poucos = len(consultas)
 
         for i in range(5):
-            modulo = ModuloFactory(nome=f"Extra {i}", descricao="x", preco=10)
-            pacote = PacoteFactory(nome=f"Pacote extra {i}", descricao="x", preco=10)
-            pacote.modulos.add(modulo)
+            ModuloFactory(nome=f"Extra {i}", descricao="x", preco=10)
             ArquivoFactory(nome=f"Arquivo extra {i}", disponivel_avulso=True, preco=5)
 
         with django_assert_max_num_queries(poucos):
@@ -287,7 +225,7 @@ class TestCatalogoView:
 class TestCatalogoSugestoesView:
     url = reverse_lazy("paginas:catalogo_sugestoes")
 
-    def test_sugere_os_tres_tipos_a_venda_sem_acento(self, client):
+    def test_sugere_os_dois_tipos_a_venda_sem_acento(self, client):
         produtos = _produtos_a_venda()
 
         response = client.get(self.url, {"q": "matematica"})
@@ -297,7 +235,6 @@ class TestCatalogoSugestoesView:
         assert {s["nome"] for s in sugestoes} == {
             produtos["modulo"].nome,
             produtos["arquivo"].nome,
-            produtos["pacote"].nome,
         }
 
     def test_formato_da_sugestao(self, client):
@@ -314,17 +251,6 @@ class TestCatalogoSugestoesView:
                 "preco": "R$ 100,00",
             }
         ]
-
-    def test_preco_da_sugestao_considera_promocao(self, client):
-        arquivo = ArquivoFactory(nome="Geometria", disponivel_avulso=True, preco=100)
-        promocao = Promocao.objects.create(
-            nome="Promo", ativo=True, tipo="percentual", valor=10
-        )
-        PromocaoItem.objects.create(promocao=promocao, arquivo=arquivo)
-
-        sugestoes = client.get(self.url, {"q": "geo"}).json()["sugestoes"]
-
-        assert sugestoes[0]["preco"] == "R$ 90,00"
 
     def test_olha_so_o_nome(self, client):
         ModuloFactory(nome="Álgebra", descricao="Usa geometria.", preco=100)
@@ -381,18 +307,6 @@ class TestBuscaNaHome:
         )
         assert "paginas/js/busca.js" in conteudo
 
-    def test_card_em_alta_mostra_preco_promocional(self, client):
-        modulo = ModuloFactory(em_alta=True, preco=200)
-        promocao = Promocao.objects.create(
-            nome="Promo", ativo=True, tipo="fixo", valor=50
-        )
-        PromocaoItem.objects.create(promocao=promocao, modulo=modulo)
-
-        response = client.get(reverse("paginas:home"))
-
-        assert list(response.context["modulos_em_alta"]) == [modulo]
-        assert response.content.decode().count("R$ 150,00") == 2  # alta e promoção
-
 
 class TestVitrinesDaHome:
     """Issue #247: as seções da home são faixas com rolagem horizontal, com
@@ -405,32 +319,25 @@ class TestVitrinesDaHome:
         for i in range(inicio, inicio + quantidade):
             ModuloFactory(nome=f"Módulo {i:02}", descricao="x", preco=10, em_alta=True)
             ArquivoFactory(nome=f"Arquivo {i:02}", disponivel_avulso=True, preco=5)
-            PacoteFactory(nome=f"Pacote {i:02}", descricao="x", preco=20)
 
     def test_cada_secao_mostra_ate_o_limite_em_ordem_alfabetica(self, client):
         self._produtos(LIMITE_VITRINE_HOME + 2)
 
         response = client.get(self.url)
 
-        for chave in ("modulos_em_alta", "arquivos_disponiveis", "pacotes_disponiveis"):
+        for chave in ("modulos_em_alta", "arquivos_disponiveis"):
             nomes = [p.nome for p in response.context[chave]]
             assert len(nomes) == LIMITE_VITRINE_HOME
             assert nomes == sorted(nomes)
 
     def test_ver_todos_leva_ao_catalogo_filtrado(self, client):
         self._produtos(1)
-        modulo = Modulo.objects.get()
-        promocao = Promocao.objects.create(
-            nome="Promo", ativo=True, tipo="fixo", valor=1
-        )
-        PromocaoItem.objects.create(promocao=promocao, modulo=modulo)
 
         conteudo = client.get(self.url).content.decode()
 
         catalogo = reverse("paginas:catalogo")
-        assert conteudo.count(f'href="{catalogo}?tipo=modulo"') == 2
+        assert f'href="{catalogo}?tipo=modulo"' in conteudo
         assert f'href="{catalogo}?tipo=arquivo"' in conteudo
-        assert f'href="{catalogo}?tipo=pacote"' in conteudo
 
     def test_faixa_sem_carousel_do_bootstrap_e_ids_ascii(self, client):
         self._produtos(1)
@@ -438,7 +345,7 @@ class TestVitrinesDaHome:
         conteudo = client.get(self.url).content.decode()
 
         assert "carousel" not in conteudo
-        for id_ in ("vitrine-modulos-em-alta", "vitrine-arquivos", "vitrine-pacotes"):
+        for id_ in ("vitrine-modulos-em-alta", "vitrine-arquivos"):
             assert f'id="{id_}"' in conteudo
         assert all(id_.isascii() for id_ in re.findall(r'id="([^"]*)"', conteudo))
 
@@ -451,7 +358,7 @@ class TestVitrinesDaHome:
         setas = re.findall(
             r"<button[^>]*data-vitrine-(?:anterior|proximo)[^>]*>", conteudo
         )
-        assert len(setas) == 6  # três seções
+        assert len(setas) == 4  # duas seções
         assert all(" hidden" in seta for seta in setas)
 
     def test_selo_em_alta_so_na_secao_em_alta(self, client):
@@ -470,7 +377,6 @@ class TestVitrinesDaHome:
         poucos = len(consultas)
 
         self._produtos(6, inicio=1)
-        Pacote.objects.first().modulos.add(*Modulo.objects.all()[:3])
 
         with django_assert_max_num_queries(poucos):
             client.get(self.url)

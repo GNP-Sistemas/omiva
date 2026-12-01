@@ -1,5 +1,3 @@
-from decimal import Decimal
-
 from django.core.validators import MaxValueValidator
 from django.core.validators import MinValueValidator
 from django.core.validators import RegexValidator
@@ -85,7 +83,7 @@ class ConfiguracaoSistema(ConfiguracaoSingleton):
     )
     home_subtitulo = models.CharField(
         max_length=255,
-        default="Módulos, arquivos e kits para você evoluir na carreira.",
+        default="Módulos e arquivos para você evoluir na carreira.",
         verbose_name="Subtítulo da página inicial",
     )
     rodape_descricao = models.TextField(
@@ -96,7 +94,7 @@ class ConfiguracaoSistema(ConfiguracaoSingleton):
         verbose_name="Descrição no rodapé",
     )
     email_contato = models.EmailField(
-        default="contato@mjcursos.com.br",
+        default="contato@omiva.com.br",
         verbose_name="E-mail de contato",
         help_text="Exibido na coluna Contato do rodapé.",
     )
@@ -125,8 +123,6 @@ class ConfiguracaoVendas(ConfiguracaoSingleton):
         cupom_reserva_pendente_horas (int): Por quanto tempo um pagamento
             PENDENTE (ex.: boleto/pix aguardando) continua reservando o uso
             do cupom.
-        valor_minimo_pedido (Decimal): Menor valor com que um pedido pode
-            ser finalizado e pago.
         pedido_prazo_pagamento_horas (int): Por quanto tempo, a partir do
             checkout, um pedido pode ser pago com os preços gravados nele.
             Vencido sem pagamento, é cancelado automaticamente.
@@ -149,20 +145,6 @@ class ConfiguracaoVendas(ConfiguracaoSingleton):
             "liberado para outros clientes."
         ),
     )
-    valor_minimo_pedido = models.DecimalField(
-        default=Decimal("0.50"),
-        max_digits=10,
-        decimal_places=2,
-        # Piso da Stripe para BRL: abaixo disso a cobrança é rejeitada e, em
-        # valor zero, o pedido poderia ser aprovado sem cobrança alguma.
-        validators=[MinValueValidator(Decimal("0.50"))],
-        verbose_name="Valor mínimo do pedido (R$)",
-        help_text=(
-            "Menor valor com que um pedido pode ser finalizado e pago. "
-            "Checado no checkout e de novo antes de criar a cobrança. Não "
-            "pode ser menor que R$ 0,50, o mínimo aceito pela Stripe."
-        ),
-    )
     pedido_prazo_pagamento_horas = models.PositiveIntegerField(
         default=24,
         validators=[MinValueValidator(1)],
@@ -171,7 +153,7 @@ class ConfiguracaoVendas(ConfiguracaoSingleton):
             "Tempo, a partir do fechamento do pedido, em que ele pode ser pago "
             "com os preços e descontos daquele momento. Vencido sem pagamento, "
             "o pedido é cancelado automaticamente e o cliente precisa refazer a "
-            "compra pelo carrinho, com os preços atuais."
+            "compra, com os preços atuais."
         ),
     )
 

@@ -7,13 +7,11 @@ from allauth.account.models import EmailAddress
 from allauth.mfa.models import Authenticator
 from django.utils import timezone
 
-from omiva.conteudos.models import PacoteUsuario
 from omiva.conteudos.models import Progresso
 from omiva.conteudos.progresso import marcar_concluida
 from omiva.conteudos.tests.factories import AulaUsuarioFactory
 from omiva.conteudos.tests.factories import ModuloFactory
 from omiva.conteudos.tests.factories import ModuloUsuarioFactory
-from omiva.conteudos.tests.factories import PacoteFactory
 from omiva.usuarios.perfil import LIMITE_CONTINUAR_ESTUDANDO
 from omiva.usuarios.perfil import LIMITE_PEDIDOS_RECENTES
 from omiva.usuarios.perfil import ResumoProgresso
@@ -31,7 +29,7 @@ pytestmark = pytest.mark.django_db
 
 class TestResumoProgresso:
     def test_usuario_sem_nada(self, user):
-        assert resumo_progresso(user) == ResumoProgresso(0, 0, 0, 0)
+        assert resumo_progresso(user) == ResumoProgresso(0, 0, 0)
         assert resumo_progresso(user).percentual_concluido == 0
 
     def test_conta_aulas_e_conclusoes(self, user):
@@ -52,20 +50,16 @@ class TestResumoProgresso:
 
         assert resumo_progresso(user).aulas_concluidas == 0
 
-    def test_conta_modulos_e_pacotes_do_usuario(self, user):
+    def test_conta_modulos_do_usuario(self, user):
         ModuloUsuarioFactory.create_batch(2, usuario=user)
-        PacoteUsuario.objects.create(usuario=user, pacote=PacoteFactory.create())
 
-        resumo = resumo_progresso(user)
-
-        assert resumo.modulos == 2
-        assert resumo.pacotes == 1
+        assert resumo_progresso(user).modulos == 2
 
     def test_nao_conta_dados_de_outro_usuario(self, user):
         AulaUsuarioFactory.create()
         ModuloUsuarioFactory.create()
 
-        assert resumo_progresso(user) == ResumoProgresso(0, 0, 0, 0)
+        assert resumo_progresso(user) == ResumoProgresso(0, 0, 0)
 
 
 class TestContinuarEstudando:

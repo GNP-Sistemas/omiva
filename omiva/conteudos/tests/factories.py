@@ -11,7 +11,6 @@ from omiva.conteudos.models import Aula
 from omiva.conteudos.models import AulaUsuario
 from omiva.conteudos.models import Modulo
 from omiva.conteudos.models import ModuloUsuario
-from omiva.conteudos.models import Pacote
 from omiva.conteudos.models import Video
 from omiva.usuarios.tests.factories import UsuarioFactory
 
@@ -72,11 +71,3 @@ class ArquivoUsuarioFactory(DjangoModelFactory):
 
     class Meta:
         model = ArquivoUsuario
-
-
-class PacoteFactory(DjangoModelFactory):
-    nome = factory.Sequence(lambda n: f"Pacote {n}")
-    descricao = factory.Faker("paragraph")
-
-    class Meta:
-        model = Pacote

@@ -14,7 +14,6 @@ MODELOS_CADASTRO = [
     ("conteudos:modulo_listar_admin", "conteudos:modulo_criar"),
     ("conteudos:arquivo_listar_admin", "conteudos:arquivo_criar"),
     ("vendas:cupom_listar_admin", "vendas:cupom_criar"),
-    ("vendas:promocao_listar_admin", "vendas:promocao_criar"),
 ]
 
 
@@ -31,7 +30,6 @@ class TestNavbarCadastros:
         for listar, criar in MODELOS_CADASTRO:
             assert _href(listar) in conteudo
             assert _href(criar) not in conteudo
-        assert _href("vendas:pedido_admin_criar") in conteudo
 
     def test_usuario_comum_nao_ve_menu_cadastros(self, client):
         client.force_login(UsuarioFactory())

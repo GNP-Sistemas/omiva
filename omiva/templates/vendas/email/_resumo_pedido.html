@@ -2,8 +2,7 @@
 
 {% comment %}
   Itens, descontos e total do pedido nos e-mails ao comprador. Recebe `pedido`.
-  O preço de cada item já vem com os descontos e acréscimos dele; os descontos
-  do pedido (cupom) aparecem em linhas próprias.
+  Os descontos do pedido (cupom) aparecem em linhas próprias.
 {% endcomment %}
 <table role="presentation"
        width="100%"
@@ -17,12 +16,12 @@
       <td align="right"
           style="padding:8px 0 8px 16px;
                  border-bottom:1px solid #e9ecef;
-                 white-space:nowrap">R$ {{ item.preco_final }}</td>
+                 white-space:nowrap">R$ {{ item.preco }}</td>
     </tr>
   {% endfor %}
   {% for desconto in pedido.descontos.all %}
     <tr>
-      <td style="padding:8px 0;color:#198754">{% translate "Desconto" %} ({{ desconto.origem }})</td>
+      <td style="padding:8px 0;color:#198754">{% translate "Desconto" %} ({{ desconto.cupom }})</td>
       <td align="right"
           style="padding:8px 0 8px 16px;
                  color:#198754;

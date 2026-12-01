@@ -119,12 +119,3 @@
   -webkit-line-clamp: 3;
   line-clamp: 3;
 }
-
-.home-card .price-old {
-  text-decoration: line-through;
-  font-size: 0.875rem;
-}
-
-.home-kit-includes {
-  font-size: 0.875rem;
-}

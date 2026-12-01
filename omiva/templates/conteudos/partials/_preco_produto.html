@@ -1,12 +1,4 @@
-{% load i18n %}
-
-{# Preço da página de detalhe de um produto, com o promocional quando houver. #}
+{# Preço da página de detalhe de um produto. #}
 <p class="h4 produto-preco">
-  {% if produto.em_promocao %}
-    <span class="price-old text-muted me-2">R$ {{ produto.preco|floatformat:2 }}</span>
-    <span class="text-brand-preco fw-bold">R$ {{ produto.preco_promocional|floatformat:2 }}</span>
-    <span class="badge bg-danger align-middle ms-1">{% translate "Promoção" %}</span>
-  {% else %}
-    <span class="text-brand-preco fw-bold">R$ {{ produto.preco|floatformat:2 }}</span>
-  {% endif %}
+  <span class="text-brand-preco fw-bold">R$ {{ produto.preco|floatformat:2 }}</span>
 </p>

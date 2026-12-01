@@ -10,6 +10,7 @@ from django.contrib.auth.models import Permission
 from django.contrib.messages import get_messages
 from django.urls import reverse
 
+from omiva.conftest import PROVEDOR_TESTE
 from omiva.pagamentos.gateways import EstornoFalhou
 from omiva.pagamentos.gateways import PagamentoGateway
 from omiva.pagamentos.models import Pagamento
@@ -24,10 +25,10 @@ URL_CHANGELIST = reverse("admin:pagamentos_pagamento_changelist")
 
 
 class GatewayEstornoFake(PagamentoGateway):
-    """Simula a idempotência da Stripe: o mesmo Pagamento sempre recebe o
+    """Simula a idempotência do provedor: o mesmo Pagamento sempre recebe o
     mesmo refund id, e registra cada chamada."""
 
-    provedor = Pagamento.Provedor.STRIPE
+    provedor = PROVEDOR_TESTE
 
     def __init__(self, *, falha=False):
         self.falha = falha
@@ -46,9 +47,6 @@ class GatewayEstornoFake(PagamentoGateway):
         raise NotImplementedError
 
     def consultar_estorno_disputa(self, pagamento):
-        raise NotImplementedError
-
-    def eventos_nao_entregues(self, *, desde, limite=200):
         raise NotImplementedError
 
     def processar_webhook(self, request):
@@ -222,7 +220,7 @@ class TestEstornarTotal:
         assert f"re_{pagamento.pk}" in log.change_message
 
         assert any(
-            "Estorno solicitado" in m and "Stripe confirmar" in m
+            "Estorno solicitado" in m and "provedor confirmar" in m
             for m in _mensagens(response)
         )
 

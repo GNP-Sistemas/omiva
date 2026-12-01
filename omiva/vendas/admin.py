@@ -1,20 +1,10 @@
 from django.contrib import admin
 
-from omiva.vendas.models import Carrinho
-from omiva.vendas.models import CarrinhoDesconto
-from omiva.vendas.models import CarrinhoHistorico
-from omiva.vendas.models import CarrinhoItem
-from omiva.vendas.models import CarrinhoItemAcrescimo
-from omiva.vendas.models import CarrinhoItemDesconto
 from omiva.vendas.models import Cupom
 from omiva.vendas.models import Pedido
 from omiva.vendas.models import PedidoDesconto
 from omiva.vendas.models import PedidoHistorico
 from omiva.vendas.models import PedidoItem
-from omiva.vendas.models import PedidoItemAcrescimo
-from omiva.vendas.models import PedidoItemDesconto
-from omiva.vendas.models import Promocao
-from omiva.vendas.models import PromocaoItem
 
 
 class HistoricoReadOnlyMixin:
@@ -65,26 +55,6 @@ class PedidoHistoricoInline(HistoricoReadOnlyMixin, admin.TabularInline):
     extra = 0
 
 
-class CarrinhoItemInline(admin.TabularInline):
-    model = CarrinhoItem
-    extra = 0
-
-
-class CarrinhoDescontoInline(admin.TabularInline):
-    model = CarrinhoDesconto
-    extra = 0
-
-
-class CarrinhoHistoricoInline(HistoricoReadOnlyMixin, admin.TabularInline):
-    model = CarrinhoHistorico
-    extra = 0
-
-
-class PromocaoItemInline(admin.TabularInline):
-    model = PromocaoItem
-    extra = 0
-
-
 @admin.register(Cupom)
 class CupomAdmin(admin.ModelAdmin):
     list_display = [
@@ -101,28 +71,11 @@ class CupomAdmin(admin.ModelAdmin):
     ordering = ["-data_criacao"]
 
 
-@admin.register(Promocao)
-class PromocaoAdmin(admin.ModelAdmin):
-    list_display = ["nome", "tipo", "valor", "data_inicio", "data_fim", "ativo"]
-    list_filter = ["ativo", "tipo"]
-    search_fields = ["nome"]
-    ordering = ["-data_criacao"]
-    inlines = [PromocaoItemInline]
-
-
-@admin.register(PromocaoItem)
-class PromocaoItemAdmin(admin.ModelAdmin):
-    list_display = ["promocao", "produto", "data_criacao"]
-    search_fields = ["promocao__nome"]
-    ordering = ["-data_criacao"]
-
-
 @admin.register(Pedido)
 class PedidoAdmin(admin.ModelAdmin):
     list_display = [
         "id",
         "usuario",
-        "carrinho",
         "preco",
         "data_criacao",
         "data_atualizacao",
@@ -141,24 +94,10 @@ class PedidoItemAdmin(admin.ModelAdmin):
     ordering = ["-data_criacao"]
 
 
-@admin.register(PedidoItemDesconto)
-class PedidoItemDescontoAdmin(admin.ModelAdmin):
-    list_display = ["pedido_item", "valor", "data_criacao"]
-    search_fields = ["pedido_item__pedido__id"]
-    ordering = ["-data_criacao"]
-
-
-@admin.register(PedidoItemAcrescimo)
-class PedidoItemAcrescimoAdmin(admin.ModelAdmin):
-    list_display = ["pedido_item", "valor", "data_criacao"]
-    search_fields = ["pedido_item__pedido__id"]
-    ordering = ["-data_criacao"]
-
-
 @admin.register(PedidoDesconto)
 class PedidoDescontoAdmin(admin.ModelAdmin):
-    list_display = ["pedido", "origem", "valor", "data_criacao"]
-    search_fields = ["pedido__id", "cupom__codigo", "promocao__nome"]
+    list_display = ["pedido", "cupom", "valor", "data_criacao"]
+    search_fields = ["pedido__id", "cupom__codigo"]
     ordering = ["-data_criacao"]
 
 
@@ -166,47 +105,4 @@ class PedidoDescontoAdmin(admin.ModelAdmin):
 class PedidoHistoricoAdmin(HistoricoReadOnlyMixin, admin.ModelAdmin):
     list_display = ["pedido", "status_anterior", "status_novo", "data_criacao"]
     search_fields = ["pedido__id"]
-    ordering = ["-data_criacao"]
-
-
-@admin.register(Carrinho)
-class CarrinhoAdmin(admin.ModelAdmin):
-    list_display = ["id", "usuario", "preco", "data_criacao", "data_atualizacao"]
-    search_fields = ["usuario__nome", "usuario__email"]
-    ordering = ["-data_criacao"]
-    inlines = [CarrinhoItemInline, CarrinhoDescontoInline, CarrinhoHistoricoInline]
-
-
-@admin.register(CarrinhoItem)
-class CarrinhoItemAdmin(admin.ModelAdmin):
-    list_display = ["carrinho", "produto", "preco", "data_criacao", "data_atualizacao"]
-    search_fields = ["carrinho__id", "carrinho__usuario__nome"]
-    ordering = ["-data_criacao"]
-
-
-@admin.register(CarrinhoItemDesconto)
-class CarrinhoItemDescontoAdmin(admin.ModelAdmin):
-    list_display = ["carrinho_item", "valor", "data_criacao"]
-    search_fields = ["carrinho_item__carrinho__id"]
-    ordering = ["-data_criacao"]
-
-
-@admin.register(CarrinhoItemAcrescimo)
-class CarrinhoItemAcrescimoAdmin(admin.ModelAdmin):
-    list_display = ["carrinho_item", "valor", "data_criacao"]
-    search_fields = ["carrinho_item__carrinho__id"]
-    ordering = ["-data_criacao"]
-
-
-@admin.register(CarrinhoDesconto)
-class CarrinhoDescontoAdmin(admin.ModelAdmin):
-    list_display = ["carrinho", "origem", "valor", "data_criacao"]
-    search_fields = ["carrinho__id", "cupom__codigo", "promocao__nome"]
-    ordering = ["-data_criacao"]
-
-
-@admin.register(CarrinhoHistorico)
-class CarrinhoHistoricoAdmin(HistoricoReadOnlyMixin, admin.ModelAdmin):
-    list_display = ["carrinho", "status_anterior", "status_novo", "data_criacao"]
-    search_fields = ["carrinho__id"]
     ordering = ["-data_criacao"]
