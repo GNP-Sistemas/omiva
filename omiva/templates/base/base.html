@@ -81,14 +81,13 @@
                          data-bs-toggle="dropdown"
                          aria-expanded="false">Cadastros</a>
                       <ul class="dropdown-menu">
-                        <li><a class="dropdown-item" href="{% url 'conteudos:aula_listar_admin' %}">{% translate 'Aulas' %}</a></li>
-                        <li><a class="dropdown-item"
-   href="{% url 'conteudos:modulo_listar_admin' %}">{% translate 'Módulos' %}</a></li>
-                        <li><a class="dropdown-item"
-   href="{% url 'conteudos:arquivo_listar_admin' %}">{% translate 'Arquivos' %}</a></li>
-                        <li>
-                          <hr class="dropdown-divider" />
-                        </li>
+                        {% if perms.conteudos.view_produto %}
+                          <li><a class="dropdown-item"
+   href="{% url 'admin:conteudos_produto_changelist' %}">{% translate 'Produtos' %}</a></li>
+                          <li>
+                            <hr class="dropdown-divider" />
+                          </li>
+                        {% endif %}
                         <li><a class="dropdown-item" href="{% url 'vendas:cupom_listar_admin' %}">{% translate 'Cupons' %}</a></li>
                         {% if perms.usuarios.view_usuario %}
                           <li>

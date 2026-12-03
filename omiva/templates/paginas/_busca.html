@@ -1,6 +1,6 @@
 {% load i18n %}
 
-{# Formulário de busca do catálogo; as sugestões vêm de paginas/js/busca.js (issue #246). #}
+{# Formulário de busca do catálogo; as sugestões vêm de paginas/js/busca.js  #}
 <form class="busca-catalogo mx-auto"
       method="get"
       action="{% url 'paginas:catalogo' %}"
@@ -14,7 +14,7 @@
            value="{{ termo|default:'' }}"
            maxlength="100"
            class="form-control border-start-0"
-           placeholder="{% translate 'Pesquisar módulos e arquivos...' %}"
+           placeholder="{% translate 'Pesquisar cursos e e-books...' %}"
            aria-label="{% translate 'Pesquisar no catálogo' %}"
            autocomplete="off"
            role="combobox"

@@ -21,15 +21,15 @@
   </div>
 {% endblock hero %}
 {% block content %}
-  {% if modulos_em_alta %}
-    {% translate "Módulos em alta" as titulo_secao %}
+  {% if produtos_em_alta %}
+    {% translate "Em alta" as titulo_secao %}
     {% translate "Em alta" as selo_em_alta %}
-    {% translate "Ver todos os módulos" as rotulo_ver_todos %}
-    {% include "paginas/_vitrine.html" with id="vitrine-modulos-em-alta" icone="bi-fire" produtos=modulos_em_alta tipo_ver_todos="modulo" selo=selo_em_alta selo_icone="bi-fire" %}
-  {% endif %}
-  {% if arquivos_disponiveis %}
-    {% translate "Arquivos" as titulo_secao %}
     {% translate "Ver todos" as rotulo_ver_todos %}
-    {% include "paginas/_vitrine.html" with id="vitrine-arquivos" icone="bi-file-earmark-spreadsheet-fill" produtos=arquivos_disponiveis tipo_ver_todos="arquivo" %}
+    {% include "paginas/_vitrine.html" with id="vitrine-em-alta" icone="bi-fire" produtos=produtos_em_alta tipo_ver_todos="" selo=selo_em_alta selo_icone="bi-fire" %}
+  {% endif %}
+  {% if ebooks %}
+    {% translate "E-books" as titulo_secao %}
+    {% translate "Ver todos os e-books" as rotulo_ver_todos %}
+    {% include "paginas/_vitrine.html" with id="vitrine-ebooks" icone="bi-book-fill" produtos=ebooks tipo_ver_todos="ebook" %}
   {% endif %}
 {% endblock content %}

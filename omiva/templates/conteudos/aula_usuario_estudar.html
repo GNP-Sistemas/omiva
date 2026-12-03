@@ -21,10 +21,10 @@
   <nav aria-label="breadcrumb" class="mb-3">
     <ol class="breadcrumb small">
       <li class="breadcrumb-item">
-        <a href="{% url 'paginas:catalogo' %}?tipo=modulo">{% translate "Módulos" %}</a>
+        <a href="{% url 'conteudos:meus_conteudos' %}">{% translate "Meus conteúdos" %}</a>
       </li>
       <li class="breadcrumb-item">
-        <a href="{% url 'conteudos:modulo_detalhar' aula.modulo.pk %}">{{ aula.modulo.nome }}</a>
+        <a href="{{ produto.get_absolute_url }}">{{ produto.nome }}</a>
       </li>
       <li class="breadcrumb-item active" aria-current="page">{{ aula.nome }}</li>
     </ol>
@@ -85,18 +85,6 @@
             </button>
           </form>
         {% endif %}
-        {% if request.user.is_authenticated and request.user.is_staff %}
-          <div class="d-flex gap-2">
-            <a class="btn btn-outline-secondary btn-sm"
-               href="{% url 'conteudos:aula_atualizar' aula.pk %}">
-              <i class="bi bi-pencil me-1"></i>{% translate "Editar" %}
-            </a>
-            <a class="btn btn-outline-danger btn-sm"
-               href="{% url 'conteudos:aula_excluir' aula.pk %}">
-              <i class="bi bi-trash me-1"></i>{% translate "Excluir" %}
-            </a>
-          </div>
-        {% endif %}
       </div>
       <p class="text-muted small mb-3">
         <i class="bi bi-collection me-1"></i>{{ aula.modulo.nome }}
@@ -111,29 +99,31 @@
         <div class="card-body">
           <div class="d-flex justify-content-between align-items-center mb-2">
             <h2 class="h6 text-uppercase text-muted mb-0">
-              <i class="bi bi-collection-play me-1"></i>{% translate "Conteúdo do módulo" %}
+              <i class="bi bi-collection-play me-1"></i>{% translate "Conteúdo do curso" %}
             </h2>
-            <span class="badge bg-light text-dark border">{{ aulas_do_modulo|length }}</span>
           </div>
-          <div class="list-group list-group-flush curriculo-lista">
-            {% for aula_item in aulas_do_modulo %}
-              <a href="{% url 'conteudos:aula_usuario_estudar' aula_item.pk %}"
-                 class="list-group-item list-group-item-action curriculo-item d-flex align-items-center gap-2 {% if aula_item.pk == aula.pk %}active{% endif %}">
-                <i class="bi {% if aula_item.video %}bi-play-circle-fill{% else %}bi-file-earmark-text{% endif %}"></i>
-                <span class="text-truncate">{{ forloop.counter }}. {{ aula_item.nome }}</span>
-                <span class="ms-auto d-flex align-items-center gap-2 flex-shrink-0">
-                  {% if aula_item.concluida %}
-                    <i class="bi bi-check-circle-fill curriculo-concluida"
-                       title="{% translate 'Concluída' %}"></i>
-                    <span class="visually-hidden">{% translate "Concluída" %}</span>
-                  {% elif aula_item.percentual %}
-                    <span class="small">{{ aula_item.percentual }}%</span>
-                  {% endif %}
-                  {% if aula_item.pk == aula.pk %}<i class="bi bi-arrow-left-circle-fill"></i>{% endif %}
-                </span>
-              </a>
-            {% endfor %}
-          </div>
+          {% for modulo in modulos %}
+            <h3 class="h6 small text-muted mt-3 mb-1">{{ modulo.nome }}</h3>
+            <div class="list-group list-group-flush curriculo-lista">
+              {% for aula_item in modulo.aulas_do_modulo %}
+                <a href="{% url 'conteudos:aula_usuario_estudar' aula_item.pk %}"
+                   class="list-group-item list-group-item-action curriculo-item d-flex align-items-center gap-2 {% if aula_item.pk == aula.pk %}active{% endif %}">
+                  <i class="bi {% if aula_item.video %}bi-play-circle-fill{% else %}bi-file-earmark-text{% endif %}"></i>
+                  <span class="text-truncate">{{ aula_item.nome }}</span>
+                  <span class="ms-auto d-flex align-items-center gap-2 flex-shrink-0">
+                    {% if aula_item.concluida %}
+                      <i class="bi bi-check-circle-fill curriculo-concluida"
+                         title="{% translate 'Concluída' %}"></i>
+                      <span class="visually-hidden">{% translate "Concluída" %}</span>
+                    {% elif aula_item.percentual %}
+                      <span class="small">{{ aula_item.percentual }}%</span>
+                    {% endif %}
+                    {% if aula_item.pk == aula.pk %}<i class="bi bi-arrow-left-circle-fill"></i>{% endif %}
+                  </span>
+                </a>
+              {% endfor %}
+            </div>
+          {% endfor %}
         </div>
       </div>
       <div class="card border-0 shadow-sm mt-3">
@@ -142,32 +132,17 @@
             <h2 class="h6 text-uppercase text-muted mb-0">
               <i class="bi bi-paperclip me-1"></i>{% translate "Materiais" %}
             </h2>
-            {% if aula.arquivos.all %}<span class="badge bg-light text-dark border">{{ aula.arquivos.count }}</span>{% endif %}
+            {% if aula.arquivos.all %}<span class="badge bg-light text-dark border">{{ aula.arquivos.all|length }}</span>{% endif %}
           </div>
           {% if aula.arquivos.all %}
-            <ul class="list-group list-group-flush">
-              {% for arquivo in aula.arquivos.all %}
-                <li class="list-group-item d-flex justify-content-between align-items-center px-0">
-                  <a href="{% url 'conteudos:arquivo_baixar' arquivo.pk %}"
-                     class="text-decoration-none text-truncate me-2">
-                    <i class="bi bi-file-earmark-arrow-down me-2"></i>{{ arquivo.nome }}
-                  </a>
-                  {% if arquivo.preco > 0 %}
-                    <span class="badge bg-light text-dark border">R$ {{ arquivo.preco }}</span>
-                  {% else %}
-                    <i class="bi bi-download text-brand"></i>
-                  {% endif %}
-                </li>
-              {% endfor %}
-            </ul>
+            {% include "conteudos/partials/_arquivos.html" with arquivos=aula.arquivos.all acessa_conteudo=True %}
           {% else %}
             <p class="text-muted small mb-0">{% translate "Nenhum material disponível para esta aula." %}</p>
           {% endif %}
         </div>
       </div>
-      <a class="btn btn-link ps-0 mt-3"
-         href="{% url 'conteudos:modulo_detalhar' aula.modulo.pk %}">
-        <i class="bi bi-arrow-left me-1"></i>{% translate "Voltar para o módulo" %}
+      <a class="btn btn-link ps-0 mt-3" href="{{ produto.get_absolute_url }}">
+        <i class="bi bi-arrow-left me-1"></i>{% translate "Voltar para o curso" %}
       </a>
     </div>
   </div>

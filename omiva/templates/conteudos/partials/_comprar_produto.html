@@ -1,12 +1,12 @@
 {% load i18n %}
 
-{# Área de compra da página de detalhe. Parâmetro: produto. O botão de compra volta com o checkout por produto (#7). #}
+{# Área de compra da página do produto. Parâmetro: produto. O botão de compra volta com o checkout por produto (#7). #}
 {% if not produto.a_venda %}
   <p class="text-muted small mt-2 mb-0">
-    {% if produto.tipo_produto == "modulo" %}
-      {% translate "Este módulo não está à venda no momento." %}
+    {% if produto.eh_curso %}
+      {% translate "Este curso não está à venda no momento." %}
     {% else %}
-      {% translate "Este arquivo não está à venda no momento." %}
+      {% translate "Este e-book não está à venda no momento." %}
     {% endif %}
   </p>
 {% endif %}

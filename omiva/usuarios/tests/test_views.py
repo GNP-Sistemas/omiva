@@ -18,7 +18,8 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 
-from omiva.conteudos.tests.factories import AulaUsuarioFactory
+from omiva.conteudos.tests.factories import AulaFactory
+from omiva.conteudos.tests.factories import ProdutoUsuarioFactory
 from omiva.usuarios.forms import UsuarioAdminChangeForm
 from omiva.usuarios.tests.factories import UsuarioFactory
 from omiva.usuarios.views import UsuarioRedirectView
@@ -33,6 +34,14 @@ if TYPE_CHECKING:
     from omiva.usuarios.models import Usuario
 
 pytestmark = pytest.mark.django_db
+
+
+def _aulas_liberadas(usuario, quantidade=1):
+    """Aulas de cursos que o usuário possui."""
+    aulas = AulaFactory.create_batch(quantidade)
+    for aula in aulas:
+        ProdutoUsuarioFactory(usuario=usuario, produto=aula.modulo.produto)
+    return aulas
 
 
 class TestUsuarioUpdateView:
@@ -168,7 +177,7 @@ class TestUsuarioPerfilView:
         client.get(reverse("meu_perfil"))
 
         def consultas_com(quantidade: int) -> int:
-            AulaUsuarioFactory.create_batch(quantidade, usuario=user)
+            _aulas_liberadas(user, quantidade)
             for pedido in PedidoFactory.create_batch(quantidade, usuario=user):
                 PedidoHistorico.objects.create(pedido=pedido, status_novo="pago")
             with CaptureQueriesContext(connection) as consultas:
@@ -286,7 +295,7 @@ class TestUsuarioDetalharAdminView:
         client.force_login(_com_permissao(user, "view_usuario"))
         PedidoFactory.create(usuario=user)
         consultado = UsuarioFactory.create()
-        aula_usuario = AulaUsuarioFactory.create(usuario=consultado)
+        [aula] = _aulas_liberadas(consultado)
         pedido = PedidoFactory.create(usuario=consultado)
 
         response = client.get(self._url(consultado))
@@ -294,28 +303,29 @@ class TestUsuarioDetalharAdminView:
         assert response.status_code == HTTPStatus.OK
         assert response.context["usuario"] == consultado
         assert response.context["pedidos_recentes"] == [pedido]
-        assert response.context["continuar_estudando"] == [aula_usuario]
+        assert response.context["continuar_estudando"] == [aula]
         conteudo = response.content.decode()
         assert consultado.email in conteudo
         assert reverse("usuarios:usuario_listar_admin") in conteudo
 
-    def test_mostra_o_progresso_por_modulo_do_usuario_consultado(
+    def test_mostra_o_progresso_por_curso_do_usuario_consultado(
         self, user: Usuario, client
     ):
         client.force_login(_com_permissao(user, "view_usuario"))
-        aula_usuario = AulaUsuarioFactory.create(usuario=UsuarioFactory.create())
+        consultado = UsuarioFactory.create()
+        [aula] = _aulas_liberadas(consultado)
 
-        response = client.get(self._url(aula_usuario.usuario))
+        response = client.get(self._url(consultado))
 
         conteudo = response.content.decode()
-        assert "Progresso por módulo" in conteudo
-        assert aula_usuario.aula.modulo.nome in conteudo
+        assert "Progresso por curso" in conteudo
+        assert aula.modulo.produto.nome in conteudo
         assert "0 de 1 aula concluída" in conteudo
 
     def test_nao_mostra_acoes_da_conta(self, user: Usuario, client):
         client.force_login(_com_permissao(user, "view_usuario"))
         consultado = UsuarioFactory.create()
-        aula_usuario = AulaUsuarioFactory.create(usuario=consultado)
+        [aula] = _aulas_liberadas(consultado)
         PedidoFactory.create(usuario=consultado)
 
         conteudo = client.get(self._url(consultado)).content.decode()
@@ -324,7 +334,7 @@ class TestUsuarioDetalharAdminView:
             reverse("meu_perfil_editar"),
             reverse("account_email"),
             reverse("mfa_index"),
-            reverse("conteudos:aula_usuario_estudar", args=[aula_usuario.aula.pk]),
+            reverse("conteudos:aula_usuario_estudar", args=[aula.pk]),
         ):
             assert f'href="{url}"' not in conteudo
         # "Meus conteúdos" e "Meus pedidos" também ficam no navbar; no corpo
@@ -357,7 +367,7 @@ class TestUsuarioDetalharAdminView:
         client.get(self._url(consultado))
 
         def consultas_com(quantidade: int) -> int:
-            AulaUsuarioFactory.create_batch(quantidade, usuario=consultado)
+            _aulas_liberadas(consultado, quantidade)
             for pedido in PedidoFactory.create_batch(quantidade, usuario=consultado):
                 PedidoHistorico.objects.create(pedido=pedido, status_novo="pago")
             with CaptureQueriesContext(connection) as consultas:
