@@ -8,7 +8,7 @@ from celery import shared_task
 from celery.exceptions import SoftTimeLimitExceeded
 
 from omiva.conteudos.models import Video
-from omiva.conteudos.storage import storage_midia_protegida
+from omiva.conteudos.storage import caminho_local
 
 logger = logging.getLogger(__name__)
 
@@ -112,9 +112,8 @@ def gerar_hls_video(video_id):
     if video is None or not video.video_url:
         return
 
-    storage = storage_midia_protegida()
-    origem = Path(storage.path(video.video_url.name))
-    destino = Path(storage.path(video.diretorio_hls))
+    origem = caminho_local(video.video_url.name)
+    destino = caminho_local(video.diretorio_hls)
 
     Video.objects.filter(pk=video.pk).update(status_hls=Video.StatusHLS.PROCESSANDO)
     destino.parent.mkdir(parents=True, exist_ok=True)

@@ -1,11 +1,23 @@
+"""Storage da mídia protegida (vídeos e arquivos pagos).
+
+O resto do código usa só a API de storage do Django (open, exists, delete,
+size). Este é o único módulo que sabe que a mídia fica em disco local:
+o caminho absoluto que o ffmpeg lê e escreve, a remoção do diretório de um
+vídeo e a entrega pelo nginx (X-Accel-Redirect). Trocar o disco por um
+storage de objetos (S3/R2) muda este módulo, não as views.
+"""
+
 import posixpath
 import shutil
 from pathlib import Path
+from urllib.parse import quote
 
 from django.conf import settings
 from django.core.files.storage import FileSystemStorage
 from django.core.files.storage import storages
 from django.db import transaction
+from django.http import FileResponse
+from django.http import HttpResponse
 from django.utils.functional import cached_property
 
 
@@ -40,20 +52,48 @@ def storage_midia_protegida():
     return storages["midia_protegida"]
 
 
+def caminho_local(nome):
+    """Caminho absoluto de `nome` no disco, para programas externos (ffmpeg,
+    ffprobe) que não falam com o storage do Django."""
+    return Path(storage_midia_protegida().path(nome))
+
+
 def apagar_midia_de_video(nome):
     """Remove o diretório de um vídeo (original + HLS) depois do commit.
 
-    `nome` é o `video_url.name`. Usado pelo signal de exclusão de Video e pela
-    migração 0015, onde o signal não dispara (model histórico).
+    `nome` é o `video_url.name`.
     """
     if not nome:
         return
     storage = storage_midia_protegida()
-    diretorio = Path(storage.path(posixpath.dirname(nome)))
-    raiz = Path(storage.path("videos"))
+    diretorio = caminho_local(posixpath.dirname(nome))
+    raiz = caminho_local("videos")
     if diretorio.parent != raiz:
-        # Caminho fora do padrão videos/<uuid>/original.ext (dado antigo):
-        # apaga só o arquivo, nunca um diretório compartilhado.
+        # Caminho fora do padrão videos/<uuid>/original.ext: apaga só o
+        # arquivo, nunca um diretório compartilhado.
         storage.delete(nome)
         return
     transaction.on_commit(lambda: shutil.rmtree(diretorio, ignore_errors=True))
+
+
+def apagar_arquivo(nome):
+    """Remove um arquivo da mídia protegida depois do commit (se a
+    transação voltar atrás, o registro continua e o arquivo também)."""
+    if not nome:
+        return
+    transaction.on_commit(lambda: storage_midia_protegida().delete(nome))
+
+
+def resposta_de_entrega(nome, *, content_type):
+    """Resposta que entrega o arquivo `nome`: em produção, o nginx o lê do
+    disco (X-Accel-Redirect para o location `internal`); sem ele, o próprio
+    Django o envia."""
+    if settings.MIDIA_PROTEGIDA_USAR_X_ACCEL:
+        response = HttpResponse(content_type=content_type)
+        response["X-Accel-Redirect"] = (
+            f"{settings.MIDIA_PROTEGIDA_X_ACCEL_PREFIX}{quote(nome)}"
+        )
+        return response
+    return FileResponse(
+        storage_midia_protegida().open(nome, "rb"), content_type=content_type
+    )
