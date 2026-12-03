@@ -1,4 +1,4 @@
-"""Entrega de vídeos e arquivos pagos (issue #195).
+"""Entrega de vídeos e arquivos pagos.
 
 Fluxo em produção: o Traefik manda só settings.MIDIA_PROTEGIDA_URL ao nginx,
 que valida o secure_link (parâmetros `e` e `s`) e faz proxy ao Django. A view
@@ -12,44 +12,38 @@ import base64
 import hashlib
 import hmac
 import time
-from urllib.parse import quote
 from urllib.parse import urlencode
 
 from django.conf import settings
-from django.db.models import Q
-from django.http import FileResponse
 from django.http import Http404
-from django.http import HttpResponse
 from django.utils.crypto import salted_hmac
 from django.utils.http import content_disposition_header
 
+from omiva.conteudos.acesso import eh_equipe
+from omiva.conteudos.acesso import filtro_conteudo_acessivel
 from omiva.conteudos.models import Arquivo
-from omiva.conteudos.models import AulaUsuario
+from omiva.conteudos.models import Aula
+from omiva.conteudos.storage import resposta_de_entrega
 from omiva.conteudos.storage import storage_midia_protegida
 
 _SALT_TOKEN = "omiva.conteudos.midia_protegida.token"
 _SALT_SEGREDO_PADRAO = "omiva.conteudos.midia_protegida.secure_link"
 
 
-def eh_equipe(usuario):
-    return usuario.is_staff or usuario.is_superuser
-
-
 def pode_assistir_aula(usuario, aula_id):
+    """A equipe, o dono do produto e quem o possui (ver acesso.py)."""
     if not usuario.is_authenticated:
         return False
     return (
-        eh_equipe(usuario)
-        or AulaUsuario.objects.filter(usuario=usuario, aula_id=aula_id).exists()
+        Aula.objects.filter(pk=aula_id)
+        .filter(filtro_conteudo_acessivel(usuario, "modulo__produto"))
+        .exists()
     )
 
 
 def arquivos_baixaveis(usuario, arquivos):
-    """Pks dos `arquivos` que o usuário pode baixar, numa consulta só.
-
-    Material de aula/módulo vem junto com a posse da aula/módulo; o
-    ArquivoUsuario cobre a compra avulsa.
-    """
+    """Pks dos `arquivos` que o usuário pode baixar, numa consulta só: os
+    dos produtos que ele acessa (ver acesso.py)."""
     pks = {arquivo.pk for arquivo in arquivos}
     if not usuario.is_authenticated or not pks:
         return set()
@@ -57,11 +51,7 @@ def arquivos_baixaveis(usuario, arquivos):
         return pks
     return set(
         Arquivo.objects.filter(pk__in=pks)
-        .filter(
-            Q(usuarios_liberados__usuario=usuario)
-            | Q(aula_arquivos__aula__aulas_usuarios__usuario=usuario)
-            | Q(modulo_arquivos__modulo__usuarios_liberados__usuario=usuario)
-        )
+        .filter(filtro_conteudo_acessivel(usuario, "produto"))
         .values_list("pk", flat=True)
         .distinct()
     )
@@ -130,16 +120,9 @@ def resposta_midia_protegida(nome, *, content_type, nome_download=None):
 
     Só deve ser chamada depois de checar sessão, assinatura e posse.
     """
-    storage = storage_midia_protegida()
-    if not nome or not storage.exists(nome):
+    if not nome or not storage_midia_protegida().exists(nome):
         raise Http404
-    if settings.MIDIA_PROTEGIDA_USAR_X_ACCEL:
-        response = HttpResponse(content_type=content_type)
-        response["X-Accel-Redirect"] = (
-            f"{settings.MIDIA_PROTEGIDA_X_ACCEL_PREFIX}{quote(nome)}"
-        )
-    else:
-        response = FileResponse(storage.open(nome, "rb"), content_type=content_type)
+    response = resposta_de_entrega(nome, content_type=content_type)
     if nome_download:
         response["Content-Disposition"] = content_disposition_header(
             as_attachment=True, filename=nome_download

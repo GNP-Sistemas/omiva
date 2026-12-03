@@ -1,71 +1,159 @@
+from django import forms
 from django.contrib import admin
+from django.contrib import messages
+from django.contrib.admin import helpers
+from django.template.response import TemplateResponse
 
 from omiva.conteudos.models import Arquivo
-from omiva.conteudos.models import ArquivoUsuario
 from omiva.conteudos.models import Aula
-from omiva.conteudos.models import AulaArquivo
-from omiva.conteudos.models import AulaUsuario
 from omiva.conteudos.models import Modulo
-from omiva.conteudos.models import ModuloArquivo
-from omiva.conteudos.models import ModuloUsuario
+from omiva.conteudos.models import Produto
+from omiva.conteudos.models import ProdutoUsuario
 from omiva.conteudos.models import Progresso
 from omiva.conteudos.models import Video
 from omiva.conteudos.tasks import gerar_hls_video
 
 
-@admin.register(Arquivo)
-class ArquivoAdmin(admin.ModelAdmin):
+class SuspenderProdutoForm(forms.Form):
+    motivo = forms.CharField(
+        label="Motivo da suspensão",
+        widget=forms.Textarea(attrs={"rows": 4}),
+        help_text="Fica registrado no produto. Quem já comprou mantém o acesso.",
+    )
+
+
+class ModuloInline(admin.TabularInline):
+    model = Modulo
+    fields = ["nome", "ordem"]
+    extra = 0
+    show_change_link = True
+
+
+class ArquivoInline(admin.TabularInline):
+    model = Arquivo
+    fields = ["nome", "arquivo_url", "aula"]
+    extra = 0
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        # Só as aulas do produto aberto (o model também valida).
+        if db_field.name == "aula":
+            produto_id = request.resolver_match.kwargs.get("object_id")
+            kwargs["queryset"] = Aula.objects.filter(
+                modulo__produto_id=produto_id
+            ).select_related("modulo")
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+
+@admin.register(Produto)
+class ProdutoAdmin(admin.ModelAdmin):
     list_display = [
         "nome",
-        "arquivo_url",
+        "tipo",
+        "produtor",
         "preco",
-        "disponivel_avulso",
-        "data_criacao",
+        "publicado",
+        "em_alta",
+        "suspenso",
         "data_atualizacao",
     ]
-    search_fields = ["nome"]
-    ordering = ["data_atualizacao"]
+    list_filter = ["tipo", "publicado", "em_alta", "suspenso"]
+    search_fields = ["nome", "produtor__usuario__nome", "produtor__usuario__email"]
+    autocomplete_fields = ["produtor"]
+    readonly_fields = ["slug", "suspenso", "motivo_suspensao", "suspenso_em"]
+    fieldsets = [
+        (None, {"fields": ["produtor", "tipo", "nome", "slug", "descricao", "foto"]}),
+        ("Venda", {"fields": ["preco", "publicado", "em_alta"]}),
+        (
+            "Suspensão",
+            {
+                "fields": ["suspenso", "motivo_suspensao", "suspenso_em"],
+                "description": 'Use as ações "Suspender" e "Reativar" da lista.',
+            },
+        ),
+    ]
+    inlines = [ModuloInline, ArquivoInline]
+    ordering = ["-data_atualizacao"]
+    actions = ["suspender", "reativar"]
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related("produtor__usuario")
+
+    @admin.action(description="Suspender os produtos selecionados")
+    def suspender(self, request, queryset):
+        """Pede o motivo numa página intermediária antes de suspender."""
+        form = SuspenderProdutoForm(request.POST if "aplicar" in request.POST else None)
+        if form.is_bound and form.is_valid():
+            produtos = list(queryset.filter(suspenso=False))
+            for produto in produtos:
+                produto.suspender(form.cleaned_data["motivo"])
+            self.message_user(
+                request,
+                f"{len(produtos)} produto(s) suspenso(s).",
+                messages.SUCCESS,
+            )
+            return None
+        return TemplateResponse(
+            request,
+            "admin/conteudos/produto/suspender.html",
+            {
+                **self.admin_site.each_context(request),
+                "title": "Suspender produtos",
+                "opts": self.model._meta,
+                "produtos": queryset,
+                "form": form,
+                "action_checkbox_name": helpers.ACTION_CHECKBOX_NAME,
+            },
+        )
+
+    @admin.action(description="Reativar os produtos selecionados")
+    def reativar(self, request, queryset):
+        produtos = list(queryset.filter(suspenso=True))
+        for produto in produtos:
+            produto.reativar()
+        self.message_user(
+            request, f"{len(produtos)} produto(s) reativado(s).", messages.SUCCESS
+        )
+
+
+class AulaInline(admin.TabularInline):
+    model = Aula
+    fields = ["nome", "ordem"]
+    extra = 0
+    show_change_link = True
 
 
 @admin.register(Modulo)
 class ModuloAdmin(admin.ModelAdmin):
-    list_display = ["nome", "preco", "data_criacao", "data_atualizacao"]
-    search_fields = ["nome"]
-    ordering = ["data_atualizacao"]
+    list_display = ["nome", "produto", "ordem", "data_atualizacao"]
+    search_fields = ["nome", "produto__nome"]
+    autocomplete_fields = ["produto"]
+    ordering = ["produto", "ordem", "pk"]
+    inlines = [AulaInline]
+
+
+class VideoInline(admin.StackedInline):
+    model = Video
+    fields = ["nome", "video_url", "status_hls", "duracao_segundos"]
+    readonly_fields = ["status_hls", "duracao_segundos"]
+    extra = 0
+    max_num = 1
 
 
 @admin.register(Aula)
 class AulaAdmin(admin.ModelAdmin):
-    list_display = ["nome", "modulo", "data_criacao", "data_atualizacao"]
-    search_fields = ["nome"]
-    ordering = ["data_atualizacao"]
-    prepopulated_fields = {"slug": ("nome",)}
-
-    def get_readonly_fields(self, request, obj=None):
-        # O módulo não pode ser trocado depois de criada a aula (issue #202).
-        readonly = super().get_readonly_fields(request, obj)
-        return [*readonly, "modulo"] if obj else readonly
+    list_display = ["nome", "modulo", "ordem", "data_atualizacao"]
+    search_fields = ["nome", "modulo__nome", "modulo__produto__nome"]
+    autocomplete_fields = ["modulo"]
+    ordering = ["modulo__produto", "modulo__ordem", "ordem", "pk"]
+    inlines = [VideoInline]
 
 
-@admin.register(AulaArquivo)
-class AulaArquivoAdmin(admin.ModelAdmin):
-    list_display = ["aula", "arquivo", "data_criacao", "data_atualizacao"]
-    search_fields = ["aula__nome", "arquivo__nome"]
-    ordering = ["data_atualizacao"]
-
-
-@admin.register(ModuloArquivo)
-class ModuloArquivoAdmin(admin.ModelAdmin):
-    list_display = ["modulo", "arquivo", "data_criacao", "data_atualizacao"]
-    search_fields = ["modulo__nome", "arquivo__nome"]
-    ordering = ["data_atualizacao"]
-
-
-@admin.register(AulaUsuario)
-class AulaUsuarioAdmin(admin.ModelAdmin):
-    list_display = ["usuario", "aula", "data_criacao", "data_atualizacao"]
-    search_fields = ["usuario__nome", "aula__nome"]
-    ordering = ["data_criacao"]
+@admin.register(Arquivo)
+class ArquivoAdmin(admin.ModelAdmin):
+    list_display = ["nome", "produto", "aula", "data_atualizacao"]
+    search_fields = ["nome", "produto__nome"]
+    autocomplete_fields = ["produto", "aula"]
+    ordering = ["-data_atualizacao"]
 
 
 @admin.register(Video)
@@ -90,18 +178,12 @@ class VideoAdmin(admin.ModelAdmin):
         self.message_user(request, f"{queryset.count()} vídeo(s) enfileirado(s).")
 
 
-@admin.register(ModuloUsuario)
-class ModuloUsuarioAdmin(admin.ModelAdmin):
-    list_display = ["usuario", "modulo", "data_criacao"]
-    search_fields = ["usuario__nome", "modulo__nome"]
-    ordering = ["data_criacao"]
-
-
-@admin.register(ArquivoUsuario)
-class ArquivoUsuarioAdmin(admin.ModelAdmin):
-    list_display = ["usuario", "arquivo", "data_criacao"]
-    search_fields = ["usuario__nome", "arquivo__nome"]
-    ordering = ["data_criacao"]
+@admin.register(ProdutoUsuario)
+class ProdutoUsuarioAdmin(admin.ModelAdmin):
+    list_display = ["usuario", "produto", "data_criacao"]
+    search_fields = ["usuario__nome", "usuario__email", "produto__nome"]
+    autocomplete_fields = ["usuario", "produto"]
+    ordering = ["-data_criacao"]
 
 
 @admin.register(Progresso)

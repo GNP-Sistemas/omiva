@@ -15,7 +15,7 @@ from celery.exceptions import Retry
 from django.db import transaction
 from django.urls import reverse
 
-from omiva.conteudos.tests.factories import ModuloFactory
+from omiva.conteudos.tests.factories import ProdutoFactory
 from omiva.pagamentos import services
 from omiva.pagamentos.models import Pagamento
 from omiva.pagamentos.models import PagamentoEvento
@@ -41,8 +41,8 @@ ASSUNTO = "Pagamento do pedido #{} confirmado"
 def pagamento():
     pagamento = PagamentoFactory(id_externo="cs_1")
     pedido = pagamento.pedido
-    modulo = ModuloFactory(nome="Módulo de Teste", preco=Decimal("100.00"))
-    PedidoItem.objects.create(pedido=pedido, modulo=modulo, preco=modulo.preco)
+    produto = ProdutoFactory(nome="Curso de Teste", preco=Decimal("100.00"))
+    PedidoItem.objects.create(pedido=pedido, produto=produto, preco=produto.preco)
     pedido.recalcular_preco()
     return pagamento
 
@@ -292,6 +292,6 @@ class TestConteudo:
         url = "https://cursos.exemplo.com.br" + reverse("conteudos:meus_conteudos")
         for corpo in (email.body, html):
             assert f"pedido #{pagamento.pedido.pk}" in corpo
-            assert "Módulo de Teste" in corpo
+            assert "Curso de Teste" in corpo
             assert "R$ 100,00" in corpo
             assert url in corpo

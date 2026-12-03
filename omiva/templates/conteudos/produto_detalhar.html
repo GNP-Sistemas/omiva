@@ -1,0 +1,108 @@
+{% extends "base/base.html" %}
+
+{% load static i18n %}
+
+{% block css %}
+  <link rel="stylesheet"
+        href="{% static 'conteudos/css/produto_detalhar.css' %}" />
+{% endblock css %}
+{% block title %}
+  {{ produto.nome }}
+{% endblock title %}
+{% block content %}
+  <div class="row g-4 mb-4">
+    <div class="col-md-4">
+      {% if produto.foto %}
+        <img src="{{ produto.foto.url }}"
+             class="img-fluid rounded shadow-sm"
+             alt="{{ produto.nome }}" />
+      {% else %}
+        <div class="produto-capa d-flex align-items-center justify-content-center bg-light rounded">
+          <i class="bi {% if produto.eh_curso %}bi-mortarboard-fill{% else %}bi-book-fill{% endif %} text-brand"></i>
+        </div>
+      {% endif %}
+    </div>
+    <div class="col-md-8">
+      <span class="badge text-bg-light mb-2">{{ produto.get_tipo_display }}</span>
+      {% if produto.suspenso %}
+        <span class="badge text-bg-danger mb-2">{% translate "Suspenso" %}</span>
+      {% elif not produto.publicado %}
+        <span class="badge text-bg-secondary mb-2">{% translate "Rascunho" %}</span>
+      {% endif %}
+      <h1 class="h2">{{ produto.nome }}</h1>
+      <p class="text-muted small">
+        {% blocktranslate with nome=produto.produtor.usuario.nome %}Por {{ nome }}{% endblocktranslate %}
+      </p>
+      <p class="text-muted text-wrap">{{ produto.descricao|linebreaksbr }}</p>
+      {% include "conteudos/partials/_preco_produto.html" %}
+      {% if possui_produto %}
+        <p class="text-success small mt-2 mb-0">
+          <i class="bi bi-check-circle-fill me-1"></i>
+          {% if produto.eh_curso %}
+            {% translate "Você já possui este curso" %}
+          {% else %}
+            {% translate "Você já possui este e-book" %}
+          {% endif %}
+        </p>
+      {% else %}
+        {% include "conteudos/partials/_comprar_produto.html" %}
+      {% endif %}
+    </div>
+  </div>
+  {% if produto.eh_curso %}
+    <h2 id="conteudo" class="h4 mb-3">{% translate "Conteúdo do curso" %}</h2>
+    {% if progresso_produto.total_aulas %}
+      <div class="mb-3">{% include "conteudos/partials/_progresso_produto.html" with produto=progresso_produto %}</div>
+    {% endif %}
+    {% for modulo in modulos %}
+      <h3 class="h6 text-muted mt-3 mb-2">{{ modulo.nome }}</h3>
+      {% if modulo.aulas_do_modulo %}
+        <div class="list-group">
+          {% for aula in modulo.aulas_do_modulo %}
+            <div class="list-group-item d-flex justify-content-between align-items-center">
+              <div>
+                <i class="bi {% if aula.video %}bi-play-circle-fill text-brand{% else %}bi-file-earmark-text{% endif %} me-2"></i>
+                <span class="fw-semibold">{{ aula.nome }}</span>
+                <p class="text-muted small mb-0">{{ aula.descricao|truncatewords:15 }}</p>
+              </div>
+              <div class="flex-shrink-0">
+                {% if aula.arquivos.all %}
+                  <span class="badge bg-light text-dark border">{{ aula.arquivos.all|length }} {% translate "arquivo(s)" %}</span>
+                {% endif %}
+                {% if aula.concluida %}
+                  <span class="badge text-bg-success"><i class="bi bi-check-circle-fill me-1"></i>{% translate "Concluída" %}</span>
+                {% elif aula.percentual %}
+                  <span class="badge bg-light text-dark border">{{ aula.percentual }}%</span>
+                {% endif %}
+                {% if acessa_conteudo %}
+                  <a class="btn btn-outline-primary btn-sm"
+                     href="{% url 'conteudos:aula_usuario_estudar' aula.pk %}">
+                    <i class="bi bi-eye me-1"></i>{% translate "Estudar" %}
+                  </a>
+                {% endif %}
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p class="text-muted small">{% translate "Nenhuma aula neste módulo ainda." %}</p>
+      {% endif %}
+    {% empty %}
+      <p class="text-muted">{% translate "Nenhuma aula cadastrada para este curso ainda." %}</p>
+    {% endfor %}
+  {% endif %}
+  {% if arquivos_do_produto %}
+    <h2 id="arquivos" class="h4 mb-3 mt-4">
+      {% if produto.eh_curso %}
+        {% translate "Materiais do curso" %}
+      {% else %}
+        {% translate "Arquivos" %}
+      {% endif %}
+    </h2>
+    {% include "conteudos/partials/_arquivos.html" with arquivos=arquivos_do_produto %}
+  {% endif %}
+  <a class="btn btn-link ps-0 mt-3"
+     href="{% url 'paginas:catalogo' %}?tipo={{ produto.tipo }}">
+    <i class="bi bi-arrow-left me-1"></i>{% translate "Voltar para o catálogo" %}
+  </a>
+{% endblock content %}

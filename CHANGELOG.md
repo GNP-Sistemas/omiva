@@ -13,7 +13,9 @@ banco, containers e prefixos citam o nome novo. As migrations foram zeradas
 (um banco existente precisa ser recriado), as variáveis `STRIPE_*` saíram,
 `STRIPE_IDEMPOTENCY_PREFIX` virou `PAGAMENTOS_IDEMPOTENCY_PREFIX` e
 `DJANGO_ALLOWED_HOSTS` passou a ser obrigatória em produção. Até o checkout
-por produto (#7) e o adaptador de pagamento (#8), não há compra pelo site.
+por produto (#7) e o adaptador de pagamento (#8), não há compra pelo site. O
+produto genérico (#4) reescreveu as migrations iniciais de `conteudos` e
+`vendas`: um banco que já rodou as anteriores precisa ser recriado.
 
 ### Adicionado
 
@@ -28,8 +30,27 @@ por produto (#7) e o adaptador de pagamento (#8), não há compra pelo site.
   o CNPJ alfanumérico) e não se repetem entre contas. O endereço é preenchido
   pelo CEP com o ViaCEP, liberado no `connect-src` da CSP. Os dados ficam em
   `DadosCadastrais`, que o afiliado (#10) vai reaproveitar.
+- Produto genérico com dono (#4): `Produto` de um produtor, do tipo curso
+  (módulos e aulas, com ordem) ou e-book (arquivos), com página pública em
+  `/produtos/<id>/`. O produto nasce rascunho, a publicação vale na hora e o
+  slug é gerado do nome. A staff cadastra pelo Django admin, marca "Em alta"
+  e suspende com motivo (ação "Suspender"; "Reativar" desfaz): o produto
+  suspenso sai da vitrine e não é mais vendido, mas quem comprou mantém o
+  acesso. O dono vê o próprio produto, aulas e arquivos mesmo fora de venda.
 
 ### Alterado
+
+- Posse única por usuário e produto (#4): `ProdutoUsuario` substitui
+  `ModuloUsuario`, `ArquivoUsuario` e `AulaUsuario`, e a aula criada depois
+  da compra já entra sem signal. `a_venda()` passa a exigir produto
+  publicado, não suspenso, preço maior que zero e dono ativo. O pedido tem um
+  produto por item. Catálogo, busca, home, "Meus conteúdos", a tela da aula e
+  o perfil trabalham por produto (cursos e e-books). A aula pode trocar de
+  módulo dentro do mesmo curso.
+- Mídia protegida (#4): só `conteudos/storage.py` sabe que ela fica em disco
+  (caminho do ffmpeg, remoção do diretório do vídeo e X-Accel-Redirect).
+  Apagar ou trocar um arquivo ou vídeo remove a mídia antiga do disco, e o
+  vídeo trocado gera o HLS de novo.
 
 - Projeto renomeado de `gnp_lms` para Omiva (#1): pasta e pacote Python
   (`omiva/`), app Celery, nome do pacote no `pyproject.toml`/`uv.lock`,
@@ -73,6 +94,10 @@ por produto (#7) e o adaptador de pagamento (#8), não há compra pelo site.
 - Traduções `en_US` e `fr_FR` (#2).
 - `compose/production/traefik/`, que não era usado (o Traefik é externo), e
   as entradas órfãs do dependabot (#2).
+- Telas de cadastro da equipe para módulos, aulas e arquivos (#4): o
+  cadastro passa pelo Django admin até a área do produtor (#5). Saem também
+  as páginas de módulo e de arquivo avulso (viraram a página do produto), o
+  arquivo vendido avulso e os redirecionamentos de rotas antigas do LMS.
 
 ## [1.2.0] - 2026-10-14
 

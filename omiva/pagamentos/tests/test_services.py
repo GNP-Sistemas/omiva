@@ -5,8 +5,8 @@ import logging
 import pytest
 from django.test import override_settings
 
-from omiva.conteudos.models import ModuloUsuario
-from omiva.conteudos.tests.factories import ModuloFactory
+from omiva.conteudos.models import ProdutoUsuario
+from omiva.conteudos.tests.factories import ProdutoFactory
 from omiva.pagamentos.models import Pagamento
 from omiva.pagamentos.models import PagamentoEvento
 from omiva.pagamentos.services import REABERTURAS
@@ -45,13 +45,13 @@ TRANSICOES_BLOQUEADAS = [
 ]
 
 
-def _pagamento_com_modulo(status):
+def _pagamento_com_produto(status):
     pagamento = PagamentoFactory(status=status)
-    modulo = ModuloFactory()
+    produto = ProdutoFactory()
     PedidoItem.objects.create(
-        pedido=pagamento.pedido, modulo=modulo, preco=modulo.preco
+        pedido=pagamento.pedido, produto=produto, preco=produto.preco
     )
-    return pagamento, modulo
+    return pagamento, produto
 
 
 class TestTabelaDeTransicoes:
@@ -122,25 +122,25 @@ class TestAplicarStatus:
         assert not pagamento.pedido.historico.exists()
 
     def test_aprovar_concede_acesso_e_registra_historico(self):
-        pagamento, modulo = _pagamento_com_modulo(Status.PENDENTE)
+        pagamento, produto = _pagamento_com_produto(Status.PENDENTE)
 
         aplicar_status(pagamento, Status.APROVADO, origem="webhook")
 
-        assert ModuloUsuario.objects.filter(
-            usuario=pagamento.pedido.usuario, modulo=modulo
+        assert ProdutoUsuario.objects.filter(
+            usuario=pagamento.pedido.usuario, produto=produto
         ).exists()
         historico = pagamento.pedido.historico.get()
         assert historico.status_novo == "pago"
         assert historico.status_anterior == ""
 
     def test_estornar_revoga_acesso_e_registra_historico(self):
-        pagamento, modulo = _pagamento_com_modulo(Status.PENDENTE)
+        pagamento, produto = _pagamento_com_produto(Status.PENDENTE)
         aplicar_status(pagamento, Status.APROVADO, origem="webhook")
 
         aplicar_status(pagamento, Status.ESTORNADO, origem="webhook")
 
-        assert not ModuloUsuario.objects.filter(
-            usuario=pagamento.pedido.usuario, modulo=modulo
+        assert not ProdutoUsuario.objects.filter(
+            usuario=pagamento.pedido.usuario, produto=produto
         ).exists()
         ultimo = pagamento.pedido.historico.order_by("-pk").first()
         assert ultimo.status_anterior == "pago"
@@ -150,7 +150,7 @@ class TestAplicarStatus:
         """O cenário que motivou a máquina de estados: um refund.updated
         atrasado (status "pending") ou um "resend" de
         checkout.session.completed não podem liberar o conteúdo de novo."""
-        pagamento, modulo = _pagamento_com_modulo(Status.PENDENTE)
+        pagamento, produto = _pagamento_com_produto(Status.PENDENTE)
         aplicar_status(pagamento, Status.APROVADO, origem="webhook")
         aplicar_status(pagamento, Status.ESTORNADO, origem="webhook")
 
@@ -159,22 +159,22 @@ class TestAplicarStatus:
         pagamento.refresh_from_db()
         assert not aplicado
         assert pagamento.status == Status.ESTORNADO
-        assert not ModuloUsuario.objects.filter(
-            usuario=pagamento.pedido.usuario, modulo=modulo
+        assert not ProdutoUsuario.objects.filter(
+            usuario=pagamento.pedido.usuario, produto=produto
         ).exists()
 
     def test_disputa_nao_revoga_acesso_e_disputa_ganha_mantem(self):
-        pagamento, modulo = _pagamento_com_modulo(Status.PENDENTE)
+        pagamento, produto = _pagamento_com_produto(Status.PENDENTE)
         aplicar_status(pagamento, Status.APROVADO, origem="webhook")
 
         aplicar_status(pagamento, Status.EM_DISPUTA, origem="webhook")
-        assert ModuloUsuario.objects.filter(
-            usuario=pagamento.pedido.usuario, modulo=modulo
+        assert ProdutoUsuario.objects.filter(
+            usuario=pagamento.pedido.usuario, produto=produto
         ).exists()
 
         aplicar_status(pagamento, Status.APROVADO, origem="webhook")
-        assert ModuloUsuario.objects.filter(
-            usuario=pagamento.pedido.usuario, modulo=modulo
+        assert ProdutoUsuario.objects.filter(
+            usuario=pagamento.pedido.usuario, produto=produto
         ).exists()
         assert list(
             pagamento.pedido.historico.values_list("status_novo", flat=True)
@@ -185,7 +185,7 @@ class TestAplicarStatus:
         ]
 
     def test_disputa_perdida_revoga_acesso_e_registra_contestado(self):
-        pagamento, modulo = _pagamento_com_modulo(Status.PENDENTE)
+        pagamento, produto = _pagamento_com_produto(Status.PENDENTE)
         aplicar_status(pagamento, Status.APROVADO, origem="webhook")
         aplicar_status(pagamento, Status.EM_DISPUTA, origem="webhook")
 
@@ -193,8 +193,8 @@ class TestAplicarStatus:
 
         pagamento.refresh_from_db()
         assert pagamento.status == Status.CHARGEBACK
-        assert not ModuloUsuario.objects.filter(
-            usuario=pagamento.pedido.usuario, modulo=modulo
+        assert not ProdutoUsuario.objects.filter(
+            usuario=pagamento.pedido.usuario, produto=produto
         ).exists()
         assert list(
             pagamento.pedido.historico.values_list("status_novo", flat=True)

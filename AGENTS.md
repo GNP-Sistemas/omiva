@@ -78,12 +78,20 @@ djLint reformata o template inteiro de forma errada se um comentário
 - **Status de pagamento só muda por `pagamentos.services.aplicar_status`.**
   Ela concentra as transições permitidas e os efeitos (histórico do pedido,
   acesso, e-mail). Nenhum caminho novo grava `pagamento.status` direto.
-- **"À venda" tem regra única**: `ProdutoAVendaMixin.a_venda` /
-  `ProdutoQuerySet.a_venda()` (flag de venda + preço > 0). Tudo que é público
-  (vitrine, catálogo, busca, checkout) parte de `a_venda()`.
+- **"À venda" tem regra única**: `Produto.a_venda` /
+  `ProdutoQuerySet.a_venda()` (publicado, não suspenso, preço > 0 e dono
+  ativo). Tudo que é público (vitrine, catálogo, busca, checkout) parte de
+  `a_venda()`.
 - **Visibilidade e posse** dos produtos ficam em `omiva/conteudos/acesso.py`;
-  download em `conteudos/midia_protegida.py`. O caminho do arquivo protegido
-  nunca vai para o HTML.
+  download em `conteudos/midia_protegida.py`. A posse é uma só
+  (`ProdutoUsuario`, usuário + produto) e dá acesso a tudo do produto. O
+  caminho do arquivo protegido nunca vai para o HTML.
+- **Mídia em disco só em `conteudos/storage.py`**: o resto usa a API de
+  storage do Django. Caminho absoluto (ffmpeg), remoção de diretório e
+  X-Accel-Redirect ficam ali, para trocar o disco por S3/R2 sem mexer nas
+  views.
+- `em_alta` do `Produto` é só da staff: nenhum formulário do produtor expõe
+  esse campo.
 - Acesso a conteúdo é vitalício (não existe `valido_ate`).
 - E-mail transacional: task Celery enfileirada com
   `core.emails.agendar_email` (depois do commit) e enviada com

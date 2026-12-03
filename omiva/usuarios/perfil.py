@@ -15,11 +15,11 @@ from django.db.models import F
 from django.db.models import OuterRef
 from django.db.models import Subquery
 
-from omiva.conteudos.models import AulaUsuario
-from omiva.conteudos.models import Modulo
-from omiva.conteudos.models import ModuloUsuario
+from omiva.conteudos.models import Aula
+from omiva.conteudos.models import Produto
+from omiva.conteudos.models import ProdutoUsuario
 from omiva.conteudos.models import Progresso
-from omiva.conteudos.progresso import anotar_progresso_modulos
+from omiva.conteudos.progresso import anotar_progresso_produtos
 from omiva.vendas.models import Pedido
 from omiva.vendas.models import PedidoHistorico
 
@@ -44,7 +44,7 @@ STATUS_PEDIDO = {
 class ResumoProgresso:
     aulas_liberadas: int
     aulas_concluidas: int
-    modulos: int
+    produtos: int
 
     @property
     def percentual_concluido(self) -> int:
@@ -59,44 +59,63 @@ class Seguranca:
     mfa_ativo: bool
 
 
+def _aulas_liberadas(usuario: Usuario):
+    """Aulas dos cursos que o usuário possui."""
+    return Aula.objects.filter(modulo__produto__posses__usuario=usuario)
+
+
 def resumo_progresso(usuario: Usuario) -> ResumoProgresso:
-    aulas_liberadas = AulaUsuario.objects.filter(usuario=usuario)
+    aulas_liberadas = _aulas_liberadas(usuario)
     return ResumoProgresso(
         aulas_liberadas=aulas_liberadas.count(),
         aulas_concluidas=Progresso.objects.filter(
             usuario=usuario,
             concluido=True,
-            aula__in=aulas_liberadas.values("aula"),
+            aula__in=aulas_liberadas.values("pk"),
         ).count(),
-        modulos=ModuloUsuario.objects.filter(usuario=usuario).count(),
+        produtos=ProdutoUsuario.objects.filter(usuario=usuario).count(),
     )
 
 
-def continuar_estudando(usuario: Usuario) -> list[AulaUsuario]:
-    """Aulas liberadas e ainda não concluídas. As que têm atividade recente
-    vêm primeiro; sem progresso registrado, as liberadas mais recentemente."""
-    progresso = Progresso.objects.filter(usuario=usuario, aula=OuterRef("aula"))
+def continuar_estudando(usuario: Usuario) -> list[Aula]:
+    """Aulas liberadas e ainda não concluídas, com `percentual` e
+    `ultima_atividade`. As que têm atividade recente vêm primeiro; sem
+    progresso registrado, as dos cursos comprados mais recentemente, na
+    ordem do curso."""
+    progresso = Progresso.objects.filter(usuario=usuario, aula=OuterRef("pk"))
+    liberado_em = ProdutoUsuario.objects.filter(
+        usuario=usuario, produto=OuterRef("modulo__produto")
+    )
     return list(
-        AulaUsuario.objects.filter(usuario=usuario)
-        .exclude(aula__in=progresso.filter(concluido=True).values("aula"))
+        _aulas_liberadas(usuario)
+        .exclude(
+            pk__in=Progresso.objects.filter(usuario=usuario, concluido=True).values(
+                "aula"
+            )
+        )
         .annotate(
             ultima_atividade=Subquery(progresso.values("data_atualizacao")[:1]),
             percentual=Subquery(progresso.values("percentual")[:1]),
+            liberado_em=Subquery(liberado_em.values("data_criacao")[:1]),
         )
-        .select_related("aula__modulo")
-        .order_by(F("ultima_atividade").desc(nulls_last=True), "-data_criacao")[
-            :LIMITE_CONTINUAR_ESTUDANDO
-        ]
+        .select_related("modulo__produto")
+        .order_by(
+            F("ultima_atividade").desc(nulls_last=True),
+            "-liberado_em",
+            "modulo__ordem",
+            "modulo_id",
+            "ordem",
+            "pk",
+        )[:LIMITE_CONTINUAR_ESTUDANDO]
     )
 
 
-def progresso_por_modulo(usuario: Usuario) -> list[Modulo]:
-    """Módulos com aula liberada para o usuário, com `aulas_liberadas` e
-    `aulas_concluidas`."""
-    modulos = Modulo.objects.filter(
-        pk__in=AulaUsuario.objects.filter(usuario=usuario).values("aula__modulo")
-    ).order_by("nome")
-    return list(anotar_progresso_modulos(modulos, usuario))
+def progresso_por_curso(usuario: Usuario) -> list[Produto]:
+    """Cursos que o usuário possui, com `total_aulas` e `aulas_concluidas`."""
+    cursos = Produto.objects.filter(
+        posses__usuario=usuario, tipo=Produto.Tipo.CURSO
+    ).order_by("nome", "pk")
+    return list(anotar_progresso_produtos(cursos, usuario))
 
 
 def pedidos_recentes(usuario: Usuario) -> list[Pedido]:
@@ -137,7 +156,7 @@ def dados_perfil(usuario: Usuario) -> dict:
     return {
         "resumo": resumo_progresso(usuario),
         "continuar_estudando": continuar_estudando(usuario),
-        "progresso_modulos": progresso_por_modulo(usuario),
+        "progresso_cursos": progresso_por_curso(usuario),
         "pedidos_recentes": pedidos_recentes(usuario),
         "seguranca": seguranca(usuario),
     }

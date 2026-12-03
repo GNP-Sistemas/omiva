@@ -215,11 +215,11 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
     @staticmethod
     def _itens_fora_de_venda(pedido):
         """Produtos do pedido que deixaram de estar à venda (ver
-        ProdutoAVendaMixin) depois do checkout. Barram retomar ou abrir
+        Produto.a_venda) depois do checkout. Barram retomar ou abrir
         cobrança, mas nunca uma cobrança que o cliente já concluiu: o que já
         foi pago é honrado (issue #198).
         """
-        itens = pedido.itens.select_related("modulo", "arquivo")
+        itens = pedido.itens.select_related("produto__produtor__usuario")
         return [item.produto for item in itens if not item.produto.a_venda]
 
     @staticmethod

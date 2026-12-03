@@ -1,0 +1,13 @@
+{% load i18n %}
+
+{% widthratio produto.aulas_concluidas produto.total_aulas 100 as percentual %}
+<div class="d-flex justify-content-between small text-muted mb-1">
+  <span>
+    {% blocktranslate with concluidas=produto.aulas_concluidas count total=produto.total_aulas %}{{ concluidas }} de {{ total }} aula concluída{% plural %}{{ concluidas }} de {{ total }} aulas concluídas{% endblocktranslate %}
+  </span>
+  <span>{{ percentual }}%</span>
+</div>
+<progress class="progresso-barra"
+          value="{{ percentual }}"
+          max="100"
+          aria-label="{% translate 'Progresso do curso' %}">{{ percentual }}%</progress>

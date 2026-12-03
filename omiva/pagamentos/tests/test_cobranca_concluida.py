@@ -9,8 +9,8 @@ from unittest.mock import patch
 
 import pytest
 
-from omiva.conteudos.models import ModuloUsuario
-from omiva.conteudos.tests.factories import ModuloFactory
+from omiva.conteudos.models import ProdutoUsuario
+from omiva.conteudos.tests.factories import ProdutoFactory
 from omiva.pagamentos import services
 from omiva.pagamentos.gateways import ConsultaFalhou
 from omiva.pagamentos.gateways import SituacaoCobranca
@@ -29,17 +29,17 @@ pytestmark = pytest.mark.django_db
 Status = Pagamento.Status
 
 
-def _com_modulo(pagamento):
-    modulo = ModuloFactory()
+def _com_produto(pagamento):
+    produto = ProdutoFactory()
     PedidoItem.objects.create(
-        pedido=pagamento.pedido, modulo=modulo, preco=modulo.preco
+        pedido=pagamento.pedido, produto=produto, preco=produto.preco
     )
-    return modulo
+    return produto
 
 
-def _tem_acesso(pagamento, modulo):
-    return ModuloUsuario.objects.filter(
-        usuario=pagamento.pedido.usuario, modulo=modulo
+def _tem_acesso(pagamento, produto):
+    return ProdutoUsuario.objects.filter(
+        usuario=pagamento.pedido.usuario, produto=produto
     ).exists()
 
 
@@ -72,7 +72,7 @@ class TestReaberturaDeCancelado:
         PagamentoFactory(
             pedido=cancelado.pedido, status=Status.APROVADO, id_externo="cs_nova"
         )
-        modulo = _com_modulo(cancelado)
+        produto = _com_produto(cancelado)
 
         with (
             django_capture_on_commit_callbacks(execute=True),
@@ -88,7 +88,7 @@ class TestReaberturaDeCancelado:
         assert aplicado
         cancelado.refresh_from_db()
         assert cancelado.status == Status.APROVADO
-        assert _tem_acesso(cancelado, modulo)
+        assert _tem_acesso(cancelado, produto)
         # O outro é o de pagamento confirmado ao cliente (ver test_emails.py).
         (email,) = [m for m in mailoutbox if m.to == ["equipe@example.com"]]
         assert (
@@ -144,7 +144,7 @@ class TestReaberturaDeCancelado:
 class TestSincronizarCobranca:
     def test_sessao_paga_aprova_na_hora(self):
         pagamento = PagamentoFactory(id_externo="cs_1")
-        modulo = _com_modulo(pagamento)
+        produto = _com_produto(pagamento)
         gateway = GatewayConsultaFake(
             {"cs_1": _concluida(pagamento, Status.APROVADO)},
             ids_transacao={"cs_1": "pi_1"},
@@ -158,7 +158,7 @@ class TestSincronizarCobranca:
         pagamento.refresh_from_db()
         assert pagamento.status == Status.APROVADO
         assert pagamento.id_transacao_externo == "pi_1"
-        assert _tem_acesso(pagamento, modulo)
+        assert _tem_acesso(pagamento, produto)
         evento = pagamento.eventos.get()
         assert evento.origem == "checkout"
         assert evento.tipo_evento == "cobranca_concluida"

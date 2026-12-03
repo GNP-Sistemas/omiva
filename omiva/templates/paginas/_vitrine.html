@@ -1,6 +1,6 @@
 {% load i18n %}
 
-{# Seção da home: faixa de cards com rolagem horizontal (issue #247). #}
+{# Seção da home: faixa de cards com rolagem horizontal. #}
 {# Parâmetros: id, titulo_secao, icone, produtos, tipo_ver_todos, rotulo_ver_todos e, opcionais, selo e selo_icone. #}
 {# As setas começam ocultas; paginas/js/home.js só as mostra quando a faixa transborda. #}
 <section class="mb-5 vitrine" data-vitrine>
@@ -9,7 +9,7 @@
       <i class="bi {{ icone }} text-brand me-2"></i>{{ titulo_secao }}
     </h2>
     <a class="small"
-       href="{% url 'paginas:catalogo' %}?tipo={{ tipo_ver_todos }}">{{ rotulo_ver_todos }}</a>
+       href="{% url 'paginas:catalogo' %}{% if tipo_ver_todos %}?tipo={{ tipo_ver_todos }}{% endif %}">{{ rotulo_ver_todos }}</a>
   </div>
   <div class="vitrine-corpo">
     <div id="{{ id }}"

@@ -26,6 +26,7 @@ urlpatterns = [
     # Depois do allauth: reusa nomes de rota dele (ver usuarios/urls_perfil.py).
     path("meu-perfil/", include("omiva.usuarios.urls_perfil")),
     # Your stuff: custom urls includes go here
+    path("produtos/", include("omiva.conteudos.urls_produtos")),
     path("conteudos/", include("omiva.conteudos.urls")),
     path(
         settings.MIDIA_PROTEGIDA_URL.lstrip("/"),
