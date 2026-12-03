@@ -1,0 +1,41 @@
+from dataclasses import dataclass
+
+from django import template
+from django.urls import reverse
+from django.utils.translation import gettext_lazy as _
+
+register = template.Library()
+
+
+@dataclass(frozen=True)
+class ItemMenuProdutor:
+    rota: str
+    icone: str
+    rotulo: str
+    # Namespaces de URL em que o item fica destacado.
+    namespaces: frozenset[str]
+
+
+MENU_PRODUTOR = (
+    ItemMenuProdutor(
+        "produtor:produtos", "bi-box-seam", _("Produtos"), frozenset({"produtor"})
+    ),
+)
+
+
+@register.inclusion_tag("usuarios/partials/_menu_produtor.html", takes_context=True)
+def menu_produtor(context):
+    """Menu lateral da área do produtor, com o item da seção atual destacado."""
+    match = context["request"].resolver_match
+    namespace = match.namespace if match else None
+    return {
+        "itens": [
+            {
+                "url": reverse(item.rota),
+                "icone": item.icone,
+                "rotulo": item.rotulo,
+                "ativo": namespace in item.namespaces,
+            }
+            for item in MENU_PRODUTOR
+        ]
+    }

@@ -27,6 +27,8 @@ urlpatterns = [
     path("meu-perfil/", include("omiva.usuarios.urls_perfil")),
     # Your stuff: custom urls includes go here
     path("produtos/", include("omiva.conteudos.urls_produtos")),
+    # Área do produtor (#5): cupons em vendas, o resto em conteudos.
+    path("produtor/", include("omiva.conteudos.urls_produtor")),
     path("conteudos/", include("omiva.conteudos.urls")),
     path(
         settings.MIDIA_PROTEGIDA_URL.lstrip("/"),

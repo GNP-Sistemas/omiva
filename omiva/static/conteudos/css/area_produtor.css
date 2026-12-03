@@ -1,0 +1,6 @@
+/* ---- Área do produtor (issue #5) ---- */
+
+.envio-em-partes progress {
+  height: 0.75rem;
+  accent-color: var(--brand-color);
+}

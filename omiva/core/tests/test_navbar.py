@@ -1,19 +1,17 @@
 from __future__ import annotations
 
-from http import HTTPStatus
 
 import pytest
 from django.contrib.auth.models import Permission
 from django.urls import reverse
 
+from omiva.usuarios.tests.factories import ProdutorFactory
 from omiva.usuarios.tests.factories import UsuarioFactory
 
 pytestmark = pytest.mark.django_db
 
-MODELOS_CADASTRO = [
-    ("vendas:cupom_listar_admin", "vendas:cupom_criar"),
-]
 PRODUTOS_NO_ADMIN = "admin:conteudos_produto_changelist"
+AREA_DO_PRODUTOR = "produtor:produtos"
 
 
 def _href(nome_url):
@@ -21,14 +19,21 @@ def _href(nome_url):
 
 
 class TestNavbarCadastros:
-    def test_staff_ve_um_item_por_modelo_apontando_para_listagem(self, client):
+    def test_staff_sem_permissao_nao_ve_menu_cadastros(self, client):
         client.force_login(UsuarioFactory(is_staff=True))
 
         conteudo = client.get(reverse("paginas:home")).content.decode()
 
-        for listar, criar in MODELOS_CADASTRO:
-            assert _href(listar) in conteudo
-            assert _href(criar) not in conteudo
+        assert "Cadastros" not in conteudo
+
+    def test_cupons_nao_estao_no_menu_da_staff(self, client):
+        """Todo cupom é de um produtor (#5): a staff os vê só no admin."""
+        client.force_login(UsuarioFactory(is_staff=True, is_superuser=True))
+
+        conteudo = client.get(reverse("paginas:home")).content.decode()
+
+        assert "Cadastros" in conteudo
+        assert _href("admin:vendas_cupom_changelist") not in conteudo
 
     def test_usuario_comum_nao_ve_menu_cadastros(self, client):
         client.force_login(UsuarioFactory())
@@ -36,8 +41,6 @@ class TestNavbarCadastros:
         conteudo = client.get(reverse("paginas:home")).content.decode()
 
         assert "Cadastros" not in conteudo
-        for listar, _criar in MODELOS_CADASTRO:
-            assert _href(listar) not in conteudo
         assert _href(PRODUTOS_NO_ADMIN) not in conteudo
 
     def test_produtos_levam_ao_admin_para_staff_com_permissao(self, client):
@@ -61,12 +64,17 @@ class TestNavbarCadastros:
         assert _href(PRODUTOS_NO_ADMIN) not in conteudo
 
 
-class TestListagemAdminBotaoNovo:
-    @pytest.mark.parametrize(("listar", "criar"), MODELOS_CADASTRO)
-    def test_listagem_tem_botao_para_cadastro(self, client, listar, criar):
-        client.force_login(UsuarioFactory(is_superuser=True))
+class TestNavbarAreaDoProdutor:
+    def test_produtor_ve_o_link_da_area(self, client):
+        client.force_login(ProdutorFactory().usuario)
 
-        response = client.get(reverse(listar))
+        conteudo = client.get(reverse("paginas:home")).content.decode()
 
-        assert response.status_code == HTTPStatus.OK
-        assert _href(criar) in response.content.decode()
+        assert _href(AREA_DO_PRODUTOR) in conteudo
+
+    def test_quem_nao_e_produtor_nao_ve_o_link(self, client):
+        client.force_login(UsuarioFactory())
+
+        conteudo = client.get(reverse("paginas:home")).content.decode()
+
+        assert _href(AREA_DO_PRODUTOR) not in conteudo
