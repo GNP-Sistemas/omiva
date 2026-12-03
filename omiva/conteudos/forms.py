@@ -9,7 +9,13 @@ from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import UploadedFile
 
 from omiva.conteudos import envios
+from omiva.conteudos.models import Aula
+from omiva.conteudos.models import Envio
+from omiva.conteudos.models import Modulo
 from omiva.conteudos.models import Produto
+from omiva.conteudos.models import Video
+from omiva.conteudos.models import gerar_caminho_midia_protegida_video
+from omiva.conteudos.ordenacao import proxima_ordem
 from omiva.core.models import ConfiguracaoConteudos
 from omiva.core.models import ConfiguracaoVendas
 
@@ -64,3 +70,79 @@ class ProdutoForm(forms.ModelForm):
             msg = "Envie a capa em JPG, PNG ou WebP."
             raise ValidationError(msg)
         return foto
+
+
+class ModuloForm(forms.ModelForm):
+    class Meta:
+        model = Modulo
+        fields = ["nome", "descricao"]
+        widgets = {"descricao": forms.Textarea(attrs={"rows": 3})}
+
+
+class _EnvioMixin:
+    """Campo escondido com o id do Envio, preenchido pelo
+    envio_em_partes.js quando o upload termina."""
+
+    finalidade_envio: str
+
+    def _envio(self, nome_campo):
+        envio_id = self.cleaned_data.get(nome_campo)
+        if not envio_id:
+            return None
+        return envios.envio_completo(self.usuario, envio_id, self.finalidade_envio)
+
+
+class AulaForm(_EnvioMixin, forms.ModelForm):
+    """Aula de um curso, com o vídeo opcional. A aula pode ir para outro
+    módulo do mesmo curso; o vídeo novo substitui o anterior e gera o HLS
+    de novo (conteudos/signals.py)."""
+
+    finalidade_envio = Envio.Finalidade.VIDEO
+
+    video_envio = forms.UUIDField(required=False, widget=forms.HiddenInput)
+    remover_video = forms.BooleanField(required=False, label="Remover o vídeo")
+
+    class Meta:
+        model = Aula
+        fields = ["modulo", "nome", "descricao"]
+        widgets = {"descricao": forms.Textarea(attrs={"rows": 4})}
+
+    def __init__(self, *args, produto, usuario, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.usuario = usuario
+        self.fields["modulo"].queryset = produto.modulos.all()
+        self.fields["modulo"].empty_label = None
+        if not self._video_atual():
+            del self.fields["remover_video"]
+
+    def _video_atual(self):
+        if not self.instance.pk:
+            return None
+        return Video.objects.filter(aula=self.instance).first()
+
+    def clean_video_envio(self):
+        return self._envio("video_envio")
+
+    def save(self, commit=True):
+        aula = super().save(commit=False)
+        if "modulo" in self.changed_data or not aula.pk:
+            aula.ordem = proxima_ordem(Aula.objects.filter(modulo=aula.modulo))
+        aula.save()
+        self._aplicar_video(aula)
+        return aula
+
+    def _aplicar_video(self, aula):
+        envio = self.cleaned_data.get("video_envio")
+        video = self._video_atual()
+        if envio is not None:
+            destino = gerar_caminho_midia_protegida_video(None, envio.nome_original)
+            nome = envio.nome_original[:100]
+            envios.consumir_envio(envio, destino)
+            if video is None:
+                Video.objects.create(aula=aula, nome=nome, video_url=destino)
+            else:
+                video.nome = nome
+                video.video_url = destino
+                video.save()
+        elif video is not None and self.cleaned_data.get("remover_video"):
+            video.delete()

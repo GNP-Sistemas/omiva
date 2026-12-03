@@ -1,0 +1,32 @@
+{% extends "usuarios/produtor_base.html" %}
+
+{% load i18n crispy_forms_tags %}
+
+{% block title %}
+  {% if object %}
+    {% translate "Editar módulo" %}
+  {% else %}
+    {% translate "Novo módulo" %}
+  {% endif %}
+{% endblock title %}
+{% block content %}
+  {% if object %}
+    {% translate "Editar módulo" as titulo %}
+  {% else %}
+    {% translate "Novo módulo" as titulo %}
+  {% endif %}
+  {% include "conteudos/produtor/partials/_cabecalho.html" %}
+  <div class="card shadow-sm">
+    <div class="card-body">
+      <form method="post" data-desabilitar-ao-enviar>
+        {% csrf_token %}
+        {{ form|crispy }}
+        <div class="d-flex gap-2 mt-3">
+          <button type="submit" class="btn btn-brand">{% translate "Salvar" %}</button>
+          <a class="btn btn-outline-secondary"
+             href="{% url 'produtor:produto' produto.pk %}">{% translate "Cancelar" %}</a>
+        </div>
+      </form>
+    </div>
+  </div>
+{% endblock content %}

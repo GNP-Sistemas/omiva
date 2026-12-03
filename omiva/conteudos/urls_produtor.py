@@ -27,6 +27,39 @@ urlpatterns = [
         views.ProdutoExcluirView.as_view(),
         name="produto_excluir",
     ),
+    path(
+        "produtos/<int:produto_pk>/modulos/novo/",
+        views.ModuloCriarView.as_view(),
+        name="modulo_criar",
+    ),
+    path(
+        "modulos/<int:pk>/editar/",
+        views.ModuloEditarView.as_view(),
+        name="modulo_editar",
+    ),
+    path(
+        "modulos/<int:pk>/excluir/",
+        views.ModuloExcluirView.as_view(),
+        name="modulo_excluir",
+    ),
+    path(
+        "modulos/<int:pk>/mover/", views.ModuloMoverView.as_view(), name="modulo_mover"
+    ),
+    path(
+        "modulos/<int:modulo_pk>/aulas/nova/",
+        views.AulaCriarView.as_view(),
+        name="aula_criar",
+    ),
+    path("aulas/<int:pk>/editar/", views.AulaEditarView.as_view(), name="aula_editar"),
+    path(
+        "aulas/<int:pk>/excluir/", views.AulaExcluirView.as_view(), name="aula_excluir"
+    ),
+    path("aulas/<int:pk>/mover/", views.AulaMoverView.as_view(), name="aula_mover"),
+    path(
+        "aulas/<int:pk>/video/reprocessar/",
+        views.VideoReprocessarView.as_view(),
+        name="video_reprocessar",
+    ),
     path("envios/", views.EnvioCriarView.as_view(), name="envio_criar"),
     path(
         "envios/<uuid:pk>/partes/", views.EnvioParteView.as_view(), name="envio_parte"

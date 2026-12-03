@@ -6,10 +6,12 @@ from pathlib import Path
 
 from celery import shared_task
 from celery.exceptions import SoftTimeLimitExceeded
+from django.core.mail import mail_admins
 
 from omiva.conteudos import envios
 from omiva.conteudos.models import Video
 from omiva.conteudos.storage import caminho_local
+from omiva.core.emails import url_absoluta
 
 logger = logging.getLogger(__name__)
 
@@ -136,11 +138,38 @@ def gerar_hls_video(video_id):
         detalhe = getattr(erro, "stderr", "") or erro
         logger.exception("Falha ao gerar HLS do vídeo %s: %s", video.pk, detalhe)
         Video.objects.filter(pk=video.pk).update(status_hls=Video.StatusHLS.ERRO)
+        _avisar_equipe_erro_hls(video, detalhe)
         return
 
     Video.objects.filter(pk=video.pk).update(
         status_hls=Video.StatusHLS.PRONTO, duracao_segundos=_duracao_segundos(origem)
     )
+
+
+def _avisar_equipe_erro_hls(video, detalhe):
+    """E-mail à equipe (ADMINS) quando um vídeo não vira HLS: o produtor vê
+    o erro e pode reenviar, mas um arquivo corrompido ou um ffmpeg quebrado
+    no servidor precisam de alguém olhando. Uma falha de SMTP fica no log
+    e não muda o resultado da task."""
+    aula = video.aula
+    produto = aula.modulo.produto
+    assunto = f"Erro ao gerar o HLS do vídeo #{video.pk} ({produto.nome})"
+    mensagem = "\n".join(
+        [
+            f'O vídeo #{video.pk} ({video.nome}) da aula "{aula.nome}" do '
+            f'produto "{produto.nome}" não pôde ser convertido para HLS.',
+            f"Produtor: {produto.produtor.usuario.email}",
+            f"Admin: {url_absoluta('admin:conteudos_video_change', object_id=video.pk)}",
+            "",
+            "O produtor vê o erro na área do produtor e pode processar de novo.",
+            "",
+            f"Detalhe: {detalhe}",
+        ]
+    )
+    try:
+        mail_admins(assunto, mensagem)
+    except Exception:
+        logger.exception("Falha ao avisar a equipe do erro no vídeo %s.", video.pk)
 
 
 # Agendada pelo django-celery-beat (entrada criada em

@@ -552,6 +552,42 @@ class TestGerarHlsVideo:
         assert not storage.exists(f"{video.diretorio_hls}/seg_99999.ts")
         assert storage.exists(f"{video.diretorio_hls}/seg_00000.ts")
 
+    def test_falha_do_ffmpeg_avisa_a_equipe_por_email(self, mailoutbox, settings):
+        settings.ADMINS = ["equipe@omiva.com.br"]
+        video = VideoFactory()
+
+        with mock.patch.object(
+            tasks.subprocess,
+            "run",
+            side_effect=tasks.subprocess.CalledProcessError(
+                1, "ffmpeg", stderr="moov atom not found"
+            ),
+        ):
+            tasks.gerar_hls_video(video.pk)
+
+        [email] = mailoutbox
+        assert email.to == ["equipe@omiva.com.br"]
+        assert f"vídeo #{video.pk}" in email.subject
+        assert video.aula.modulo.produto.nome in email.subject
+        assert video.aula.modulo.produto.produtor.usuario.email in email.body
+        assert "moov atom not found" in email.body
+
+    def test_falha_ao_enviar_o_aviso_nao_derruba_a_task(self):
+        video = VideoFactory()
+
+        with (
+            mock.patch.object(
+                tasks.subprocess,
+                "run",
+                side_effect=tasks.subprocess.CalledProcessError(1, "ffmpeg"),
+            ),
+            mock.patch.object(tasks, "mail_admins", side_effect=OSError),
+        ):
+            tasks.gerar_hls_video(video.pk)
+
+        video.refresh_from_db()
+        assert video.status_hls == Video.StatusHLS.ERRO
+
     def test_falha_do_ffmpeg_marca_erro_e_limpa_temporario(self):
         video = VideoFactory()
 

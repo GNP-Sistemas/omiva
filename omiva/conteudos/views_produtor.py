@@ -23,10 +23,17 @@ from django.views.generic import View
 from django_ratelimit.decorators import ratelimit
 
 from omiva.conteudos import envios
+from omiva.conteudos.forms import AulaForm
+from omiva.conteudos.forms import ModuloForm
 from omiva.conteudos.forms import ProdutoForm
 from omiva.conteudos.models import Aula
 from omiva.conteudos.models import Envio
+from omiva.conteudos.models import Modulo
 from omiva.conteudos.models import Produto
+from omiva.conteudos.models import Video
+from omiva.conteudos.ordenacao import mover
+from omiva.conteudos.ordenacao import proxima_ordem
+from omiva.conteudos.tasks import gerar_hls_video
 from omiva.core.mixins import MensagemFormInvalidoMixin
 from omiva.core.mixins import MensagemSucessoMixin
 from omiva.usuarios.mixins import ProdutorRequeridoMixin
@@ -152,6 +159,197 @@ class ProdutoExcluirView(ProdutoDoProdutorMixin, MensagemSucessoMixin, DeleteVie
             )
             return redirect(_url_produto(self.object))
         return super().form_valid(form)
+
+
+# Módulos
+
+
+class ModuloCriarView(
+    ProdutorRequeridoMixin, MensagemSucessoMixin, MensagemFormInvalidoMixin, CreateView
+):
+    model = Modulo
+    form_class = ModuloForm
+    template_name = "conteudos/produtor/modulo_form.html"
+    success_message = 'Módulo "%(objeto)s" criado.'
+
+    def get_produto(self):
+        return get_object_or_404(
+            self.produtor.produtos,
+            pk=self.kwargs["produto_pk"],
+            tipo=Produto.Tipo.CURSO,
+        )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["produto"] = self.get_produto()
+        return context
+
+    def form_valid(self, form):
+        produto = self.get_produto()
+        form.instance.produto = produto
+        form.instance.ordem = proxima_ordem(produto.modulos.all())
+        return super().form_valid(form)
+
+    def get_success_url(self):
+        return _url_produto(self.object.produto)
+
+
+class ModuloDoProdutorMixin(ProdutorRequeridoMixin):
+    def get_queryset(self):
+        return Modulo.objects.filter(produto__produtor=self.produtor).select_related(
+            "produto"
+        )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["produto"] = self.object.produto
+        return context
+
+    def get_success_url(self):
+        return _url_produto(self.object.produto)
+
+
+class ModuloEditarView(
+    ModuloDoProdutorMixin,
+    MensagemSucessoMixin,
+    MensagemFormInvalidoMixin,
+    UpdateView,
+):
+    form_class = ModuloForm
+    template_name = "conteudos/produtor/modulo_form.html"
+    success_message = 'Módulo "%(objeto)s" atualizado.'
+
+
+class ModuloExcluirView(ModuloDoProdutorMixin, MensagemSucessoMixin, DeleteView):
+    template_name = "conteudos/produtor/modulo_excluir.html"
+    success_message = 'Módulo "%(objeto)s" excluído, com as aulas dele.'
+
+
+class ModuloMoverView(ModuloDoProdutorMixin, View):
+    def post(self, request, pk):
+        modulo = get_object_or_404(self.get_queryset(), pk=pk)
+        if mover(modulo, modulo.produto.modulos.all(), request.POST.get("direcao")):
+            messages.success(request, f'Módulo "{modulo}" reposicionado.')
+        else:
+            messages.info(request, f'O módulo "{modulo}" já está no limite.')
+        return redirect(_url_produto(modulo.produto))
+
+
+# Aulas
+
+
+class _AulaFormMixin:
+    form_class = AulaForm
+    template_name = "conteudos/produtor/aula_form.html"
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs.update(produto=self.get_produto(), usuario=self.request.user)
+        return kwargs
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["produto"] = self.get_produto()
+        context["regras_envio"] = envios.regras(Envio.Finalidade.VIDEO)
+        return context
+
+    def get_success_url(self):
+        return _url_produto(self.get_produto())
+
+
+class AulaCriarView(
+    ProdutorRequeridoMixin,
+    _AulaFormMixin,
+    MensagemSucessoMixin,
+    MensagemFormInvalidoMixin,
+    CreateView,
+):
+    model = Aula
+    success_message = 'Aula "%(objeto)s" criada.'
+
+    def get_modulo(self):
+        return get_object_or_404(
+            Modulo.objects.select_related("produto"),
+            pk=self.kwargs["modulo_pk"],
+            produto__produtor=self.produtor,
+        )
+
+    def get_produto(self):
+        return self.get_modulo().produto
+
+    def get_initial(self):
+        return {"modulo": self.get_modulo()}
+
+
+class AulaDoProdutorMixin(ProdutorRequeridoMixin):
+    def get_queryset(self):
+        return Aula.objects.filter(
+            modulo__produto__produtor=self.produtor
+        ).select_related("modulo__produto")
+
+    def get_produto(self):
+        return self.object.modulo.produto
+
+
+class AulaEditarView(
+    AulaDoProdutorMixin,
+    _AulaFormMixin,
+    MensagemSucessoMixin,
+    MensagemFormInvalidoMixin,
+    UpdateView,
+):
+    success_message = 'Aula "%(objeto)s" atualizada.'
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["video"] = Video.objects.filter(aula=self.object).first()
+        return context
+
+
+class AulaExcluirView(AulaDoProdutorMixin, MensagemSucessoMixin, DeleteView):
+    template_name = "conteudos/produtor/aula_excluir.html"
+    success_message = 'Aula "%(objeto)s" excluída.'
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["produto"] = self.get_produto()
+        return context
+
+    def get_success_url(self):
+        return _url_produto(self.get_produto())
+
+
+class AulaMoverView(AulaDoProdutorMixin, View):
+    def post(self, request, pk):
+        aula = get_object_or_404(self.get_queryset(), pk=pk)
+        irmas = Aula.objects.filter(modulo=aula.modulo).order_by("ordem", "pk")
+        if mover(aula, irmas, request.POST.get("direcao")):
+            messages.success(request, f'Aula "{aula}" reposicionada.')
+        else:
+            messages.info(request, f'A aula "{aula}" já está no limite do módulo.')
+        return redirect(_url_produto(aula.modulo.produto))
+
+
+class VideoReprocessarView(ProdutorRequeridoMixin, View):
+    """Gera o HLS de novo de um vídeo que deu erro."""
+
+    def post(self, request, pk):
+        video = get_object_or_404(
+            Video.objects.select_related("aula__modulo__produto"),
+            aula__pk=pk,
+            aula__modulo__produto__produtor=self.produtor,
+        )
+        if video.status_hls != Video.StatusHLS.ERRO:
+            messages.info(request, "Só um vídeo com erro é processado de novo.")
+        else:
+            Video.objects.filter(pk=video.pk).update(
+                status_hls=Video.StatusHLS.PENDENTE
+            )
+            gerar_hls_video.delay(video.pk)
+            messages.success(
+                request, f'O vídeo da aula "{video.aula}" voltou para a fila.'
+            )
+        return redirect(_url_produto(video.aula.modulo.produto))
 
 
 # Upload em partes (conteudos/envios.py). Respondem JSON ao

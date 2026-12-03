@@ -16,8 +16,11 @@ from django.urls import reverse
 from PIL import Image
 
 from omiva.conteudos import envios
+from omiva.conteudos.models import Aula
 from omiva.conteudos.models import Envio
+from omiva.conteudos.models import Modulo
 from omiva.conteudos.models import Produto
+from omiva.conteudos.models import Video
 from omiva.conteudos.storage import caminho_local
 from omiva.conteudos.tests.factories import ArquivoFactory
 from omiva.conteudos.tests.factories import AulaFactory
@@ -25,8 +28,10 @@ from omiva.conteudos.tests.factories import EbookFactory
 from omiva.conteudos.tests.factories import ModuloFactory
 from omiva.conteudos.tests.factories import ProdutoFactory
 from omiva.conteudos.tests.factories import ProdutoUsuarioFactory
+from omiva.conteudos.tests.factories import VideoFactory
 from omiva.core.models import ConfiguracaoConteudos
 from omiva.usuarios.tests.factories import ProdutorFactory
+from omiva.usuarios.tests.factories import UsuarioFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -232,6 +237,205 @@ class TestProduto:
         assert "Sim, excluir" not in pagina.content.decode()
         assert Produto.objects.filter(pk=curso.pk).exists()
         assert _mensagens(response)[0][0] == "danger"
+
+
+class TestModulosEAulas:
+    def test_criar_modulo_vai_para_o_fim(self, client, curso):
+        ModuloFactory(produto=curso, ordem=4)
+
+        response = client.post(
+            reverse("produtor:modulo_criar", args=[curso.pk]), {"nome": "Avançado"}
+        )
+
+        novo = Modulo.objects.get(nome="Avançado")
+        assert response.status_code == HTTPStatus.FOUND
+        assert novo.ordem == 5
+        assert _mensagens(response) == [("success", 'Módulo "Avançado" criado.')]
+
+    def test_ebook_nao_tem_modulo(self, client, produtor):
+        ebook = EbookFactory(produtor=produtor)
+
+        response = client.get(reverse("produtor:modulo_criar", args=[ebook.pk]))
+
+        assert response.status_code == HTTPStatus.NOT_FOUND
+
+    def test_mover_modulo_troca_com_o_vizinho(self, client, curso):
+        primeiro = ModuloFactory(produto=curso, ordem=0)
+        segundo = ModuloFactory(produto=curso, ordem=0)
+
+        response = client.post(
+            reverse("produtor:modulo_mover", args=[segundo.pk]), {"direcao": "subir"}
+        )
+
+        assert list(curso.modulos.all()) == [segundo, primeiro]
+        assert _mensagens(response)[0][0] == "success"
+
+    def test_primeiro_nao_sobe(self, client, curso):
+        primeiro = ModuloFactory(produto=curso)
+        ModuloFactory(produto=curso)
+
+        response = client.post(
+            reverse("produtor:modulo_mover", args=[primeiro.pk]), {"direcao": "subir"}
+        )
+
+        assert curso.modulos.first() == primeiro
+        assert _mensagens(response)[0][0] == "info"
+
+    def test_mover_aula_dentro_do_modulo(self, client, curso):
+        modulo = ModuloFactory(produto=curso)
+        aula_a = AulaFactory(modulo=modulo, ordem=0)
+        aula_b = AulaFactory(modulo=modulo, ordem=1)
+
+        client.post(
+            reverse("produtor:aula_mover", args=[aula_a.pk]), {"direcao": "descer"}
+        )
+
+        assert list(Aula.objects.filter(modulo=modulo)) == [aula_b, aula_a]
+
+    def test_criar_aula_com_video_gera_o_hls(self, client, produtor, curso):
+        modulo = ModuloFactory(produto=curso)
+        envio = _envio(produtor.usuario, "Introdução.mp4", b"video")
+
+        with mock.patch("omiva.conteudos.tasks.gerar_hls_video.delay") as gerar:
+            with mock.patch("django.db.transaction.on_commit", lambda f: f()):
+                response = client.post(
+                    reverse("produtor:aula_criar", args=[modulo.pk]),
+                    {
+                        "modulo": modulo.pk,
+                        "nome": "Introdução",
+                        "descricao": "Primeira aula.",
+                        "video_envio": str(envio.pk),
+                    },
+                )
+
+        aula = Aula.objects.get()
+        video = aula.video
+        assert response.status_code == HTTPStatus.FOUND
+        assert video.nome == "Introdução.mp4"
+        assert video.status_hls == Video.StatusHLS.PENDENTE
+        assert caminho_local(video.video_url.name).read_bytes() == b"video"
+        assert video.video_url.name.startswith("videos/")
+        assert not Envio.objects.exists()
+        gerar.assert_called_once_with(video.pk)
+        assert _mensagens(response) == [("success", 'Aula "Introdução" criada.')]
+
+    def test_trocar_video_substitui_o_anterior(self, client, produtor, curso):
+        aula = AulaFactory(modulo=ModuloFactory(produto=curso))
+        video = VideoFactory(aula=aula)
+        antigo = video.video_url.name
+        Video.objects.filter(pk=video.pk).update(status_hls=Video.StatusHLS.PRONTO)
+        envio = _envio(produtor.usuario, "nova.mp4", b"novo")
+
+        with mock.patch("omiva.conteudos.tasks.gerar_hls_video.delay") as gerar:
+            with mock.patch("django.db.transaction.on_commit", lambda f: f()):
+                client.post(
+                    reverse("produtor:aula_editar", args=[aula.pk]),
+                    {
+                        "modulo": aula.modulo.pk,
+                        "nome": aula.nome,
+                        "descricao": aula.descricao,
+                        "video_envio": str(envio.pk),
+                    },
+                )
+
+        video.refresh_from_db()
+        assert video.video_url.name != antigo
+        assert video.status_hls == Video.StatusHLS.PENDENTE
+        assert not caminho_local(antigo).exists()
+        gerar.assert_called_once_with(video.pk)
+
+    def test_remover_video(self, client, curso):
+        aula = AulaFactory(modulo=ModuloFactory(produto=curso))
+        VideoFactory(aula=aula)
+
+        client.post(
+            reverse("produtor:aula_editar", args=[aula.pk]),
+            {
+                "modulo": aula.modulo.pk,
+                "nome": aula.nome,
+                "descricao": aula.descricao,
+                "remover_video": "on",
+            },
+        )
+
+        assert not Video.objects.exists()
+
+    def test_envio_de_outro_usuario_nao_vira_video(self, client, curso):
+        modulo = ModuloFactory(produto=curso)
+        envio = _envio(UsuarioFactory(), "alheio.mp4")
+
+        response = client.post(
+            reverse("produtor:aula_criar", args=[modulo.pk]),
+            {
+                "modulo": modulo.pk,
+                "nome": "Aula",
+                "descricao": "x",
+                "video_envio": str(envio.pk),
+            },
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        assert "video_envio" in response.context["form"].errors
+        assert not Aula.objects.exists()
+        assert Envio.objects.filter(pk=envio.pk).exists()
+
+    def test_aula_muda_de_modulo_so_no_mesmo_curso(self, client, curso):
+        aula = AulaFactory(modulo=ModuloFactory(produto=curso))
+        destino = ModuloFactory(produto=curso)
+        AulaFactory(modulo=destino, ordem=7)
+        de_outro_curso = ModuloFactory()
+
+        recusado = client.post(
+            reverse("produtor:aula_editar", args=[aula.pk]),
+            {"modulo": de_outro_curso.pk, "nome": aula.nome, "descricao": "x"},
+        )
+        aceito = client.post(
+            reverse("produtor:aula_editar", args=[aula.pk]),
+            {"modulo": destino.pk, "nome": aula.nome, "descricao": "x"},
+        )
+
+        aula.refresh_from_db()
+        assert "modulo" in recusado.context["form"].errors
+        assert aceito.status_code == HTTPStatus.FOUND
+        assert aula.modulo == destino
+        assert aula.ordem == 8
+
+    def test_reprocessar_so_video_com_erro(self, client, curso):
+        aula = AulaFactory(modulo=ModuloFactory(produto=curso))
+        video = VideoFactory(aula=aula)
+        Video.objects.filter(pk=video.pk).update(status_hls=Video.StatusHLS.ERRO)
+
+        with mock.patch(
+            "omiva.conteudos.views_produtor.gerar_hls_video.delay"
+        ) as gerar:
+            response = client.post(
+                reverse("produtor:video_reprocessar", args=[aula.pk])
+            )
+            de_novo = client.post(reverse("produtor:video_reprocessar", args=[aula.pk]))
+
+        video.refresh_from_db()
+        assert video.status_hls == Video.StatusHLS.PENDENTE
+        gerar.assert_called_once_with(video.pk)
+        assert _mensagens(response)[0][0] == "success"
+        assert _mensagens(de_novo)[-1][0] == "info"
+
+    def test_excluir_modulo_apaga_as_aulas(self, client, curso):
+        modulo = ModuloFactory(produto=curso)
+        AulaFactory(modulo=modulo)
+
+        response = client.post(reverse("produtor:modulo_excluir", args=[modulo.pk]))
+
+        assert not Aula.objects.exists()
+        assert response.url == reverse("produtor:produto", args=[curso.pk])
+        assert _mensagens(response)[0][0] == "success"
+
+    def test_excluir_aula(self, client, curso):
+        aula = AulaFactory(modulo=ModuloFactory(produto=curso))
+
+        response = client.post(reverse("produtor:aula_excluir", args=[aula.pk]))
+
+        assert not Aula.objects.exists()
+        assert _mensagens(response) == [("success", f'Aula "{aula.nome}" excluída.')]
 
 
 class TestPrecoMinimo:

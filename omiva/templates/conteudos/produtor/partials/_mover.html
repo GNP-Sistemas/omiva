@@ -1,0 +1,28 @@
+{% load i18n %}
+
+{% if tipo == "modulo" %}
+  {% url 'produtor:modulo_mover' pk as url_mover %}
+{% else %}
+  {% url 'produtor:aula_mover' pk as url_mover %}
+{% endif %}
+<form method="post" action="{{ url_mover }}" class="d-inline-flex gap-1">
+  {% csrf_token %}
+  <button type="submit"
+          name="direcao"
+          value="subir"
+          class="btn btn-sm btn-outline-secondary"
+          title="{% translate 'Subir' %}"
+          aria-label="{% translate 'Subir' %}"
+          {% if primeiro %}disabled{% endif %}>
+    <i class="bi bi-arrow-up"></i>
+  </button>
+  <button type="submit"
+          name="direcao"
+          value="descer"
+          class="btn btn-sm btn-outline-secondary"
+          title="{% translate 'Descer' %}"
+          aria-label="{% translate 'Descer' %}"
+          {% if ultimo %}disabled{% endif %}>
+    <i class="bi bi-arrow-down"></i>
+  </button>
+</form>

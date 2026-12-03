@@ -1,0 +1,15 @@
+{% load i18n %}
+
+<div class="card border-danger">
+  <div class="card-body">
+    <p>{{ aviso }}</p>
+    <form method="post">
+      {% csrf_token %}
+      <div class="d-flex gap-2">
+        <button type="submit" class="btn btn-danger">{% translate "Sim, excluir" %}</button>
+        <a class="btn btn-outline-secondary"
+           href="{% url 'produtor:produto' produto.pk %}">{% translate "Cancelar" %}</a>
+      </div>
+    </form>
+  </div>
+</div>

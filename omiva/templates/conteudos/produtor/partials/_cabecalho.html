@@ -1,0 +1,14 @@
+{% load i18n %}
+
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb">
+    <li class="breadcrumb-item">
+      <a href="{% url 'produtor:produtos' %}">{% translate "Meus produtos" %}</a>
+    </li>
+    <li class="breadcrumb-item">
+      <a href="{% url 'produtor:produto' produto.pk %}">{{ produto.nome }}</a>
+    </li>
+    <li class="breadcrumb-item active" aria-current="page">{{ titulo }}</li>
+  </ol>
+</nav>
+<h1 class="h3 mb-4">{{ titulo }}</h1>
