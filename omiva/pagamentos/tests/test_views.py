@@ -15,10 +15,9 @@ from django.urls import reverse
 from django.utils import timezone
 
 from omiva.conftest import PROVEDOR_TESTE
-from omiva.conteudos.models import ArquivoUsuario
-from omiva.conteudos.models import ModuloUsuario
-from omiva.conteudos.tests.factories import ArquivoFactory
-from omiva.conteudos.tests.factories import ModuloFactory
+from omiva.conteudos.models import ProdutoUsuario
+from omiva.conteudos.tests.factories import EbookFactory
+from omiva.conteudos.tests.factories import ProdutoFactory
 from omiva.core.models import ConfiguracaoVendas
 from omiva.pagamentos.gateways import CobrancaConcluida
 from omiva.pagamentos.gateways import CobrancaCriada
@@ -353,13 +352,13 @@ class TestPagamentoIniciarViewCobrancaConcluida:
     def _setup(self, client):
         pedido = PedidoFactory(preco=Decimal("100.00"))
         pagamento = PagamentoFactory(pedido=pedido, id_externo="cs_concluida")
-        modulo = ModuloFactory()
-        PedidoItem.objects.create(pedido=pedido, modulo=modulo, preco=modulo.preco)
+        produto = ProdutoFactory()
+        PedidoItem.objects.create(pedido=pedido, produto=produto, preco=produto.preco)
         client.force_login(pedido.usuario)
-        return pedido, pagamento, modulo
+        return pedido, pagamento, produto
 
     def test_sessao_paga_sem_webhook_aprova_na_hora(self, client):
-        pedido, pagamento, modulo = self._setup(client)
+        pedido, pagamento, produto = self._setup(client)
         gateway = GatewayFake(
             recuperar_concluida=True,
             situacao=_situacao_concluida(pagamento, Status.APROVADO),
@@ -377,14 +376,14 @@ class TestPagamentoIniciarViewCobrancaConcluida:
         pagamento.refresh_from_db()
         assert pagamento.status == Status.APROVADO
         assert pagamento.id_transacao_externo == "pi_consultado"
-        assert ModuloUsuario.objects.filter(
-            usuario=pedido.usuario, modulo=modulo
+        assert ProdutoUsuario.objects.filter(
+            usuario=pedido.usuario, produto=produto
         ).exists()
         assert gateway.criadas == []
         assert pedido.pagamentos.count() == 1
 
     def test_boleto_aguardando_mostra_em_processamento(self, client):
-        pedido, pagamento, modulo = self._setup(client)
+        pedido, pagamento, produto = self._setup(client)
         gateway = GatewayFake(
             recuperar_concluida=True,
             situacao=_situacao_concluida(pagamento, Status.PENDENTE),
@@ -399,12 +398,12 @@ class TestPagamentoIniciarViewCobrancaConcluida:
         assert not pagamento.eventos.exists()
         assert gateway.criadas == []
         assert pedido.pagamentos.count() == 1
-        assert not ModuloUsuario.objects.filter(
-            usuario=pedido.usuario, modulo=modulo
+        assert not ProdutoUsuario.objects.filter(
+            usuario=pedido.usuario, produto=produto
         ).exists()
 
     def test_falha_ao_consultar_a_sessao_concluida_nao_cancela(self, client, caplog):
-        pedido, pagamento, _modulo = self._setup(client)
+        pedido, pagamento, _produto = self._setup(client)
         gateway = GatewayFake(
             recuperar_concluida=True, situacao=ConsultaFalhou("fora do ar")
         )
@@ -424,7 +423,7 @@ class TestPagamentoIniciarViewCobrancaConcluida:
     ):
         """Fallback: um CANCELADO (ex.: pelo bug antigo) cuja cobrança a
         provedor aprovou é reaberto pelo webhook e a equipe é avisada."""
-        pedido, pagamento, modulo = self._setup(client)
+        pedido, pagamento, produto = self._setup(client)
         Pagamento.objects.filter(pk=pagamento.pk).update(status=Status.CANCELADO)
         pagamento.refresh_from_db()
 
@@ -436,8 +435,8 @@ class TestPagamentoIniciarViewCobrancaConcluida:
         assert response.status_code == HTTPStatus.OK
         pagamento.refresh_from_db()
         assert pagamento.status == Status.APROVADO
-        assert ModuloUsuario.objects.filter(
-            usuario=pedido.usuario, modulo=modulo
+        assert ProdutoUsuario.objects.filter(
+            usuario=pedido.usuario, produto=produto
         ).exists()
         # O outro é o de pagamento confirmado ao cliente (ver test_emails.py).
         (alerta,) = [m for m in mailoutbox if "depois de cancelado" in m.subject]
@@ -652,22 +651,22 @@ class TestPagamentoIniciarViewCupomEsgotado:
 
 
 class TestPagamentoIniciarViewForaDeVenda:
-    """Issue #198: pedido com item que saiu de venda depois do checkout não
+    """Pedido com item que saiu de venda depois do checkout não
     retoma nem abre cobrança, mas o que o cliente já pagou é honrado."""
 
-    def _pedido(self, client, **modulo):
+    def _pedido(self, client, **produto):
         pedido = PedidoFactory(preco=Decimal("100.00"))
-        modulo = ModuloFactory(**{"preco": Decimal("100.00"), **modulo})
-        PedidoItem.objects.create(pedido=pedido, modulo=modulo, preco=modulo.preco)
+        produto = ProdutoFactory(**{"preco": Decimal("100.00"), **produto})
+        PedidoItem.objects.create(pedido=pedido, produto=produto, preco=produto.preco)
         client.force_login(pedido.usuario)
-        return pedido, modulo
+        return pedido, produto
 
-    def _assert_bloqueado(self, response, pedido, modulo):
+    def _assert_bloqueado(self, response, pedido, produto):
         assert response.url == reverse(
             "vendas:pedido_detalhar", kwargs={"pk": pedido.pk}
         )
         assert (
-            f'Este pedido tem itens que não estão mais à venda: "{modulo}". '
+            f'Este pedido tem itens que não estão mais à venda: "{produto}". '
             "Faça uma nova compra com os itens disponíveis."
         ) in _mensagens(response)
 
@@ -681,22 +680,27 @@ class TestPagamentoIniciarViewForaDeVenda:
         assert gateway.criadas == [pedido.pagamentos.get()]
 
     @pytest.mark.parametrize(
-        "modulo",
-        [{"ativo": False}, {"preco": Decimal("0.00")}],
-        ids=["inativo", "preco_zero"],
+        "produto",
+        [
+            {"publicado": False},
+            {"suspenso": True, "suspenso_em": timezone.now()},
+            {"produtor__usuario__is_active": False},
+            {"preco": Decimal("0.00")},
+        ],
+        ids=["rascunho", "suspenso", "dono_inativo", "preco_zero"],
     )
-    def test_item_fora_de_venda_nao_cria_cobranca(self, client, modulo):
-        pedido, modulo = self._pedido(client, **modulo)
+    def test_item_fora_de_venda_nao_cria_cobranca(self, client, produto):
+        pedido, produto = self._pedido(client, **produto)
         gateway = GatewayFake()
 
         response = _post_iniciar(client, gateway, pedido)
 
-        self._assert_bloqueado(response, pedido, modulo)
+        self._assert_bloqueado(response, pedido, produto)
         assert not pedido.pagamentos.exists()
         assert gateway.criadas == []
 
     def test_item_fora_de_venda_nao_retoma_sessao_aberta(self, client):
-        pedido, modulo = self._pedido(client, ativo=False)
+        pedido, produto = self._pedido(client, publicado=False)
         pagamento = PagamentoFactory(pedido=pedido, id_externo="cs_aberta")
         gateway = GatewayFake(
             recuperada=CobrancaCriada(id_externo="cs_aberta", client_secret="s")
@@ -704,13 +708,13 @@ class TestPagamentoIniciarViewForaDeVenda:
 
         response = _post_iniciar(client, gateway, pedido)
 
-        self._assert_bloqueado(response, pedido, modulo)
+        self._assert_bloqueado(response, pedido, produto)
         pagamento.refresh_from_db()
         assert pagamento.status == Status.PENDENTE
         assert gateway.criadas == []
 
     def test_sessao_ja_paga_e_aprovada_mesmo_com_item_fora_de_venda(self, client):
-        pedido, modulo = self._pedido(client, ativo=False)
+        pedido, produto = self._pedido(client, publicado=False)
         pagamento = PagamentoFactory(pedido=pedido, id_externo="cs_concluida")
         gateway = GatewayFake(
             recuperar_concluida=True,
@@ -721,8 +725,8 @@ class TestPagamentoIniciarViewForaDeVenda:
 
         pagamento.refresh_from_db()
         assert pagamento.status == Status.APROVADO
-        assert ModuloUsuario.objects.filter(
-            usuario=pedido.usuario, modulo=modulo
+        assert ProdutoUsuario.objects.filter(
+            usuario=pedido.usuario, produto=produto
         ).exists()
 
 
@@ -884,9 +888,9 @@ class TestPagamentoWebhookView:
 
     def test_aprovado_concede_acesso(self, client):
         pagamento = PagamentoFactory()
-        modulo = ModuloFactory()
+        produto = ProdutoFactory()
         PedidoItem.objects.create(
-            pedido=pagamento.pedido, modulo=modulo, preco=modulo.preco
+            pedido=pagamento.pedido, produto=produto, preco=produto.preco
         )
 
         response = _post_webhook(
@@ -896,16 +900,16 @@ class TestPagamentoWebhookView:
         assert response.status_code == HTTPStatus.OK
         pagamento.refresh_from_db()
         assert pagamento.status == Status.APROVADO
-        assert ModuloUsuario.objects.filter(
-            usuario=pagamento.pedido.usuario, modulo=modulo
+        assert ProdutoUsuario.objects.filter(
+            usuario=pagamento.pedido.usuario, produto=produto
         ).exists()
         assert pagamento.eventos.get().id_evento_externo == "evt_1"
 
     def test_valor_cobrado_divergente_nao_aprova_e_responde_200(self, client, caplog):
         pagamento = PagamentoFactory()
-        modulo = ModuloFactory()
+        produto = ProdutoFactory()
         PedidoItem.objects.create(
-            pedido=pagamento.pedido, modulo=modulo, preco=modulo.preco
+            pedido=pagamento.pedido, produto=produto, preco=produto.preco
         )
         evento = _evento(
             pagamento,
@@ -920,8 +924,8 @@ class TestPagamentoWebhookView:
         pagamento.refresh_from_db()
         assert pagamento.status == Status.PENDENTE
         assert pagamento.eventos.get().id_evento_externo == "evt_1"
-        assert not ModuloUsuario.objects.filter(
-            usuario=pagamento.pedido.usuario, modulo=modulo
+        assert not ProdutoUsuario.objects.filter(
+            usuario=pagamento.pedido.usuario, produto=produto
         ).exists()
         assert "NÃO aprovado" in caplog.text
         assert caplog.records[0].levelno == logging.ERROR
@@ -940,11 +944,11 @@ class TestPagamentoWebhookView:
         pagamento.refresh_from_db()
         assert pagamento.status == Status.PENDENTE
 
-    def test_aprovado_concede_acesso_a_arquivo_avulso(self, client):
+    def test_aprovado_concede_acesso_a_ebook(self, client):
         pagamento = PagamentoFactory()
-        arquivo = ArquivoFactory()
+        ebook = EbookFactory()
         PedidoItem.objects.create(
-            pedido=pagamento.pedido, arquivo=arquivo, preco=arquivo.preco
+            pedido=pagamento.pedido, produto=ebook, preco=ebook.preco
         )
 
         response = _post_webhook(
@@ -954,8 +958,8 @@ class TestPagamentoWebhookView:
         assert response.status_code == HTTPStatus.OK
         pagamento.refresh_from_db()
         assert pagamento.status == Status.APROVADO
-        assert ArquivoUsuario.objects.filter(
-            usuario=pagamento.pedido.usuario, arquivo=arquivo
+        assert ProdutoUsuario.objects.filter(
+            usuario=pagamento.pedido.usuario, produto=ebook
         ).exists()
 
     def test_aprovado_grava_o_id_da_transacao(self, client):
@@ -1032,9 +1036,9 @@ class TestPagamentoWebhookView:
         pagamento = PagamentoFactory(
             status=Status.APROVADO, id_transacao_externo="pi_daqui"
         )
-        modulo = ModuloFactory()
+        produto = ProdutoFactory()
         PedidoItem.objects.create(
-            pedido=pagamento.pedido, modulo=modulo, preco=modulo.preco
+            pedido=pagamento.pedido, produto=produto, preco=produto.preco
         )
         pagamento.pedido.conceder_acesso()
 
@@ -1047,8 +1051,8 @@ class TestPagamentoWebhookView:
         pagamento.refresh_from_db()
         assert pagamento.status == Status.APROVADO
         assert not pagamento.eventos.exists()
-        assert ModuloUsuario.objects.filter(
-            usuario=pagamento.pedido.usuario, modulo=modulo
+        assert ProdutoUsuario.objects.filter(
+            usuario=pagamento.pedido.usuario, produto=produto
         ).exists()
         assert "não é a do pagamento" in caplog.text
 
@@ -1148,9 +1152,9 @@ class TestPagamentoWebhookView:
 
     def test_eventos_de_estorno_fora_de_ordem_nao_reconcedem_acesso(self, client):
         pagamento = PagamentoFactory(status=Status.APROVADO)
-        modulo = ModuloFactory()
+        produto = ProdutoFactory()
         PedidoItem.objects.create(
-            pedido=pagamento.pedido, modulo=modulo, preco=modulo.preco
+            pedido=pagamento.pedido, produto=produto, preco=produto.preco
         )
         pagamento.pedido.conceder_acesso()
 
@@ -1179,23 +1183,23 @@ class TestPagamentoWebhookView:
 
         pagamento.refresh_from_db()
         assert pagamento.status == Status.ESTORNADO
-        assert not ModuloUsuario.objects.filter(
-            usuario=pagamento.pedido.usuario, modulo=modulo
+        assert not ProdutoUsuario.objects.filter(
+            usuario=pagamento.pedido.usuario, produto=produto
         ).exists()
 
-    def test_estorno_preserva_acesso_se_outro_pedido_aprovado_da_o_mesmo_modulo(
+    def test_estorno_preserva_acesso_se_outro_pedido_aprovado_da_o_mesmo_produto(
         self, client
     ):
         """O estorno de um Pagamento não deve tirar o acesso concedido por
         outro Pagamento aprovado do mesmo usuário para o mesmo módulo."""
         usuario = UsuarioFactory()
-        modulo = ModuloFactory()
+        produto = ProdutoFactory()
 
         pagamento_1 = PagamentoFactory(status=Status.APROVADO)
         pagamento_1.pedido.usuario = usuario
         pagamento_1.pedido.save()
         PedidoItem.objects.create(
-            pedido=pagamento_1.pedido, modulo=modulo, preco=modulo.preco
+            pedido=pagamento_1.pedido, produto=produto, preco=produto.preco
         )
         pagamento_1.pedido.conceder_acesso()
 
@@ -1203,7 +1207,7 @@ class TestPagamentoWebhookView:
         pagamento_2.pedido.usuario = usuario
         pagamento_2.pedido.save()
         PedidoItem.objects.create(
-            pedido=pagamento_2.pedido, modulo=modulo, preco=modulo.preco
+            pedido=pagamento_2.pedido, produto=produto, preco=produto.preco
         )
         pagamento_2.pedido.conceder_acesso()
 
@@ -1222,7 +1226,7 @@ class TestPagamentoWebhookView:
         assert response.status_code == HTTPStatus.OK
         pagamento_1.refresh_from_db()
         assert pagamento_1.status == Status.ESTORNADO
-        assert ModuloUsuario.objects.filter(usuario=usuario, modulo=modulo).exists()
+        assert ProdutoUsuario.objects.filter(usuario=usuario, produto=produto).exists()
 
 
 class TestPedidoStatusPagamentoView:

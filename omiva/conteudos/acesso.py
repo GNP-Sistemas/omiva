@@ -1,46 +1,68 @@
-"""Posse de produtos e visibilidade das páginas públicas de detalhe de
-módulo e arquivo (issues #198, #248 e #250).
+"""Posse de produtos e quem vê e acessa o quê.
 
-Regra única das duas páginas: produto à venda (`a_venda`) é visível para
-qualquer visitante, logado ou não. Fora de venda (rascunho, inativo, preço 0,
-arquivo não vendido avulso), só staff com `conteudos.view_<tipo>` e quem já
-tem acesso a ele veem a página; os demais recebem 404.
+- Posse: um ProdutoUsuario por usuário e produto, que dá acesso a tudo do
+  produto (aulas, vídeos e arquivos).
+- Página pública do produto: produto à venda (`a_venda`) é visível para
+  qualquer visitante, logado ou não. Fora de venda (rascunho, suspenso,
+  preço 0, dono inativo), só a staff com `conteudos.view_produto`, o dono e
+  quem já o possui veem a página; os demais recebem 404.
+- Conteúdo (aulas, vídeos e arquivos): a equipe, o dono e quem possui o
+  produto. Produto suspenso continua acessível para quem já comprou.
 """
 
-from omiva.conteudos.midia_protegida import arquivos_baixaveis
-from omiva.conteudos.models import AulaUsuario
-from omiva.conteudos.models import ModuloUsuario
+from django.db.models import Q
+
+from omiva.conteudos.models import ProdutoUsuario
 
 
-def modulos_possuidos(usuario, modulos):
-    """Pks dos `modulos` liberados para o usuário (ModuloUsuario)."""
-    pks = {modulo.pk for modulo in modulos}
+def eh_equipe(usuario):
+    return usuario.is_staff or usuario.is_superuser
+
+
+def produtos_possuidos(usuario, produtos):
+    """Pks dos `produtos` que o usuário possui, numa consulta só."""
+    pks = {produto.pk for produto in produtos}
     if not usuario.is_authenticated or not pks:
         return set()
     return set(
-        ModuloUsuario.objects.filter(usuario=usuario, modulo__in=pks).values_list(
-            "modulo_id", flat=True
+        ProdutoUsuario.objects.filter(usuario=usuario, produto__in=pks).values_list(
+            "produto_id", flat=True
         )
     )
 
 
-def tem_acesso_ao_produto(usuario, produto):
-    """Se o usuário já tem o produto. Para o módulo basta uma aula liberada
-    (AulaUsuario): a página do módulo é por onde ele chega às aulas dele."""
-    tipo = produto.tipo_produto
-    if tipo == "modulo":
-        return bool(modulos_possuidos(usuario, [produto])) or (
-            usuario.is_authenticated
-            and AulaUsuario.objects.filter(
-                usuario=usuario, aula__modulo=produto
-            ).exists()
-        )
-    return bool(arquivos_baixaveis(usuario, [produto]))
+def possui_produto(usuario, produto):
+    return bool(produtos_possuidos(usuario, [produto]))
+
+
+def eh_dono(usuario, produto):
+    return usuario.is_authenticated and produto.produtor.usuario_id == usuario.pk
+
+
+def pode_acessar_conteudo(usuario, produto):
+    """Se o usuário assiste às aulas e baixa os arquivos do produto."""
+    return usuario.is_authenticated and (
+        eh_equipe(usuario)
+        or eh_dono(usuario, produto)
+        or possui_produto(usuario, produto)
+    )
+
+
+def filtro_conteudo_acessivel(usuario, caminho_produto):
+    """Q que restringe um queryset de aulas ou arquivos ao que o usuário
+    (autenticado) acessa; `caminho_produto` é o lookup até o Produto (ex.:
+    "modulo__produto"). A equipe acessa tudo."""
+    if eh_equipe(usuario):
+        return Q()
+    return Q(**{f"{caminho_produto}__posses__usuario": usuario}) | Q(
+        **{f"{caminho_produto}__produtor__usuario": usuario}
+    )
 
 
 def pode_ver_produto(usuario, produto):
     return (
         produto.a_venda
-        or usuario.has_perm(f"conteudos.view_{produto.tipo_produto}")
-        or tem_acesso_ao_produto(usuario, produto)
+        or usuario.has_perm("conteudos.view_produto")
+        or eh_dono(usuario, produto)
+        or possui_produto(usuario, produto)
     )

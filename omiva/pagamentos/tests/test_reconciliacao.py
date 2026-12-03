@@ -14,8 +14,8 @@ from django.utils import timezone
 from django_celery_beat.models import PeriodicTask
 
 from omiva.conftest import PROVEDOR_TESTE
-from omiva.conteudos.models import ModuloUsuario
-from omiva.conteudos.tests.factories import ModuloFactory
+from omiva.conteudos.models import ProdutoUsuario
+from omiva.conteudos.tests.factories import ProdutoFactory
 from omiva.pagamentos import services
 from omiva.pagamentos.gateways import ConsultaFalhou
 from omiva.pagamentos.gateways import PagamentoGateway
@@ -107,9 +107,9 @@ def _envelhecer(pagamento, **delta):
 class TestReconciliarPagamento:
     def test_aprovado_no_provedor_corrige_e_concede_acesso(self, caplog):
         pagamento = PagamentoFactory(id_externo="cs_pago")
-        modulo = ModuloFactory()
+        produto = ProdutoFactory()
         PedidoItem.objects.create(
-            pedido=pagamento.pedido, modulo=modulo, preco=modulo.preco
+            pedido=pagamento.pedido, produto=produto, preco=produto.preco
         )
         gateway = GatewayConsultaFake({"cs_pago": Status.APROVADO})
 
@@ -122,8 +122,8 @@ class TestReconciliarPagamento:
         assert corrigido
         pagamento.refresh_from_db()
         assert pagamento.status == Status.APROVADO
-        assert ModuloUsuario.objects.filter(
-            usuario=pagamento.pedido.usuario, modulo=modulo
+        assert ProdutoUsuario.objects.filter(
+            usuario=pagamento.pedido.usuario, produto=produto
         ).exists()
         evento = pagamento.eventos.get()
         assert evento.origem == "reconciliacao"
@@ -456,9 +456,9 @@ class TestReconciliarEstornoDisputa:
         pagamento = PagamentoFactory(
             status=Status.APROVADO, id_transacao_externo="pi_estornado"
         )
-        modulo = ModuloFactory()
+        produto = ProdutoFactory()
         PedidoItem.objects.create(
-            pedido=pagamento.pedido, modulo=modulo, preco=modulo.preco
+            pedido=pagamento.pedido, produto=produto, preco=produto.preco
         )
         pagamento.pedido.conceder_acesso()
         gateway = GatewayConsultaFake(
@@ -474,8 +474,8 @@ class TestReconciliarEstornoDisputa:
         assert corrigido
         pagamento.refresh_from_db()
         assert pagamento.status == Status.ESTORNADO
-        assert not ModuloUsuario.objects.filter(
-            usuario=pagamento.pedido.usuario, modulo=modulo
+        assert not ProdutoUsuario.objects.filter(
+            usuario=pagamento.pedido.usuario, produto=produto
         ).exists()
         evento = pagamento.eventos.get()
         assert evento.origem == "reconciliacao"
@@ -487,9 +487,9 @@ class TestReconciliarEstornoDisputa:
         pagamento = PagamentoFactory(
             status=Status.APROVADO, id_transacao_externo="pi_disputa"
         )
-        modulo = ModuloFactory()
+        produto = ProdutoFactory()
         PedidoItem.objects.create(
-            pedido=pagamento.pedido, modulo=modulo, preco=modulo.preco
+            pedido=pagamento.pedido, produto=produto, preco=produto.preco
         )
         pagamento.pedido.conceder_acesso()
         gateway = GatewayConsultaFake(estorno_disputa={"pi_disputa": Status.EM_DISPUTA})
@@ -499,8 +499,8 @@ class TestReconciliarEstornoDisputa:
 
         pagamento.refresh_from_db()
         assert pagamento.status == Status.EM_DISPUTA
-        assert ModuloUsuario.objects.filter(
-            usuario=pagamento.pedido.usuario, modulo=modulo
+        assert ProdutoUsuario.objects.filter(
+            usuario=pagamento.pedido.usuario, produto=produto
         ).exists()
 
     def test_disputa_ganha_volta_para_aprovado(self):
@@ -522,9 +522,9 @@ class TestReconciliarEstornoDisputa:
         pagamento = PagamentoFactory(
             status=status_local, id_transacao_externo="pi_perdeu"
         )
-        modulo = ModuloFactory()
+        produto = ProdutoFactory()
         PedidoItem.objects.create(
-            pedido=pagamento.pedido, modulo=modulo, preco=modulo.preco
+            pedido=pagamento.pedido, produto=produto, preco=produto.preco
         )
         pagamento.pedido.conceder_acesso()
         gateway = GatewayConsultaFake(estorno_disputa={"pi_perdeu": Status.CHARGEBACK})
@@ -534,8 +534,8 @@ class TestReconciliarEstornoDisputa:
 
         pagamento.refresh_from_db()
         assert pagamento.status == Status.CHARGEBACK
-        assert not ModuloUsuario.objects.filter(
-            usuario=pagamento.pedido.usuario, modulo=modulo
+        assert not ProdutoUsuario.objects.filter(
+            usuario=pagamento.pedido.usuario, produto=produto
         ).exists()
 
     def test_ainda_aprovado_no_provedor_nao_gera_evento(self):

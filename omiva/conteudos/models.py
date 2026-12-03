@@ -11,9 +11,11 @@ from django.db.models import Value
 from django.db.models import When
 from django.db.models.functions import Lower
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.text import slugify
 
 from omiva.conteudos.storage import storage_midia_protegida
+from omiva.usuarios.models import Produtor
 from omiva.usuarios.models import Usuario
 
 
@@ -21,31 +23,46 @@ def gerar_caminho_midia_protegida_arquivo(instance, filename):
     """Caminho, relativo ao storage de mídia protegida, de um Arquivo.
 
     O nome original não entra no caminho (vira uuid): assim não dá para
-    adivinhar o arquivo de outro curso. O nome que o aluno vê no download
+    adivinhar o arquivo de outro produto. O nome que o aluno vê no download
     vem de Arquivo.nome_download.
     """
     extensao = os.path.splitext(filename)[1].lower()
     return f"arquivos/{uuid.uuid4().hex}{extensao}"
 
 
+def gerar_caminho_midia_protegida_video(instance, filename):
+    """Caminho do .mp4 original de um Video, relativo à mídia protegida.
+
+    Cada vídeo ganha um diretório próprio (uuid): o original fica ali e o
+    HLS gerado a partir dele em <diretório>/hls/ (ver Video.diretorio_hls).
+    """
+    extensao = os.path.splitext(filename)[1].lower()
+    return f"videos/{uuid.uuid4().hex}/original{extensao}"
+
+
 class ProdutoQuerySet(models.QuerySet):
     def a_venda(self):
-        """Só o que pode ser vendido (ver ProdutoAVendaMixin)."""
-        return self.filter(**{self.model.CAMPO_A_VENDA: True}, preco__gt=0)
+        """Só o que pode ser vendido (regra em Produto.a_venda)."""
+        return self.filter(
+            publicado=True,
+            suspenso=False,
+            preco__gt=0,
+            produtor__usuario__is_active=True,
+        )
 
     def buscar(self, termo, *, so_nome=False):
-        """Filtra pelo `termo` em `CAMPOS_BUSCA` (ou só no nome), sem
+        """Filtra pelo `termo` no nome e na descrição (ou só no nome), sem
         diferenciar maiúsculas nem acentos, e ordena pela relevância: casar
         no nome vem antes de casar só na descrição; depois, ordem alfabética.
 
         Termo vazio não filtra. Não aplica `a_venda()`: quem expõe o
-        resultado ao público encadeia as duas (issue #246).
+        resultado ao público encadeia as duas.
         """
         termo = termo.strip()
         consulta = self.annotate(ordem_nome=Lower(Unaccent("nome")))
         if not termo:
             return consulta.annotate(relevancia=Value(0)).order_by("ordem_nome", "pk")
-        campos = ("nome",) if so_nome else self.model.CAMPOS_BUSCA
+        campos = ("nome",) if so_nome else ("nome", "descricao")
         filtro = Q()
         for campo in campos:
             filtro |= Q(**{f"{campo}__unaccent__icontains": termo})
@@ -61,138 +78,304 @@ class ProdutoQuerySet(models.QuerySet):
         )
 
 
-class ProdutoAVendaMixin:
-    """Regra única de "à venda" de Modulo e Arquivo: a flag de
-    disponibilidade do produto (`CAMPO_A_VENDA`) ligada e preço maior que
-    zero. Preço 0 nunca é vendido: um produto de graça ou ainda sem preço
-    entraria num pedido e liberaria conteúdo pago junto com o resto dele
-    (issue #198). Vale na vitrine, no checkout e no pagamento.
-    """
-
-    CAMPO_A_VENDA = "ativo"
-    CAMPOS_BUSCA = ("nome", "descricao")
-
-    @property
-    def a_venda(self):
-        return getattr(self, self.CAMPO_A_VENDA) and self.preco > 0
-
-    @property
-    def tipo_produto(self):
-        """Tipo do produto no catálogo público: "modulo" ou "arquivo"."""
-        return self._meta.model_name
-
-    def get_absolute_url(self):
-        """Página pública de detalhe do produto (issue #248)."""
-        return reverse(
-            f"conteudos:{self.tipo_produto}_detalhar", kwargs={"pk": self.pk}
-        )
+def _slug_unico(nome, *, excluir_pk=None):
+    """Slug do nome, com sufixo numérico se já houver outro produto com ele
+    (o nome do produto não é único)."""
+    base = slugify(nome)[:100] or "produto"
+    slug = base
+    outros = Produto.objects.exclude(pk=excluir_pk) if excluir_pk else Produto.objects
+    sufixo = 2
+    while outros.filter(slug=slug).exists():
+        slug = f"{base}-{sufixo}"
+        sufixo += 1
+    return slug
 
 
-def gerar_caminho_midia_protegida_video(instance, filename):
-    """Caminho do .mp4 original de um Video, relativo à mídia protegida.
-
-    Cada vídeo ganha um diretório próprio (uuid): o original fica ali e o
-    HLS gerado a partir dele em <diretório>/hls/ (ver Video.diretorio_hls).
-    """
-    extensao = os.path.splitext(filename)[1].lower()
-    return f"videos/{uuid.uuid4().hex}/original{extensao}"
-
-
-class Modulo(ProdutoAVendaMixin, models.Model):
-    """Representa um módulo de curso
+class Produto(models.Model):
+    """O que se vende: um curso (módulos e aulas) ou um e-book (arquivos),
+    sempre de um produtor (#3).
 
     Attributes:
-        nome_original (str): Nome original do módulo (para evitar perda de dados
-                                                        caso o nome seja alterado)
-        nome (str): Nome do módulo
-        descricao (str): Descrição do módulo
-        foto (ImageField): Foto do módulo
-        ativo (bool): Se o módulo está publicado e à venda. Inativo, some da
-            vitrine e só staff e quem já o possui veem a página dele
-        data_criacao (datetime): Data de criação do módulo
-        data_atualizacao (datetime): Data de atualização do módulo
+        produtor (Produtor): Dono do produto. Um produtor com produto não
+            pode ser apagado (PROTECT)
+        tipo (str): Curso ou e-book
+        nome (str): Nome do produto. Não é único
+        slug (str): Gerado do nome na criação, único e estável. A URL
+            pública usa o id; o slug é para a vitrine (#13)
+        publicado (bool): Rascunho ou publicado. A publicação vale na hora,
+            sem aprovação
+        em_alta (bool): Destaque da vitrine, só a staff altera
+        suspenso (bool): Suspenso pela staff: sai da vitrine e não é mais
+            vendido, mas quem já comprou mantém o acesso
+        motivo_suspensao (str): Por que a staff suspendeu
+        suspenso_em (datetime): Quando foi suspenso. Vazio se não está
     """
 
-    nome_original = models.CharField(max_length=100, blank=True)
-    nome = models.CharField(max_length=100, unique=True)
-    em_alta = models.BooleanField(default=False)
-    ativo = models.BooleanField(default=True)
-    slug = models.SlugField(max_length=100, unique=True)
+    class Tipo(models.TextChoices):
+        CURSO = "curso", "Curso"
+        EBOOK = "ebook", "E-book"
+
+    produtor = models.ForeignKey(
+        Produtor, on_delete=models.PROTECT, related_name="produtos"
+    )
+    tipo = models.CharField(max_length=10, choices=Tipo.choices)
+    nome = models.CharField(max_length=100)
+    slug = models.SlugField(max_length=110, unique=True, editable=False)
     descricao = models.TextField(verbose_name="Descrição")
-    foto = models.ImageField(upload_to="modulos/fotos/", blank=True, null=True)
+    foto = models.ImageField(upload_to="produtos/fotos/", blank=True, null=True)
+    preco = models.DecimalField(
+        max_digits=10, decimal_places=2, default=0, verbose_name="Preço"
+    )
+    publicado = models.BooleanField(default=False)
+    em_alta = models.BooleanField(default=False, verbose_name="Em alta")
+    suspenso = models.BooleanField(default=False, editable=False)
+    motivo_suspensao = models.TextField(
+        blank=True, editable=False, verbose_name="Motivo da suspensão"
+    )
+    suspenso_em = models.DateTimeField(
+        null=True, blank=True, editable=False, verbose_name="Suspenso em"
+    )
     data_criacao = models.DateTimeField(auto_now_add=True)
     data_atualizacao = models.DateTimeField(auto_now=True)
-    usuarios = models.ManyToManyField(
-        Usuario,
-        through="ModuloUsuario",
-        through_fields=("modulo", "usuario"),
-        related_name="modulos",
-        blank=True,
-    )
-    preco = models.DecimalField(
-        max_digits=10, decimal_places=2, default=0.00, verbose_name="Preço"
-    )
-    arquivos = models.ManyToManyField(
-        "Arquivo",
-        through="ModuloArquivo",
-        through_fields=("modulo", "arquivo"),
-        related_name="modulos",
-        blank=True,
-    )
 
     objects = ProdutoQuerySet.as_manager()
+
+    class Meta:
+        verbose_name = "produto"
+        verbose_name_plural = "produtos"
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(preco__gte=0),
+                name="conteudos_produto_preco_nao_negativo",
+            ),
+            models.CheckConstraint(
+                condition=Q(suspenso=False, suspenso_em__isnull=True)
+                | Q(suspenso=True, suspenso_em__isnull=False),
+                name="conteudos_produto_suspenso_com_data",
+            ),
+        ]
 
     def __str__(self):
         return self.nome
 
     def save(self, *args, **kwargs):
-        if not self.nome_original:
-            self.nome_original = self.nome
         if not self.slug:
-            self.slug = slugify(self.nome)
+            self.slug = _slug_unico(self.nome, excluir_pk=self.pk)
         super().save(*args, **kwargs)
 
+    def clean(self):
+        super().clean()
+        if (
+            self.pk
+            and self.tipo != self.Tipo.CURSO
+            and Modulo.objects.filter(produto=self).exists()
+        ):
+            raise ValidationError(
+                {"tipo": "Apague os módulos antes de mudar o tipo do curso."}
+            )
 
-class Arquivo(ProdutoAVendaMixin, models.Model):
-    """Representa um arquivo de arquivo de aula
+    @property
+    def a_venda(self):
+        """Regra única de "à venda": publicado, não suspenso, preço maior
+        que zero e dono ativo. Preço 0 nunca é vendido: um produto de graça
+        ou ainda sem preço entraria num pedido e liberaria conteúdo pago
+        junto com o resto dele. Vale na vitrine, no checkout e no
+        pagamento; a versão em consulta é ProdutoQuerySet.a_venda()."""
+        return (
+            self.publicado
+            and not self.suspenso
+            and self.preco > 0
+            and self.produtor.usuario.is_active
+        )
+
+    @property
+    def eh_curso(self):
+        return self.tipo == self.Tipo.CURSO
+
+    def get_absolute_url(self):
+        return reverse("produtos:detalhar", kwargs={"pk": self.pk})
+
+    def suspender(self, motivo):
+        """Suspende pela staff. Quem já comprou mantém o acesso."""
+        motivo = motivo.strip()
+        if not motivo:
+            msg = "Informe o motivo da suspensão."
+            raise ValidationError(msg)
+        self.suspenso = True
+        self.motivo_suspensao = motivo
+        self.suspenso_em = timezone.now()
+        self.save(
+            update_fields=[
+                "suspenso",
+                "motivo_suspensao",
+                "suspenso_em",
+                "data_atualizacao",
+            ]
+        )
+
+    def reativar(self):
+        self.suspenso = False
+        self.motivo_suspensao = ""
+        self.suspenso_em = None
+        self.save(
+            update_fields=[
+                "suspenso",
+                "motivo_suspensao",
+                "suspenso_em",
+                "data_atualizacao",
+            ]
+        )
+
+
+class Modulo(models.Model):
+    """Seção de um curso, que agrupa as aulas.
 
     Attributes:
-        nome (str): Nome do arquivo
-        descricao (str): Descrição mostrada na página do arquivo (opcional)
-        arquivo (FileField): Arquivo em si
-        data_criacao (datetime): Data de criação do arquivo
-        data_atualizacao (datetime): Data de atualização do arquivo
+        produto (Produto): Curso ao qual o módulo pertence
+        nome (str): Nome do módulo
+        ordem (int): Posição do módulo no curso (crescente)
     """
 
+    produto = models.ForeignKey(
+        Produto, on_delete=models.CASCADE, related_name="modulos"
+    )
     nome = models.CharField(max_length=100)
     descricao = models.TextField(blank=True, verbose_name="Descrição")
-    slug = models.SlugField(max_length=100, unique=True)
+    ordem = models.PositiveIntegerField(default=0)
+    data_criacao = models.DateTimeField(auto_now_add=True)
+    data_atualizacao = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "módulo"
+        verbose_name_plural = "módulos"
+        ordering = ["ordem", "pk"]
+
+    def __str__(self):
+        return self.nome
+
+    def clean(self):
+        super().clean()
+        if self.produto_id and not self.produto.eh_curso:
+            raise ValidationError({"produto": "Só um curso tem módulos."})
+
+
+class Aula(models.Model):
+    """Aula de um módulo.
+
+    Pode trocar de módulo, mas só dentro do mesmo curso: o acesso é pelo
+    produto (ProdutoUsuario), e mover a aula para outro curso a daria a quem
+    não comprou.
+
+    Attributes:
+        modulo (Modulo): Módulo ao qual a aula pertence
+        nome (str): Nome da aula
+        descricao (str): Descrição da aula
+        ordem (int): Posição da aula no módulo (crescente)
+    """
+
+    modulo = models.ForeignKey(
+        Modulo, on_delete=models.CASCADE, related_name="aulas", verbose_name="Módulo"
+    )
+    nome = models.CharField(max_length=100)
+    descricao = models.TextField(verbose_name="Descrição")
+    ordem = models.PositiveIntegerField(default=0)
+    data_criacao = models.DateTimeField(auto_now_add=True)
+    data_atualizacao = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["modulo__ordem", "modulo_id", "ordem", "pk"]
+
+    def __str__(self):
+        return self.nome
+
+    def save(self, *args, **kwargs):
+        update_fields = kwargs.get("update_fields")
+        if not self._state.adding and (
+            update_fields is None or "modulo" in update_fields
+        ):
+            self._impedir_troca_de_produto()
+        super().save(*args, **kwargs)
+
+    def clean(self):
+        super().clean()
+        if not self._state.adding and self.modulo_id:
+            self._impedir_troca_de_produto()
+
+    def _impedir_troca_de_produto(self):
+        produto_no_banco = (
+            Aula.objects.filter(pk=self.pk)
+            .values_list("modulo__produto_id", flat=True)
+            .first()
+        )
+        if produto_no_banco is None:
+            return
+        produto_novo = (
+            Modulo.objects.filter(pk=self.modulo_id)
+            .values_list("produto_id", flat=True)
+            .first()
+        )
+        if produto_novo != produto_no_banco:
+            msg = "A aula só pode ir para outro módulo do mesmo curso."
+            raise ValidationError({"modulo": msg})
+
+
+class Arquivo(models.Model):
+    """Arquivo de um produto: o conteúdo de um e-book, material de apoio
+    do curso (sem aula) ou de uma aula.
+
+    Attributes:
+        produto (Produto): Produto ao qual o arquivo pertence
+        aula (Aula): Aula do mesmo produto, se for material dela
+        nome (str): Nome mostrado e usado no download
+        arquivo_url (FileField): O arquivo, na mídia protegida
+    """
+
+    produto = models.ForeignKey(
+        Produto, on_delete=models.CASCADE, related_name="arquivos"
+    )
+    aula = models.ForeignKey(
+        Aula,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="arquivos",
+    )
+    nome = models.CharField(max_length=100)
     arquivo_url = models.FileField(
         upload_to=gerar_caminho_midia_protegida_arquivo,
         storage=storage_midia_protegida,
         max_length=255,
         verbose_name="Arquivo",
     )
-    preco = models.DecimalField(
-        max_digits=10, decimal_places=2, default=0.00, verbose_name="Preço"
-    )
-    disponivel_avulso = models.BooleanField(
-        default=False, verbose_name="Disponível avulso"
-    )
     data_criacao = models.DateTimeField(auto_now_add=True)
     data_atualizacao = models.DateTimeField(auto_now=True)
 
-    objects = ProdutoQuerySet.as_manager()
-
-    CAMPO_A_VENDA = "disponivel_avulso"
+    class Meta:
+        ordering = ["nome", "pk"]
 
     def __str__(self):
         return self.nome
 
     def save(self, *args, **kwargs):
-        if not self.slug:
-            self.slug = slugify(self.nome)
+        self._exigir_aula_do_produto()
         super().save(*args, **kwargs)
+
+    def clean(self):
+        super().clean()
+        if self.produto_id:
+            self._exigir_aula_do_produto()
+
+    def _exigir_aula_do_produto(self):
+        if self.aula_id is None:
+            return
+        produto_da_aula = (
+            Aula.objects.filter(pk=self.aula_id)
+            .values_list("modulo__produto_id", flat=True)
+            .first()
+        )
+        if produto_da_aula != self.produto_id:
+            msg = "A aula precisa ser do mesmo produto do arquivo."
+            raise ValidationError({"aula": msg})
 
     @property
     def extensao(self):
@@ -216,133 +399,8 @@ class Arquivo(ProdutoAVendaMixin, models.Model):
         return self.nome
 
 
-class ModuloArquivo(models.Model):
-    modulo = models.ForeignKey(
-        Modulo,
-        on_delete=models.CASCADE,
-        related_name="modulo_arquivos",
-    )
-    arquivo = models.ForeignKey(
-        Arquivo,
-        on_delete=models.CASCADE,
-        related_name="modulo_arquivos",
-        null=True,
-        blank=True,
-    )
-    data_criacao = models.DateTimeField(auto_now_add=True)
-    data_atualizacao = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        unique_together = ("modulo", "arquivo")
-
-    def __str__(self):
-        return f"{self.modulo} - {self.arquivo}"
-
-
-class Aula(models.Model):
-    """Representa uma aula dentro de um módulo
-
-    Attributes:
-        modulo (Modulo): Módulo ao qual a aula pertence
-        nome (str): Nome da aula
-        descricao (str): Descrição da aula
-        video (FileField): Caminho do arquivo do vídeo da aula
-        data_criacao (datetime): Data de criação da aula
-        data_atualizacao (datetime): Data de atualização da aula
-    """
-
-    modulo = models.ForeignKey(
-        Modulo, on_delete=models.CASCADE, related_name="aulas", verbose_name="Módulo"
-    )
-    nome = models.CharField(max_length=100)
-    slug = models.SlugField(max_length=100, unique=True)
-    descricao = models.TextField(verbose_name="Descrição")
-    data_criacao = models.DateTimeField(auto_now_add=True)
-    data_atualizacao = models.DateTimeField(auto_now=True)
-    arquivos = models.ManyToManyField(
-        Arquivo,
-        through="AulaArquivo",
-        through_fields=("aula", "arquivo"),
-        related_name="aulas",
-        blank=True,
-    )
-
-    def __str__(self):
-        return self.nome
-
-    def save(self, *args, **kwargs):
-        if not self.slug:
-            self.slug = slugify(self.nome)
-
-        update_fields = kwargs.get("update_fields")
-        if not self._state.adding and (
-            update_fields is None or "modulo" in update_fields
-        ):
-            self._impedir_troca_de_modulo()
-
-        super().save(*args, **kwargs)
-
-    def _impedir_troca_de_modulo(self):
-        """O acesso a uma aula (AulaUsuario) é concedido e revogado pelo
-        módulo dela; trocá-lo deixaria os compradores do módulo antigo com
-        acesso e os do novo sem (issue #202). Para mover uma aula, ela deve
-        ser criada de novo no outro módulo."""
-        modulo_id_no_banco = (
-            Aula.objects.filter(pk=self.pk).values_list("modulo_id", flat=True).first()
-        )
-        if modulo_id_no_banco is not None and modulo_id_no_banco != self.modulo_id:
-            msg = "O módulo de uma aula não pode ser trocado depois de criada."
-            raise ValidationError({"modulo": msg})
-
-
-class AulaArquivo(models.Model):
-    aula = models.ForeignKey(
-        Aula,
-        on_delete=models.CASCADE,
-        related_name="aula_arquivos",
-    )
-    arquivo = models.ForeignKey(
-        Arquivo,
-        on_delete=models.CASCADE,
-        related_name="aula_arquivos",
-        null=True,
-        blank=True,
-    )
-    data_criacao = models.DateTimeField(auto_now_add=True)
-    data_atualizacao = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        unique_together = ("aula", "arquivo")
-
-    def __str__(self):
-        return f"{self.aula} - {self.arquivo}"
-
-
-class AulaUsuario(models.Model):
-    aula = models.ForeignKey(
-        Aula,
-        on_delete=models.CASCADE,
-        related_name="aulas_usuarios",
-    )
-    usuario = models.ForeignKey(
-        Usuario,
-        on_delete=models.CASCADE,
-        related_name="aulas_usuarios",
-        null=True,
-        blank=True,
-    )
-    data_criacao = models.DateTimeField(auto_now_add=True)
-    data_atualizacao = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        unique_together = ("aula", "usuario")
-
-    def __str__(self):
-        return f"{self.aula} - {self.usuario}"
-
-
 class Video(models.Model):
-    """Representa o vídeo de uma aula (no máximo um por aula, issue #234)
+    """Representa o vídeo de uma aula (no máximo um por aula)
 
     O .mp4 enviado (video_url) nunca é servido: na ingestão, a task
     gerar_hls_video gera uma playlist HLS em diretorio_hls, e o aluno só
@@ -353,10 +411,8 @@ class Video(models.Model):
         video_url (FileField): Path do vídeo original
         status_hls (str): Situação da geração do HLS
         duracao_segundos (int): Duração lida pelo ffprobe na geração do HLS.
-            Vazia em vídeos processados antes dela existir ou se o ffprobe
-            falhar; "Gerar o HLS de novo" no admin a preenche
-        data_criacao (datetime): Data de criação do vídeo
-        data_atualizacao (datetime): Data de atualização do vídeo
+            Vazia se o ffprobe falhar; "Gerar o HLS de novo" no admin a
+            preenche
     """
 
     class StatusHLS(models.TextChoices):
@@ -403,42 +459,37 @@ class Video(models.Model):
         return self.status_hls == self.StatusHLS.PRONTO
 
 
-class ModuloUsuario(models.Model):
+class ProdutoUsuario(models.Model):
+    """Posse de um produto: dá acesso a tudo dele (aulas, vídeos e
+    arquivos), inclusive ao que o produtor acrescentar depois. Vitalícia;
+    só um estorno ou chargeback a revoga (Pedido.revogar_acesso).
+
+    Um produto com comprador não pode ser apagado (PROTECT).
+    """
+
     usuario = models.ForeignKey(
-        Usuario,
-        on_delete=models.CASCADE,
-        related_name="modulos_liberados",
+        Usuario, on_delete=models.CASCADE, related_name="posses"
     )
-    modulo = models.ForeignKey(
-        Modulo,
-        on_delete=models.CASCADE,
-        related_name="usuarios_liberados",
+    produto = models.ForeignKey(
+        Produto, on_delete=models.PROTECT, related_name="posses"
     )
     data_criacao = models.DateTimeField(auto_now_add=True)
 
-    def __str__(self):
-        return f"{self.usuario.nome} - {self.modulo.nome}"
-
-
-class ArquivoUsuario(models.Model):
-    usuario = models.ForeignKey(
-        Usuario,
-        on_delete=models.CASCADE,
-        related_name="materiais_liberados",
-    )
-    arquivo = models.ForeignKey(
-        Arquivo,
-        on_delete=models.CASCADE,
-        related_name="usuarios_liberados",
-    )
-    data_criacao = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        verbose_name = "posse de produto"
+        verbose_name_plural = "posses de produtos"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["usuario", "produto"], name="conteudos_posse_unica"
+            )
+        ]
 
     def __str__(self):
-        return f"{self.usuario.nome} - {self.arquivo.nome}"
+        return f"{self.usuario} - {self.produto}"
 
 
 class Progresso(models.Model):
-    """Progresso de um usuário numa aula (issue #223).
+    """Progresso de um usuário numa aula.
 
     Attributes:
         posicao_segundos (int): Último ponto do vídeo informado pelo player,

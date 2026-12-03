@@ -1,44 +1,62 @@
 from __future__ import annotations
 
-import pytest
+from pathlib import Path
 
-from omiva.conteudos.models import AulaUsuario
-from omiva.conteudos.tests.factories import AulaFactory
-from omiva.conteudos.tests.factories import ModuloFactory
-from omiva.conteudos.tests.factories import ModuloUsuarioFactory
-from omiva.usuarios.tests.factories import UsuarioFactory
+import pytest
+from django.conf import settings
+from django.core.files.base import ContentFile
+
+from omiva.conteudos.tests.factories import ArquivoFactory
 
 pytestmark = pytest.mark.django_db
 
 
-def test_aula_criada_apos_compra_do_modulo_libera_acesso_para_donos():
-    modulo = ModuloFactory()
-    dono = ModuloUsuarioFactory(modulo=modulo).usuario
-
-    aula = AulaFactory(modulo=modulo)
-
-    assert AulaUsuario.objects.filter(usuario=dono, aula=aula).exists()
+def _no_disco(arquivo):
+    return Path(settings.MIDIA_PROTEGIDA_ROOT) / arquivo.arquivo_url.name
 
 
-def test_aula_criada_nao_libera_para_usuario_sem_o_modulo():
-    modulo = ModuloFactory()
-    ModuloUsuarioFactory(modulo=ModuloFactory())  # dono de outro módulo
-    outro_usuario = UsuarioFactory()
+class TestArquivoNoDisco:
+    def test_apagar_o_registro_apaga_o_arquivo(
+        self, django_capture_on_commit_callbacks
+    ):
+        arquivo = ArquivoFactory()
+        caminho = _no_disco(arquivo)
+        assert caminho.exists()
 
-    aula = AulaFactory(modulo=modulo)
+        with django_capture_on_commit_callbacks(execute=True):
+            arquivo.delete()
 
-    assert not AulaUsuario.objects.filter(usuario=outro_usuario, aula=aula).exists()
-    assert AulaUsuario.objects.filter(aula=aula).count() == 0
+        assert not caminho.exists()
 
+    def test_apagar_o_produto_apaga_os_arquivos(
+        self, django_capture_on_commit_callbacks
+    ):
+        arquivo = ArquivoFactory()
+        caminho = _no_disco(arquivo)
 
-def test_atualizar_aula_existente_nao_duplica_acesso():
-    modulo = ModuloFactory()
-    dono = ModuloUsuarioFactory(modulo=modulo).usuario
-    aula = AulaFactory(modulo=modulo)
+        with django_capture_on_commit_callbacks(execute=True):
+            arquivo.produto.delete()
 
-    assert AulaUsuario.objects.filter(usuario=dono, aula=aula).count() == 1
+        assert not caminho.exists()
 
-    aula.descricao = "Descrição atualizada"
-    aula.save()
+    def test_trocar_o_arquivo_apaga_o_antigo(self, django_capture_on_commit_callbacks):
+        arquivo = ArquivoFactory()
+        antigo = _no_disco(arquivo)
 
-    assert AulaUsuario.objects.filter(usuario=dono, aula=aula).count() == 1
+        with django_capture_on_commit_callbacks(execute=True):
+            arquivo.arquivo_url.save("novo.pdf", ContentFile(b"novo"))
+
+        assert not antigo.exists()
+        assert _no_disco(arquivo).exists()
+
+    def test_salvar_sem_trocar_o_arquivo_mantem(
+        self, django_capture_on_commit_callbacks
+    ):
+        arquivo = ArquivoFactory()
+        caminho = _no_disco(arquivo)
+
+        with django_capture_on_commit_callbacks(execute=True):
+            arquivo.nome = "Outro nome"
+            arquivo.save()
+
+        assert caminho.exists()

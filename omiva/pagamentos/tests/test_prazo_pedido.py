@@ -10,8 +10,8 @@ from django.urls import reverse
 from django.utils import timezone
 from django_celery_beat.models import PeriodicTask
 
-from omiva.conteudos.models import ModuloUsuario
-from omiva.conteudos.tests.factories import ModuloFactory
+from omiva.conteudos.models import ProdutoUsuario
+from omiva.conteudos.tests.factories import ProdutoFactory
 from omiva.core.models import ConfiguracaoVendas
 from omiva.pagamentos import services
 from omiva.pagamentos.models import Pagamento
@@ -141,8 +141,8 @@ class TestAprovacaoDepoisDoCancelamento:
         pedido = _pedido_criado_ha(hours=25)
         pedido.cancelado_em = timezone.now()
         pedido.save()
-        modulo = ModuloFactory()
-        PedidoItem.objects.create(pedido=pedido, modulo=modulo, preco=modulo.preco)
+        produto = ProdutoFactory()
+        PedidoItem.objects.create(pedido=pedido, produto=produto, preco=produto.preco)
         pagamento = PagamentoFactory(pedido=pedido)
 
         with caplog.at_level(logging.ERROR):
@@ -152,8 +152,8 @@ class TestAprovacaoDepoisDoCancelamento:
 
         pedido.refresh_from_db()
         assert pedido.cancelado_em is None
-        assert ModuloUsuario.objects.filter(
-            usuario=pedido.usuario, modulo=modulo
+        assert ProdutoUsuario.objects.filter(
+            usuario=pedido.usuario, produto=produto
         ).exists()
         assert f"pedido #{pedido.pk}, cancelado em" in caplog.text
 

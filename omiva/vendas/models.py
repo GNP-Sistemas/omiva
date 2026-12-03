@@ -2,16 +2,12 @@ from datetime import timedelta
 from decimal import ROUND_HALF_UP
 from decimal import Decimal
 
-from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q
 from django.utils import timezone
 
-from omiva.conteudos.models import Arquivo
-from omiva.conteudos.models import ArquivoUsuario
-from omiva.conteudos.models import AulaUsuario
-from omiva.conteudos.models import Modulo
-from omiva.conteudos.models import ModuloUsuario
+from omiva.conteudos.models import Produto
+from omiva.conteudos.models import ProdutoUsuario
 from omiva.core.models import ConfiguracaoVendas
 from omiva.usuarios.models import Usuario
 
@@ -203,68 +199,44 @@ class Pedido(models.Model):
         return self.cancelado_em is not None or timezone.now() >= self.prazo_pagamento
 
     def conceder_acesso(self):
-        """Concede ao usuário acesso aos módulos/arquivos comprados neste
-        pedido. Idempotente (usa get_or_create), pode ser chamado mais de
-        uma vez com segurança — necessário porque webhooks de pagamento
-        podem ser reentregues pelo provedor.
+        """Dá ao usuário a posse dos produtos comprados neste pedido.
+        Idempotente (get_or_create): webhooks de pagamento podem ser
+        reentregues pelo provedor. Vale mesmo para produto suspenso depois
+        da compra: o que foi pago é honrado.
         """
         if self.usuario_id is None:
             return
-
         for item in self.itens.all():
-            if item.modulo_id:
-                ModuloUsuario.objects.get_or_create(
-                    usuario=self.usuario, modulo=item.modulo
-                )
-                for aula in item.modulo.aulas.all():
-                    AulaUsuario.objects.get_or_create(usuario=self.usuario, aula=aula)
-            elif item.arquivo_id:
-                ArquivoUsuario.objects.get_or_create(
-                    usuario=self.usuario, arquivo=item.arquivo
-                )
+            ProdutoUsuario.objects.get_or_create(
+                usuario_id=self.usuario_id, produto_id=item.produto_id
+            )
 
     def revogar_acesso(self):
-        """Revoga o acesso concedido por `conceder_acesso` a este pedido
-        (estorno/chargeback). Idempotente, pode ser chamado mais de uma vez
-        com segurança.
+        """Revoga a posse dada por `conceder_acesso` (estorno/chargeback).
+        Idempotente.
 
-        Antes de remover o acesso a um módulo/arquivo, verifica se o usuário
-        ainda tem acesso a ele por outro pedido com pagamento aprovado
-        (comprou de novo) — nesse caso, o acesso é preservado.
+        Preserva a posse de um produto que o usuário também comprou por
+        outro pedido com pagamento aprovado.
         """
         if self.usuario_id is None:
             return
-
         for item in self.itens.all():
-            if item.modulo_id:
-                self._revogar_acesso_modulo(item.modulo)
-            elif item.arquivo_id:
-                self._revogar_acesso_arquivo(item.arquivo)
+            if not self._tem_acesso_por_outro_pedido(item.produto_id):
+                ProdutoUsuario.objects.filter(
+                    usuario_id=self.usuario_id, produto_id=item.produto_id
+                ).delete()
 
-    def _revogar_acesso_modulo(self, modulo):
-        if self._tem_acesso_por_outro_pedido(modulo=modulo):
-            return
-        ModuloUsuario.objects.filter(usuario=self.usuario, modulo=modulo).delete()
-        AulaUsuario.objects.filter(usuario=self.usuario, aula__modulo=modulo).delete()
-
-    def _revogar_acesso_arquivo(self, arquivo):
-        if self._tem_acesso_por_outro_pedido(arquivo=arquivo):
-            return
-        ArquivoUsuario.objects.filter(usuario=self.usuario, arquivo=arquivo).delete()
-
-    def _tem_acesso_por_outro_pedido(self, *, modulo=None, arquivo=None):
-        """Verifica se o usuário tem acesso a `modulo` ou `arquivo` por um
-        pedido diferente deste, com pagamento aprovado.
-        """
+    def _tem_acesso_por_outro_pedido(self, produto_id):
+        """Se o usuário comprou `produto_id` também por um pedido diferente
+        deste, com pagamento aprovado."""
         # Import tardio: pagamentos.models importa Pedido daqui, então um
         # import no topo do módulo criaria um ciclo.
         from omiva.pagamentos.models import Pagamento
 
-        filtro_produto = Q(modulo=modulo) if modulo else Q(arquivo=arquivo)
         return (
             PedidoItem.objects.filter(
-                filtro_produto,
-                pedido__usuario=self.usuario,
+                produto_id=produto_id,
+                pedido__usuario_id=self.usuario_id,
                 pedido__pagamentos__status=Pagamento.Status.APROVADO,
             )
             .exclude(pedido=self)
@@ -273,12 +245,11 @@ class Pedido(models.Model):
 
 
 class PedidoItem(models.Model):
-    """Produto comprado num Pedido: exatamente um módulo ou um arquivo.
+    """Produto comprado num Pedido.
 
     Attributes:
         pedido (Pedido): Pedido do item
-        modulo (Modulo): Módulo comprado (mutuamente exclusivo com arquivo)
-        arquivo (Arquivo): Arquivo comprado (mutuamente exclusivo com modulo)
+        produto (Produto): Produto comprado
         preco (Decimal): Preço do produto no fechamento do pedido (snapshot,
             independente do preço atual do produto)
         data_criacao (datetime): Data de criação do item
@@ -290,50 +261,17 @@ class PedidoItem(models.Model):
         on_delete=models.CASCADE,
         related_name="itens",
     )
-    modulo = models.ForeignKey(
-        Modulo,
+    produto = models.ForeignKey(
+        Produto,
         on_delete=models.PROTECT,
-        null=True,
-        blank=True,
-        related_name="pedido_itens",
-        verbose_name="Módulo",
-    )
-    arquivo = models.ForeignKey(
-        Arquivo,
-        on_delete=models.PROTECT,
-        null=True,
-        blank=True,
         related_name="pedido_itens",
     )
     preco = models.DecimalField(max_digits=10, decimal_places=2)
     data_criacao = models.DateTimeField(auto_now_add=True)
     data_atualizacao = models.DateTimeField(auto_now=True)
 
-    class Meta:
-        constraints = [
-            models.CheckConstraint(
-                condition=(
-                    Q(modulo__isnull=False, arquivo__isnull=True)
-                    | Q(modulo__isnull=True, arquivo__isnull=False)
-                ),
-                name="vendas_pedidoitem_exatamente_um_produto",
-            ),
-        ]
-
     def __str__(self):
         return f"{self.pedido} - {self.produto}"
-
-    @property
-    def produto(self):
-        return self.modulo or self.arquivo
-
-    def clean(self):
-        super().clean()
-        campos = ("modulo", "arquivo")
-        preenchidos = [campo for campo in campos if getattr(self, f"{campo}_id")]
-        if len(preenchidos) != 1:
-            erro = "Selecione exatamente um entre módulo e arquivo."
-            raise ValidationError(dict.fromkeys(campos, erro))
 
 
 class PedidoDesconto(models.Model):

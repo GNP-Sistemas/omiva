@@ -20,14 +20,12 @@ from django.urls import reverse
 
 from omiva.conteudos import midia_protegida
 from omiva.conteudos import tasks
-from omiva.conteudos.models import AulaUsuario
+from omiva.conteudos.models import ProdutoUsuario
 from omiva.conteudos.models import Video
 from omiva.conteudos.storage import storage_midia_protegida
 from omiva.conteudos.tests.factories import ArquivoFactory
-from omiva.conteudos.tests.factories import ArquivoUsuarioFactory
-from omiva.conteudos.tests.factories import AulaUsuarioFactory
-from omiva.conteudos.tests.factories import ModuloFactory
-from omiva.conteudos.tests.factories import ModuloUsuarioFactory
+from omiva.conteudos.tests.factories import AulaFactory
+from omiva.conteudos.tests.factories import ProdutoUsuarioFactory
 from omiva.conteudos.tests.factories import VideoFactory
 from omiva.usuarios.tests.factories import UsuarioFactory
 
@@ -61,7 +59,13 @@ def _video_pronto(playlist=PLAYLIST):
 
 
 def _comprador(video):
-    return AulaUsuarioFactory(aula=video.aula).usuario
+    return ProdutoUsuarioFactory(produto=video.aula.modulo.produto).usuario
+
+
+def _arquivo_comprado(**campos):
+    """Arquivo de um e-book e um comprador dele."""
+    arquivo = ArquivoFactory(**campos)
+    return arquivo, ProdutoUsuarioFactory(produto=arquivo.produto).usuario
 
 
 def _urls_dos_segmentos(client, video):
@@ -159,6 +163,31 @@ class TestPlaylistHls:
     def test_staff_sem_compra_acessa(self, client):
         video = _video_pronto()
         client.force_login(UsuarioFactory(is_staff=True))
+
+        response = client.get(reverse("conteudos:video_playlist_hls", args=[video.pk]))
+
+        assert response.status_code == HTTPStatus.OK
+
+    def test_dono_do_curso_acessa(self, client):
+        video = _video_pronto()
+        client.force_login(video.aula.modulo.produto.produtor.usuario)
+
+        response = client.get(reverse("conteudos:video_playlist_hls", args=[video.pk]))
+
+        assert response.status_code == HTTPStatus.OK
+
+    def test_comprador_de_outro_curso_recebe_403(self, client):
+        video = _video_pronto()
+        client.force_login(ProdutoUsuarioFactory().usuario)
+
+        response = client.get(reverse("conteudos:video_playlist_hls", args=[video.pk]))
+
+        assert response.status_code == HTTPStatus.FORBIDDEN
+
+    def test_curso_suspenso_continua_para_quem_comprou(self, client):
+        video = _video_pronto()
+        client.force_login(_comprador(video))
+        video.aula.modulo.produto.suspender("Denúncia")
 
         response = client.get(reverse("conteudos:video_playlist_hls", args=[video.pk]))
 
@@ -276,7 +305,7 @@ class TestSegmentoHls:
         usuario = _comprador(video)
         client.force_login(usuario)
         url = _urls_dos_segmentos(client, video)[0]
-        AulaUsuario.objects.filter(usuario=usuario).delete()
+        ProdutoUsuario.objects.filter(usuario=usuario).delete()
 
         response = client.get(url)
 
@@ -286,7 +315,7 @@ class TestSegmentoHls:
         video = _video_pronto()
         outro = _video_pronto()
         usuario = _comprador(video)
-        AulaUsuarioFactory(usuario=usuario, aula=outro.aula)
+        ProdutoUsuarioFactory(usuario=usuario, produto=outro.aula.modulo.produto)
         client.force_login(usuario)
         url = _urls_dos_segmentos(client, video)[0]
         partes = urlsplit(url)
@@ -316,19 +345,19 @@ class TestArquivoBaixar:
 
         assert response.status_code == HTTPStatus.FORBIDDEN
 
-    def test_compra_avulsa_baixa_com_nome_original(self, client):
-        posse = ArquivoUsuarioFactory(
-            arquivo__nome="Apostila", arquivo__arquivo_url__data=b"%PDF-1.4"
+    def test_comprador_do_ebook_baixa_com_nome_original(self, client):
+        arquivo, usuario = _arquivo_comprado(
+            nome="Apostila", arquivo_url__data=b"%PDF-1.4"
         )
-        client.force_login(posse.usuario)
+        client.force_login(usuario)
 
         response = client.get(
-            reverse("conteudos:arquivo_baixar", args=[posse.arquivo.pk]), follow=True
+            reverse("conteudos:arquivo_baixar", args=[arquivo.pk]), follow=True
         )
 
         assert response.status_code == HTTPStatus.OK
         assert response.redirect_chain[0][0].startswith(
-            reverse("midia_protegida:arquivo", args=[posse.arquivo.pk]) + "?"
+            reverse("midia_protegida:arquivo", args=[arquivo.pk]) + "?"
         )
         assert response["Content-Disposition"] == (
             'attachment; filename="Apostila.pdf"'
@@ -336,59 +365,58 @@ class TestArquivoBaixar:
         assert response["Content-Type"] == "application/pdf"
         assert b"".join(response.streaming_content) == b"%PDF-1.4"
 
-    def test_material_vem_junto_com_a_aula(self, client):
-        posse = AulaUsuarioFactory()
-        arquivo = ArquivoFactory(preco="30.00")
-        posse.aula.arquivos.add(arquivo)
-        client.force_login(posse.usuario)
+    def test_material_da_aula_vem_com_o_curso(self, client):
+        aula = AulaFactory()
+        arquivo = ArquivoFactory(produto=aula.modulo.produto, aula=aula)
+        client.force_login(ProdutoUsuarioFactory(produto=aula.modulo.produto).usuario)
 
         response = client.get(reverse("conteudos:arquivo_baixar", args=[arquivo.pk]))
 
         assert response.status_code == HTTPStatus.FOUND
 
-    def test_material_vem_junto_com_o_modulo(self, client):
-        posse = ModuloUsuarioFactory()
+    def test_dono_do_produto_baixa(self, client):
         arquivo = ArquivoFactory()
-        posse.modulo.arquivos.add(arquivo)
-        client.force_login(posse.usuario)
+        client.force_login(arquivo.produto.produtor.usuario)
 
         response = client.get(reverse("conteudos:arquivo_baixar", args=[arquivo.pk]))
 
         assert response.status_code == HTTPStatus.FOUND
+
+    def test_comprador_de_outro_produto_recebe_403(self, client):
+        arquivo = ArquivoFactory()
+        client.force_login(ProdutoUsuarioFactory().usuario)
+
+        response = client.get(reverse("conteudos:arquivo_baixar", args=[arquivo.pk]))
+
+        assert response.status_code == HTTPStatus.FORBIDDEN
 
     @override_settings(MIDIA_PROTEGIDA_USAR_X_ACCEL=True)
     def test_url_assinada_responde_com_x_accel(self, client):
-        posse = ArquivoUsuarioFactory()
-        client.force_login(posse.usuario)
-        url = client.get(
-            reverse("conteudos:arquivo_baixar", args=[posse.arquivo.pk])
-        ).url
+        arquivo, usuario = _arquivo_comprado()
+        client.force_login(usuario)
+        url = client.get(reverse("conteudos:arquivo_baixar", args=[arquivo.pk])).url
 
         response = client.get(url)
 
         assert response.status_code == HTTPStatus.OK
         assert response["X-Accel-Redirect"] == (
-            f"/_midia_protegida_interna/{posse.arquivo.arquivo_url.name}"
+            f"/_midia_protegida_interna/{arquivo.arquivo_url.name}"
         )
 
     def test_url_assinada_nao_vale_para_quem_perdeu_o_acesso(self, client):
-        posse = ArquivoUsuarioFactory()
-        client.force_login(posse.usuario)
-        url = client.get(
-            reverse("conteudos:arquivo_baixar", args=[posse.arquivo.pk])
-        ).url
-        posse.delete()
+        arquivo, usuario = _arquivo_comprado()
+        client.force_login(usuario)
+        url = client.get(reverse("conteudos:arquivo_baixar", args=[arquivo.pk])).url
+        ProdutoUsuario.objects.filter(usuario=usuario).delete()
 
         response = client.get(url)
 
         assert response.status_code == HTTPStatus.FORBIDDEN
 
     def test_url_assinada_sem_login_recebe_403(self, client):
-        posse = ArquivoUsuarioFactory()
-        client.force_login(posse.usuario)
-        url = client.get(
-            reverse("conteudos:arquivo_baixar", args=[posse.arquivo.pk])
-        ).url
+        arquivo, usuario = _arquivo_comprado()
+        client.force_login(usuario)
+        url = client.get(reverse("conteudos:arquivo_baixar", args=[arquivo.pk])).url
         client.logout()
 
         response = client.get(url)
@@ -568,57 +596,74 @@ class TestSinaisVideo:
         assert not diretorio.exists()
 
 
-class TestAulaAtualizarViewVideo:
-    def test_video_enviado_substitui_o_atual_e_apaga_a_midia(
-        self, admin_client, django_capture_on_commit_callbacks
+class TestTrocaDeVideo:
+    def test_novo_arquivo_no_mesmo_video_apaga_a_midia_e_gera_hls_de_novo(
+        self, django_capture_on_commit_callbacks
     ):
-        antigo = _video_pronto()
-        aula = antigo.aula
+        video = _video_pronto()
+        video.duracao_segundos = 100
+        video.save()
         diretorio_antigo = Path(
-            storage_midia_protegida().path(posixpath.dirname(antigo.video_url.name))
+            storage_midia_protegida().path(posixpath.dirname(video.video_url.name))
         )
 
         with (
-            mock.patch.object(tasks.gerar_hls_video, "delay"),
+            mock.patch.object(tasks.gerar_hls_video, "delay") as delay,
             django_capture_on_commit_callbacks(execute=True),
         ):
+            video.video_url = SimpleUploadedFile(
+                "nova.mp4", b"mp4", content_type="video/mp4"
+            )
+            video.save()
+
+        video.refresh_from_db()
+        assert video.status_hls == Video.StatusHLS.PENDENTE
+        assert video.duracao_segundos is None
+        assert not diretorio_antigo.exists()
+        delay.assert_called_once_with(video.pk)
+
+    def test_salvar_sem_trocar_o_arquivo_nao_reprocessa(
+        self, django_capture_on_commit_callbacks
+    ):
+        video = _video_pronto()
+
+        with (
+            mock.patch.object(tasks.gerar_hls_video, "delay") as delay,
+            django_capture_on_commit_callbacks(execute=True),
+        ):
+            video.nome = "Outro nome"
+            video.save()
+
+        video.refresh_from_db()
+        assert video.status_hls == Video.StatusHLS.PRONTO
+        delay.assert_not_called()
+
+
+class TestAdminVideo:
+    def test_video_enviado_pelo_admin_na_aula_e_salvo(self, admin_client):
+        aula = AulaFactory()
+
+        with mock.patch.object(tasks.gerar_hls_video, "delay"):
             response = admin_client.post(
-                reverse("conteudos:aula_atualizar", args=[aula.pk]),
+                reverse("admin:conteudos_aula_change", args=[aula.pk]),
                 data={
                     "modulo": aula.modulo_id,
                     "nome": aula.nome,
                     "descricao": aula.descricao,
-                    "video": SimpleUploadedFile(
-                        "nova.mp4", b"mp4", content_type="video/mp4"
+                    "ordem": 0,
+                    "video-TOTAL_FORMS": "1",
+                    "video-INITIAL_FORMS": "0",
+                    "video-MIN_NUM_FORMS": "0",
+                    "video-MAX_NUM_FORMS": "1",
+                    "video-0-nome": "Aula 1",
+                    "video-0-video_url": SimpleUploadedFile(
+                        "aula.mp4", b"mp4", content_type="video/mp4"
                     ),
                 },
             )
 
         assert response.status_code == HTTPStatus.FOUND
-        assert not Video.objects.filter(pk=antigo.pk).exists()
-        assert Video.objects.get(aula=aula).nome == "nova.mp4"
-        assert not diretorio_antigo.exists()
-
-
-class TestAulaCriarViewVideo:
-    def test_video_enviado_na_criacao_e_salvo(self, admin_client):
-        modulo = ModuloFactory()
-
-        response = admin_client.post(
-            reverse("conteudos:aula_criar"),
-            data={
-                "modulo": modulo.pk,
-                "nome": "Aula com vídeo",
-                "descricao": "x",
-                "video": SimpleUploadedFile(
-                    "aula.mp4", b"mp4", content_type="video/mp4"
-                ),
-            },
-        )
-
-        assert response.status_code == HTTPStatus.FOUND
-        video = Video.objects.get(aula__nome="Aula com vídeo")
-        assert video.status_hls == Video.StatusHLS.PENDENTE
+        assert Video.objects.get(aula=aula).status_hls == Video.StatusHLS.PENDENTE
 
 
 class TestComandoGerarHlsPendentes:

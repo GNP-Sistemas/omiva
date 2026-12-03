@@ -5,16 +5,16 @@ from django.test import Client
 from django.urls import reverse
 
 from omiva.conteudos.models import Aula
-from omiva.conteudos.models import Modulo
+from omiva.conteudos.models import Produto
 from omiva.conteudos.models import Progresso
 from omiva.conteudos.models import Video
 from omiva.conteudos.progresso import anotar_progresso_aulas
-from omiva.conteudos.progresso import anotar_progresso_modulos
+from omiva.conteudos.progresso import anotar_progresso_produtos
 from omiva.conteudos.progresso import marcar_concluida
 from omiva.conteudos.progresso import registrar_posicao
 from omiva.conteudos.tests.factories import AulaFactory
-from omiva.conteudos.tests.factories import AulaUsuarioFactory
 from omiva.conteudos.tests.factories import ModuloFactory
+from omiva.conteudos.tests.factories import ProdutoUsuarioFactory
 from omiva.conteudos.tests.factories import VideoFactory
 from omiva.core.models import ConfiguracaoConteudos
 from omiva.usuarios.tests.factories import UsuarioFactory
@@ -34,6 +34,12 @@ def _limiar(valor):
     configuracao = ConfiguracaoConteudos.carregar()
     configuracao.limiar_concluir_aula = valor
     configuracao.save()
+
+
+def _liberar(usuario, aula):
+    """Dá ao usuário a posse do curso da aula; devolve a aula."""
+    ProdutoUsuarioFactory(usuario=usuario, produto=aula.modulo.produto)
+    return aula
 
 
 def _progresso(usuario, aula):
@@ -170,53 +176,48 @@ class TestAnotacoes:
         assert aulas[sem_registro.pk].percentual == 0
         assert not aulas[sem_registro.pk].concluida
 
-    def test_modulo_com_3_de_6_aulas_concluidas(self, user):
+    def test_curso_com_3_de_6_aulas_concluidas(self, user):
         modulo = ModuloFactory()
-        aulas = [
-            AulaUsuarioFactory(usuario=user, aula__modulo=modulo).aula for _ in range(6)
-        ]
+        aulas = [AulaFactory(modulo=modulo) for _ in range(5)]
+        aulas.append(AulaFactory(modulo=ModuloFactory(produto=modulo.produto)))
         for aula in aulas[:3]:
             marcar_concluida(user, aula)
 
-        anotado = anotar_progresso_modulos(
-            Modulo.objects.filter(pk=modulo.pk), user
+        anotado = anotar_progresso_produtos(
+            Produto.objects.filter(pk=modulo.produto_id), user
         ).get()
 
-        assert anotado.aulas_liberadas == 6  # noqa: PLR2004
+        assert anotado.total_aulas == 6  # noqa: PLR2004
         assert anotado.aulas_concluidas == 3  # noqa: PLR2004
 
-    def test_aula_com_acesso_revogado_nao_conta(self, user):
-        modulo = ModuloFactory()
-        liberada = AulaUsuarioFactory(usuario=user, aula__modulo=modulo)
-        revogada = AulaUsuarioFactory(usuario=user, aula__modulo=modulo)
-        marcar_concluida(user, liberada.aula)
-        marcar_concluida(user, revogada.aula)
-        revogada.delete()
-
-        anotado = anotar_progresso_modulos(
-            Modulo.objects.filter(pk=modulo.pk), user
-        ).get()
-
-        assert (anotado.aulas_liberadas, anotado.aulas_concluidas) == (1, 1)
-
     def test_nao_conta_conclusao_de_outro_usuario(self, user):
-        liberada = AulaUsuarioFactory(usuario=user)
-        marcar_concluida(UsuarioFactory(), liberada.aula)
+        aula = AulaFactory()
+        marcar_concluida(UsuarioFactory(), aula)
 
-        anotado = anotar_progresso_modulos(
-            Modulo.objects.filter(pk=liberada.aula.modulo_id), user
+        anotado = anotar_progresso_produtos(
+            Produto.objects.filter(pk=aula.modulo.produto_id), user
         ).get()
 
-        assert (anotado.aulas_liberadas, anotado.aulas_concluidas) == (1, 0)
+        assert (anotado.total_aulas, anotado.aulas_concluidas) == (1, 0)
 
-    def test_modulo_sem_aulas(self, user):
+    def test_nao_conta_aula_de_outro_curso(self, user):
+        aula = AulaFactory()
+        marcar_concluida(user, AulaFactory())
+
+        anotado = anotar_progresso_produtos(
+            Produto.objects.filter(pk=aula.modulo.produto_id), user
+        ).get()
+
+        assert (anotado.total_aulas, anotado.aulas_concluidas) == (1, 0)
+
+    def test_curso_sem_aulas(self, user):
         modulo = ModuloFactory()
 
-        anotado = anotar_progresso_modulos(
-            Modulo.objects.filter(pk=modulo.pk), user
+        anotado = anotar_progresso_produtos(
+            Produto.objects.filter(pk=modulo.produto_id), user
         ).get()
 
-        assert (anotado.aulas_liberadas, anotado.aulas_concluidas) == (0, 0)
+        assert (anotado.total_aulas, anotado.aulas_concluidas) == (0, 0)
 
 
 class TestAulaProgressoView:
@@ -250,7 +251,7 @@ class TestAulaProgressoView:
 
     def test_registra_a_posicao(self, client, user):
         aula = _aula_com_video()
-        AulaUsuarioFactory(usuario=user, aula=aula)
+        _liberar(user, aula)
         client.force_login(user)
 
         response = client.post(self._url(aula), {"posicao": "180.7"})
@@ -263,7 +264,7 @@ class TestAulaProgressoView:
     )
     def test_posicao_invalida_da_400(self, client, user, dados):
         aula = _aula_com_video()
-        AulaUsuarioFactory(usuario=user, aula=aula)
+        _liberar(user, aula)
         client.force_login(user)
 
         response = client.post(self._url(aula), dados)
@@ -272,7 +273,7 @@ class TestAulaProgressoView:
         assert not Progresso.objects.exists()
 
     def test_aula_sem_video_mensuravel_da_400(self, client, user):
-        aula = AulaUsuarioFactory(usuario=user).aula
+        aula = _liberar(user, AulaFactory())
         client.force_login(user)
 
         response = client.post(self._url(aula), {"posicao": "10"})
@@ -281,7 +282,7 @@ class TestAulaProgressoView:
 
     def test_exige_csrf(self, user):
         aula = _aula_com_video()
-        AulaUsuarioFactory(usuario=user, aula=aula)
+        _liberar(user, aula)
         client = Client(enforce_csrf_checks=True)
         client.force_login(user)
 
@@ -293,7 +294,7 @@ class TestAulaProgressoView:
     @pytest.mark.usefixtures("ratelimit_ligado")
     def test_rate_limit_por_usuario(self, client, user):
         aula = _aula_com_video()
-        AulaUsuarioFactory(usuario=user, aula=aula)
+        _liberar(user, aula)
         client.force_login(user)
 
         respostas = [
@@ -310,7 +311,7 @@ class TestAulaConcluirView:
         return reverse("conteudos:aula_concluir", args=[aula.pk])
 
     def test_conclui_aula_sem_video(self, client, user):
-        aula = AulaUsuarioFactory(usuario=user).aula
+        aula = _liberar(user, AulaFactory())
         client.force_login(user)
 
         response = client.post(self._url(aula))
@@ -321,7 +322,7 @@ class TestAulaConcluirView:
 
     def test_aula_com_video_mensuravel_nao_conclui(self, client, user):
         aula = _aula_com_video()
-        AulaUsuarioFactory(usuario=user, aula=aula)
+        _liberar(user, aula)
         client.force_login(user)
 
         response = client.post(self._url(aula), follow=True)
@@ -343,7 +344,7 @@ class TestPaginaDeEstudo:
 
     def test_dono_com_video_mensuravel_tem_o_player_de_progresso(self, client, user):
         aula = _aula_com_video()
-        AulaUsuarioFactory(usuario=user, aula=aula)
+        _liberar(user, aula)
         registrar_posicao(user, aula, 120)
         client.force_login(user)
 
@@ -362,7 +363,7 @@ class TestPaginaDeEstudo:
         assert "data-progresso-url" not in html
 
     def test_aula_sem_video_tem_o_botao_de_concluir(self, client, user):
-        aula = AulaUsuarioFactory(usuario=user).aula
+        aula = _liberar(user, AulaFactory())
         client.force_login(user)
 
         html = self._get(client, aula).content.decode()
@@ -370,7 +371,7 @@ class TestPaginaDeEstudo:
         assert reverse("conteudos:aula_concluir", args=[aula.pk]) in html
 
     def test_aula_concluida_mostra_o_selo_e_nao_o_botao(self, client, user):
-        aula = AulaUsuarioFactory(usuario=user).aula
+        aula = _liberar(user, AulaFactory())
         marcar_concluida(user, aula)
         client.force_login(user)
 
@@ -381,7 +382,7 @@ class TestPaginaDeEstudo:
 
     def test_curriculo_mostra_o_percentual_das_aulas(self, client, user):
         aula = _aula_com_video()
-        AulaUsuarioFactory(usuario=user, aula=aula)
+        _liberar(user, aula)
         registrar_posicao(user, aula, 90)
         client.force_login(user)
 
@@ -390,11 +391,10 @@ class TestPaginaDeEstudo:
         assert "25%" in html
 
 
-class TestMeusConteudosEDetalheDoModulo:
-    def test_meus_conteudos_mostra_o_progresso_do_modulo(self, client, user):
-        aula = AulaUsuarioFactory(usuario=user).aula
-        AulaUsuarioFactory(usuario=user, aula__modulo=aula.modulo)
-        user.modulos_liberados.create(modulo=aula.modulo)
+class TestMeusConteudosEPaginaDoCurso:
+    def test_meus_conteudos_mostra_o_progresso_do_curso(self, client, user):
+        aula = _liberar(user, AulaFactory())
+        AulaFactory(modulo=aula.modulo)
         marcar_concluida(user, aula)
         client.force_login(user)
 
@@ -403,24 +403,20 @@ class TestMeusConteudosEDetalheDoModulo:
         assert "1 de 2 aulas concluídas" in html
         assert 'value="50"' in html
 
-    def test_detalhe_do_modulo_mostra_o_progresso(self, client, user):
-        aula = AulaUsuarioFactory(usuario=user).aula
+    def test_pagina_do_curso_mostra_o_progresso(self, client, user):
+        aula = _liberar(user, AulaFactory())
         marcar_concluida(user, aula)
         client.force_login(user)
 
-        html = client.get(
-            reverse("conteudos:modulo_detalhar", args=[aula.modulo_id])
-        ).content.decode()
+        html = client.get(aula.modulo.produto.get_absolute_url()).content.decode()
 
         assert "1 de 1 aula concluída" in html
         assert "bi-check-circle-fill" in html
 
-    def test_detalhe_do_modulo_anonimo_sem_progresso(self, client):
-        aula = AulaFactory(modulo__preco=100)
+    def test_pagina_do_curso_anonimo_sem_progresso(self, client):
+        aula = AulaFactory()
 
-        response = client.get(
-            reverse("conteudos:modulo_detalhar", args=[aula.modulo_id])
-        )
+        response = client.get(aula.modulo.produto.get_absolute_url())
 
         assert response.status_code == HTTPStatus.OK
         assert "progresso-barra" not in response.content.decode()

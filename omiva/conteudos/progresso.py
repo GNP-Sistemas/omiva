@@ -1,4 +1,4 @@
-"""Registro e leitura do progresso do aluno nas aulas (issue #223).
+"""Registro e leitura do progresso do aluno nas aulas.
 
 O progresso de uma aula com vídeo é a posição máxima atingida sobre a
 duração do vídeo. Não resiste a quem arrasta a barra até o fim: é
@@ -20,14 +20,13 @@ from django.db.models import Value
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
-from omiva.conteudos.models import AulaUsuario
+from omiva.conteudos.models import Aula
 from omiva.conteudos.models import Progresso
 from omiva.core.models import ConfiguracaoConteudos
 
 if TYPE_CHECKING:
     from django.db.models import QuerySet
 
-    from omiva.conteudos.models import Aula
     from omiva.conteudos.models import Video
     from omiva.usuarios.models import Usuario
 
@@ -119,7 +118,7 @@ def _contagem(queryset: QuerySet) -> Coalesce:
     return Coalesce(
         Subquery(
             queryset.order_by()
-            .values("aula__modulo")
+            .values("modulo__produto")
             .annotate(total=Count("pk"))
             .values("total")
         ),
@@ -128,15 +127,13 @@ def _contagem(queryset: QuerySet) -> Coalesce:
     )
 
 
-def anotar_progresso_modulos(modulos: QuerySet, usuario: Usuario) -> QuerySet:
-    """Anota em cada módulo `aulas_liberadas` e `aulas_concluidas` do
-    usuário. Conta só aulas com AulaUsuario: conclusão de aula com acesso
-    revogado não entra."""
-    liberadas = AulaUsuario.objects.filter(usuario=usuario, aula__modulo=OuterRef("pk"))
-    concluidas = liberadas.filter(
-        aula__progresso__usuario=usuario, aula__progresso__concluido=True
-    )
-    return modulos.annotate(
-        aulas_liberadas=_contagem(liberadas),
+def anotar_progresso_produtos(produtos: QuerySet, usuario: Usuario) -> QuerySet:
+    """Anota em cada produto `total_aulas` e `aulas_concluidas` pelo
+    usuário. Não confere a posse: quem chama passa só os cursos que ele
+    acessa."""
+    aulas = Aula.objects.filter(modulo__produto=OuterRef("pk"))
+    concluidas = aulas.filter(progresso__usuario=usuario, progresso__concluido=True)
+    return produtos.annotate(
+        total_aulas=_contagem(aulas),
         aulas_concluidas=_contagem(concluidas),
     )

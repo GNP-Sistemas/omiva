@@ -9,7 +9,7 @@ from django.db import IntegrityError
 from django.urls import reverse
 from django.utils import timezone
 
-from omiva.conteudos.tests.factories import ModuloFactory
+from omiva.conteudos.tests.factories import ProdutoFactory
 from omiva.core.models import ConfiguracaoVendas
 from omiva.pagamentos.models import Pagamento
 from omiva.pagamentos.tests.factories import PagamentoFactory
@@ -175,7 +175,7 @@ class TestCalcularDesconto:
 
     def test_recalcular_preco_do_pedido_nunca_fica_negativo(self):
         pedido = PedidoFactory()
-        pedido.itens.create(modulo=ModuloFactory(), preco=Decimal("10.00"))
+        pedido.itens.create(produto=ProdutoFactory(), preco=Decimal("10.00"))
         PedidoDesconto.objects.create(
             pedido=pedido, cupom=CupomFactory(), valor=Decimal("25.00")
         )

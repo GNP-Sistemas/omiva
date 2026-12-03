@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import pytest
+from django.db.models import ProtectedError
 
-from omiva.conteudos.models import ArquivoUsuario
-from omiva.conteudos.models import AulaUsuario
-from omiva.conteudos.models import ModuloUsuario
-from omiva.conteudos.tests.factories import ArquivoFactory
-from omiva.conteudos.tests.factories import AulaFactory
-from omiva.conteudos.tests.factories import ModuloFactory
+from omiva.conteudos.models import ProdutoUsuario
+from omiva.conteudos.tests.factories import EbookFactory
+from omiva.conteudos.tests.factories import ProdutoFactory
 from omiva.pagamentos.models import Pagamento
 from omiva.usuarios.tests.factories import UsuarioFactory
 from omiva.vendas.models import Pedido
@@ -16,150 +14,143 @@ from omiva.vendas.models import PedidoItem
 pytestmark = pytest.mark.django_db
 
 
+def _pedido_com(usuario, *produtos):
+    pedido = Pedido.objects.create(usuario=usuario)
+    for produto in produtos:
+        PedidoItem.objects.create(pedido=pedido, produto=produto, preco=produto.preco)
+    return pedido
+
+
+def _possui(usuario, produto):
+    return ProdutoUsuario.objects.filter(usuario=usuario, produto=produto).exists()
+
+
+def _aprovar(pedido):
+    Pagamento.objects.create(
+        pedido=pedido,
+        provedor="manual",
+        status=Pagamento.Status.APROVADO,
+        valor=pedido.preco,
+    )
+
+
 class TestPedidoConcederAcesso:
-    """Comprar um módulo deve liberar tanto o próprio módulo quanto todas as
-    suas aulas — sem isso, o botão 'Acessar módulo' leva a uma lista de
-    aulas sem nenhum acesso concedido."""
-
-    def test_compra_de_modulo_libera_modulo_e_suas_aulas(self):
+    def test_da_a_posse_de_cada_produto_do_pedido(self):
         usuario = UsuarioFactory()
-        modulo = ModuloFactory()
-        aula_1 = AulaFactory(modulo=modulo)
-        aula_2 = AulaFactory(modulo=modulo)
-        pedido = Pedido.objects.create(usuario=usuario)
-        PedidoItem.objects.create(pedido=pedido, modulo=modulo, preco=modulo.preco)
+        curso, ebook = ProdutoFactory(), EbookFactory()
+        pedido = _pedido_com(usuario, curso, ebook)
 
         pedido.conceder_acesso()
 
-        assert ModuloUsuario.objects.filter(usuario=usuario, modulo=modulo).exists()
-        assert AulaUsuario.objects.filter(usuario=usuario, aula=aula_1).exists()
-        assert AulaUsuario.objects.filter(usuario=usuario, aula=aula_2).exists()
-
-    def test_compra_de_arquivo_avulso_nao_mexe_em_aulas(self):
-        usuario = UsuarioFactory()
-        arquivo = ArquivoFactory()
-        pedido = Pedido.objects.create(usuario=usuario)
-        PedidoItem.objects.create(pedido=pedido, arquivo=arquivo, preco=arquivo.preco)
-
-        pedido.conceder_acesso()
-
-        assert ArquivoUsuario.objects.filter(usuario=usuario, arquivo=arquivo).exists()
-        assert not AulaUsuario.objects.filter(usuario=usuario).exists()
+        assert _possui(usuario, curso)
+        assert _possui(usuario, ebook)
 
     def test_idempotente_nao_duplica_ao_chamar_duas_vezes(self):
         usuario = UsuarioFactory()
-        modulo = ModuloFactory()
-        AulaFactory(modulo=modulo)
-        pedido = Pedido.objects.create(usuario=usuario)
-        PedidoItem.objects.create(pedido=pedido, modulo=modulo, preco=modulo.preco)
+        curso = ProdutoFactory()
+        pedido = _pedido_com(usuario, curso)
 
         pedido.conceder_acesso()
         pedido.conceder_acesso()
 
-        assert ModuloUsuario.objects.filter(usuario=usuario, modulo=modulo).count() == 1
-        assert AulaUsuario.objects.filter(usuario=usuario).count() == 1
+        assert ProdutoUsuario.objects.filter(usuario=usuario).count() == 1
+
+    def test_honra_produto_suspenso_depois_da_compra(self):
+        usuario = UsuarioFactory()
+        curso = ProdutoFactory()
+        pedido = _pedido_com(usuario, curso)
+        curso.suspender("Denúncia")
+
+        pedido.conceder_acesso()
+
+        assert _possui(usuario, curso)
+
+    def test_pedido_sem_usuario_nao_concede_nada(self):
+        pedido = _pedido_com(None, ProdutoFactory())
+
+        pedido.conceder_acesso()
+
+        assert not ProdutoUsuario.objects.exists()
 
 
 class TestPedidoRevogarAcesso:
-    """Um estorno/chargeback deve desfazer exatamente o que conceder_acesso
-    concedeu — sem isso, o usuário mantém acesso a um módulo/arquivo que já
-    não pagou mais."""
+    """Um estorno/chargeback desfaz o que conceder_acesso concedeu."""
 
-    def test_revoga_modulo_e_suas_aulas(self):
+    def test_revoga_a_posse(self):
         usuario = UsuarioFactory()
-        modulo = ModuloFactory()
-        aula = AulaFactory(modulo=modulo)
-        pedido = Pedido.objects.create(usuario=usuario)
-        PedidoItem.objects.create(pedido=pedido, modulo=modulo, preco=modulo.preco)
+        curso = ProdutoFactory()
+        pedido = _pedido_com(usuario, curso)
         pedido.conceder_acesso()
 
         pedido.revogar_acesso()
 
-        assert not ModuloUsuario.objects.filter(usuario=usuario, modulo=modulo).exists()
-        assert not AulaUsuario.objects.filter(usuario=usuario, aula=aula).exists()
-
-    def test_revoga_arquivo_avulso(self):
-        usuario = UsuarioFactory()
-        arquivo = ArquivoFactory()
-        pedido = Pedido.objects.create(usuario=usuario)
-        PedidoItem.objects.create(pedido=pedido, arquivo=arquivo, preco=arquivo.preco)
-        pedido.conceder_acesso()
-
-        pedido.revogar_acesso()
-
-        assert not ArquivoUsuario.objects.filter(
-            usuario=usuario, arquivo=arquivo
-        ).exists()
+        assert not _possui(usuario, curso)
 
     def test_idempotente_nao_falha_ao_chamar_duas_vezes(self):
         usuario = UsuarioFactory()
-        modulo = ModuloFactory()
-        pedido = Pedido.objects.create(usuario=usuario)
-        PedidoItem.objects.create(pedido=pedido, modulo=modulo, preco=modulo.preco)
+        curso = ProdutoFactory()
+        pedido = _pedido_com(usuario, curso)
         pedido.conceder_acesso()
 
         pedido.revogar_acesso()
         pedido.revogar_acesso()
 
-        assert not ModuloUsuario.objects.filter(usuario=usuario, modulo=modulo).exists()
+        assert not _possui(usuario, curso)
 
-    def test_preserva_acesso_se_outro_pedido_aprovado_da_o_mesmo_modulo(self):
+    def test_preserva_a_posse_se_outro_pedido_aprovado_da_o_mesmo_produto(self):
         usuario = UsuarioFactory()
-        modulo = ModuloFactory()
-        aula = AulaFactory(modulo=modulo)
-        pedido_1 = Pedido.objects.create(usuario=usuario)
-        pedido_2 = Pedido.objects.create(usuario=usuario)
-        PedidoItem.objects.create(pedido=pedido_1, modulo=modulo, preco=modulo.preco)
-        PedidoItem.objects.create(pedido=pedido_2, modulo=modulo, preco=modulo.preco)
-        Pagamento.objects.create(
-            pedido=pedido_2,
-            provedor="manual",
-            status=Pagamento.Status.APROVADO,
-            valor=modulo.preco,
-        )
+        curso = ProdutoFactory()
+        pedido_1 = _pedido_com(usuario, curso)
+        pedido_2 = _pedido_com(usuario, curso)
+        _aprovar(pedido_2)
         pedido_1.conceder_acesso()
         pedido_2.conceder_acesso()
 
         pedido_1.revogar_acesso()
 
-        assert ModuloUsuario.objects.filter(usuario=usuario, modulo=modulo).exists()
-        assert AulaUsuario.objects.filter(usuario=usuario, aula=aula).exists()
+        assert _possui(usuario, curso)
 
-    def test_preserva_acesso_se_outro_pedido_aprovado_da_o_mesmo_arquivo(self):
+    def test_revoga_se_outro_pedido_do_mesmo_produto_nao_esta_aprovado(self):
         usuario = UsuarioFactory()
-        arquivo = ArquivoFactory()
-        pedido_1 = Pedido.objects.create(usuario=usuario)
-        pedido_2 = Pedido.objects.create(usuario=usuario)
-        PedidoItem.objects.create(pedido=pedido_1, arquivo=arquivo, preco=arquivo.preco)
-        PedidoItem.objects.create(pedido=pedido_2, arquivo=arquivo, preco=arquivo.preco)
-        Pagamento.objects.create(
-            pedido=pedido_2,
-            provedor="manual",
-            status=Pagamento.Status.APROVADO,
-            valor=arquivo.preco,
-        )
-        pedido_1.conceder_acesso()
-        pedido_2.conceder_acesso()
-
-        pedido_1.revogar_acesso()
-
-        assert ArquivoUsuario.objects.filter(usuario=usuario, arquivo=arquivo).exists()
-
-    def test_revoga_se_outro_pedido_do_mesmo_modulo_nao_esta_aprovado(self):
-        usuario = UsuarioFactory()
-        modulo = ModuloFactory()
-        pedido_1 = Pedido.objects.create(usuario=usuario)
-        pedido_2 = Pedido.objects.create(usuario=usuario)
-        PedidoItem.objects.create(pedido=pedido_1, modulo=modulo, preco=modulo.preco)
-        PedidoItem.objects.create(pedido=pedido_2, modulo=modulo, preco=modulo.preco)
+        curso = ProdutoFactory()
+        pedido_1 = _pedido_com(usuario, curso)
+        pedido_2 = _pedido_com(usuario, curso)
         Pagamento.objects.create(
             pedido=pedido_2,
             provedor="manual",
             status=Pagamento.Status.PENDENTE,
-            valor=modulo.preco,
+            valor=curso.preco,
         )
         pedido_1.conceder_acesso()
 
         pedido_1.revogar_acesso()
 
-        assert not ModuloUsuario.objects.filter(usuario=usuario, modulo=modulo).exists()
+        assert not _possui(usuario, curso)
+
+    def test_so_revoga_os_produtos_do_pedido(self):
+        usuario = UsuarioFactory()
+        curso, ebook = ProdutoFactory(), EbookFactory()
+        pedido_curso = _pedido_com(usuario, curso)
+        pedido_ebook = _pedido_com(usuario, ebook)
+        pedido_curso.conceder_acesso()
+        pedido_ebook.conceder_acesso()
+
+        pedido_curso.revogar_acesso()
+
+        assert not _possui(usuario, curso)
+        assert _possui(usuario, ebook)
+
+
+class TestPedidoItem:
+    def test_produto_vendido_nao_pode_ser_apagado(self):
+        curso = ProdutoFactory()
+        _pedido_com(UsuarioFactory(), curso)
+
+        with pytest.raises(ProtectedError):
+            curso.delete()
+
+    def test_str_traz_o_pedido_e_o_produto(self):
+        curso = ProdutoFactory(nome="Curso X")
+        pedido = _pedido_com(UsuarioFactory(), curso)
+
+        assert str(pedido.itens.get()) == f"Pedido #{pedido.pk} - Curso X"
