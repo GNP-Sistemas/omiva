@@ -59,6 +59,7 @@ class PedidoHistoricoInline(HistoricoReadOnlyMixin, admin.TabularInline):
 class CupomAdmin(admin.ModelAdmin):
     list_display = [
         "codigo",
+        "produtor",
         "tipo",
         "valor",
         "data_inicio",
@@ -67,7 +68,8 @@ class CupomAdmin(admin.ModelAdmin):
         "ativo",
     ]
     list_filter = ["ativo", "tipo"]
-    search_fields = ["codigo"]
+    search_fields = ["codigo", "produtor__usuario__nome", "produtor__usuario__email"]
+    autocomplete_fields = ["produtor", "produtos"]
     ordering = ["-data_criacao"]
 
 

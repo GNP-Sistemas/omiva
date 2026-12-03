@@ -1,0 +1,73 @@
+{% extends "usuarios/produtor_base.html" %}
+
+{% load i18n %}
+
+{% block title %}
+  {% translate "Cupons" %}
+{% endblock title %}
+{% block content %}
+  <div class="d-flex justify-content-between align-items-center mb-4">
+    <h1 class="h3 mb-0">{% translate "Cupons" %}</h1>
+    <a class="btn btn-brand" href="{% url 'produtor_cupons:cupom_criar' %}">
+      <i class="bi bi-plus-lg me-1"></i>{% translate "Novo cupom" %}
+    </a>
+  </div>
+  {% if cupons %}
+    <div class="table-responsive card shadow-sm">
+      <table class="table mb-0 align-middle">
+        <thead>
+          <tr>
+            <th>{% translate "Código" %}</th>
+            <th>{% translate "Desconto" %}</th>
+            <th>{% translate "Vale para" %}</th>
+            <th>{% translate "Validade" %}</th>
+            <th>{% translate "Situação" %}</th>
+            <th class="text-end">{% translate "Ações" %}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for cupom in cupons %}
+            <tr>
+              <td class="fw-semibold">{{ cupom.codigo }}</td>
+              <td>
+                {% if cupom.tipo == "percentual" %}
+                  {{ cupom.valor|floatformat:"-2" }}%
+                {% else %}
+                  R$ {{ cupom.valor }}
+                {% endif %}
+              </td>
+              <td>
+                {% for produto in cupom.produtos.all %}
+                  {{ produto.nome }}
+                  {% if not forloop.last %},{% endif %}
+                {% empty %}
+                  {% translate "Todos os produtos" %}
+                {% endfor %}
+              </td>
+              <td class="small">
+                {{ cupom.data_inicio|date:"d/m/Y H:i"|default:"—" }} – {{ cupom.data_fim|date:"d/m/Y H:i"|default:"—" }}
+              </td>
+              <td>
+                {% if cupom.vigente %}
+                  <span class="badge text-bg-success">{% translate "Vigente" %}</span>
+                {% elif cupom.ativo %}
+                  <span class="badge text-bg-warning">{% translate "Fora da validade" %}</span>
+                {% else %}
+                  <span class="badge text-bg-secondary">{% translate "Inativo" %}</span>
+                {% endif %}
+              </td>
+              <td class="text-end text-nowrap">
+                <a class="btn btn-sm btn-outline-secondary"
+                   href="{% url 'produtor_cupons:cupom_editar' cupom.pk %}">{% translate "Editar" %}</a>
+                <a class="btn btn-sm btn-outline-danger"
+                   href="{% url 'produtor_cupons:cupom_excluir' cupom.pk %}">{% translate "Excluir" %}</a>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="text-muted">{% translate "Você ainda não criou nenhum cupom." %}</p>
+  {% endif %}
+{% endblock content %}

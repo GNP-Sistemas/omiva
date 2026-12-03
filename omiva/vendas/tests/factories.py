@@ -10,6 +10,7 @@ from omiva.vendas.models import Pedido
 
 
 class CupomFactory(DjangoModelFactory):
+    produtor = factory.SubFactory("omiva.usuarios.tests.factories.ProdutorFactory")
     codigo = factory.Sequence(lambda n: f"CUPOM{n}")
     tipo = "percentual"
     valor = Decimal("10.00")

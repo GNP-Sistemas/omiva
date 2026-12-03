@@ -28,6 +28,7 @@ urlpatterns = [
     # Your stuff: custom urls includes go here
     path("produtos/", include("omiva.conteudos.urls_produtos")),
     # Área do produtor (#5): cupons em vendas, o resto em conteudos.
+    path("produtor/cupons/", include("omiva.vendas.urls_produtor")),
     path("produtor/", include("omiva.conteudos.urls_produtor")),
     path("conteudos/", include("omiva.conteudos.urls")),
     path(

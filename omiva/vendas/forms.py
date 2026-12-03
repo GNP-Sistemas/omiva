@@ -23,18 +23,40 @@ def _validar_periodo_e_valor(cleaned_data, add_error):
 
 
 class CupomForm(forms.ModelForm):
+    """Cupom do produtor logado: só os produtos dele aparecem na lista, e o
+    código é único entre os cupons dele (em maiúsculas)."""
+
     class Meta:
         model = Cupom
         fields = [
             "codigo",
             "tipo",
             "valor",
+            "produtos",
             "data_inicio",
             "data_fim",
             "uso_maximo",
             "ativo",
         ]
-        widgets = _DATA_WIDGETS
+        widgets = {**_DATA_WIDGETS, "produtos": forms.CheckboxSelectMultiple}
+
+    def __init__(self, *args, produtor, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.produtor = produtor
+        self.instance.produtor = produtor
+        self.fields["produtos"].queryset = produtor.produtos.order_by("nome", "pk")
+
+    def clean_codigo(self):
+        codigo = self.cleaned_data["codigo"].strip().upper()
+        repetido = (
+            Cupom.objects.filter(produtor=self.produtor, codigo=codigo)
+            .exclude(pk=self.instance.pk)
+            .exists()
+        )
+        if repetido:
+            msg = "Você já tem um cupom com este código."
+            raise forms.ValidationError(msg)
+        return codigo
 
     def clean(self):
         cleaned_data = super().clean()

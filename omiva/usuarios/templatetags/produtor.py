@@ -20,6 +20,12 @@ MENU_PRODUTOR = (
     ItemMenuProdutor(
         "produtor:produtos", "bi-box-seam", _("Produtos"), frozenset({"produtor"})
     ),
+    ItemMenuProdutor(
+        "produtor_cupons:cupons",
+        "bi-ticket-perforated",
+        _("Cupons"),
+        frozenset({"produtor_cupons"}),
+    ),
 )
 
 
