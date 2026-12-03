@@ -7,6 +7,7 @@ from pathlib import Path
 from celery import shared_task
 from celery.exceptions import SoftTimeLimitExceeded
 
+from omiva.conteudos import envios
 from omiva.conteudos.models import Video
 from omiva.conteudos.storage import caminho_local
 
@@ -140,3 +141,13 @@ def gerar_hls_video(video_id):
     Video.objects.filter(pk=video.pk).update(
         status_hls=Video.StatusHLS.PRONTO, duracao_segundos=_duracao_segundos(origem)
     )
+
+
+# Agendada pelo django-celery-beat (entrada criada em
+# conteudos/migrations/0003_agendar_limpeza_de_envios.py).
+@shared_task
+def limpar_envios_abandonados():
+    apagados = envios.limpar_envios_abandonados()
+    if apagados:
+        logger.info("%s envio(s) abandonado(s) apagado(s).", apagados)
+    return apagados

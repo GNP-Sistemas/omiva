@@ -574,3 +574,65 @@ class Progresso(models.Model):
         return f"""{self.usuario.nome} - {self.aula.nome} - {
             "Concluído" if self.concluido else "Em andamento"
         }"""
+
+
+class Envio(models.Model):
+    """Upload em partes de um vídeo ou arquivo, ainda sem destino.
+
+    O navegador cria o envio com o nome e o tamanho do arquivo e manda as
+    partes em ordem (conteudos/envios.py). Completo, o envio é consumido
+    pelo form da aula ou do arquivo, que move o conteúdo para o caminho
+    definitivo e apaga o registro. Envio esquecido é apagado pela task
+    `limpar_envios_abandonados`.
+
+    Attributes:
+        usuario (Usuario): Quem envia. Só ele manda partes e consome o envio
+        finalidade (str): Vídeo de aula ou arquivo, que definem o limite de
+            tamanho e as extensões aceitas
+        nome_original (str): Nome do arquivo no computador de quem enviou
+        tamanho (int): Tamanho total anunciado, em bytes
+        recebido (int): Bytes já gravados. A próxima parte começa aqui
+        caminho (str): Onde as partes são gravadas, relativo à mídia
+            protegida
+    """
+
+    class Finalidade(models.TextChoices):
+        VIDEO = "video", "Vídeo"
+        ARQUIVO = "arquivo", "Arquivo"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    usuario = models.ForeignKey(
+        Usuario, on_delete=models.CASCADE, related_name="envios"
+    )
+    finalidade = models.CharField(max_length=10, choices=Finalidade.choices)
+    nome_original = models.CharField(max_length=255)
+    tamanho = models.PositiveBigIntegerField()
+    recebido = models.PositiveBigIntegerField(default=0)
+    caminho = models.CharField(max_length=255, editable=False)
+    data_criacao = models.DateTimeField(auto_now_add=True)
+    data_atualizacao = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(recebido__lte=models.F("tamanho")),
+                name="conteudos_envio_recebido_ate_o_tamanho",
+            ),
+        ]
+
+    def __str__(self):
+        return self.nome_original
+
+    def save(self, *args, **kwargs):
+        if not self.caminho:
+            self.caminho = f"envios/{self.id.hex}.parte"
+        super().save(*args, **kwargs)
+
+    @property
+    def completo(self):
+        return self.recebido == self.tamanho
+
+    @property
+    def extensao(self):
+        """Extensão do nome original, com o ponto e em minúsculas."""
+        return os.path.splitext(self.nome_original)[1].lower()

@@ -27,4 +27,8 @@ urlpatterns = [
         views.ProdutoExcluirView.as_view(),
         name="produto_excluir",
     ),
+    path("envios/", views.EnvioCriarView.as_view(), name="envio_criar"),
+    path(
+        "envios/<uuid:pk>/partes/", views.EnvioParteView.as_view(), name="envio_parte"
+    ),
 ]

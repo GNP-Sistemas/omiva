@@ -8,18 +8,24 @@ módulo, aula ou arquivo de outro produtor dá 404.
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.db.models import Prefetch
+from django.http import Http404
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.shortcuts import redirect
 from django.urls import reverse
+from django.utils.decorators import method_decorator
 from django.views.generic import CreateView
 from django.views.generic import DeleteView
 from django.views.generic import DetailView
 from django.views.generic import ListView
 from django.views.generic import UpdateView
 from django.views.generic import View
+from django_ratelimit.decorators import ratelimit
 
+from omiva.conteudos import envios
 from omiva.conteudos.forms import ProdutoForm
 from omiva.conteudos.models import Aula
+from omiva.conteudos.models import Envio
 from omiva.conteudos.models import Produto
 from omiva.core.mixins import MensagemFormInvalidoMixin
 from omiva.core.mixins import MensagemSucessoMixin
@@ -146,3 +152,57 @@ class ProdutoExcluirView(ProdutoDoProdutorMixin, MensagemSucessoMixin, DeleteVie
             )
             return redirect(_url_produto(self.object))
         return super().form_valid(form)
+
+
+# Upload em partes (conteudos/envios.py). Respondem JSON ao
+# envio_em_partes.js; não geram toast, que apareceria na próxima página
+# fora de contexto: o resultado aparece na barra de progresso, e o toast
+# vem ao salvar o form.
+
+
+@method_decorator(
+    ratelimit(key="user", rate="60/h", method="POST", block=True), name="post"
+)
+class EnvioCriarView(ProdutorRequeridoMixin, View):
+    def post(self, request):
+        try:
+            tamanho = int(request.POST.get("tamanho", ""))
+        except ValueError:
+            tamanho = None
+        try:
+            envio = envios.criar_envio(
+                request.user,
+                request.POST.get("finalidade"),
+                request.POST.get("nome"),
+                tamanho,
+            )
+        except ValidationError as erro:
+            return JsonResponse({"erro": erro.messages[0]}, status=400)
+        return JsonResponse(
+            {
+                "id": str(envio.pk),
+                "url_partes": reverse("produtor:envio_parte", kwargs={"pk": envio.pk}),
+                "tamanho_parte": envios.TAMANHO_PARTE,
+            },
+            status=201,
+        )
+
+
+class EnvioParteView(ProdutorRequeridoMixin, View):
+    def post(self, request, pk):
+        parte = request.FILES.get("parte")
+        try:
+            inicio = int(request.POST.get("inicio", ""))
+        except ValueError:
+            inicio = None
+        if parte is None or inicio is None:
+            return JsonResponse({"erro": "Parte inválida."}, status=400)
+        try:
+            envio = envios.receber_parte(request.user, pk, inicio, parte)
+        except Envio.DoesNotExist as erro:
+            raise Http404 from erro
+        except envios.InicioDivergente as divergencia:
+            return JsonResponse({"recebido": divergencia.recebido}, status=409)
+        except ValidationError as erro:
+            return JsonResponse({"erro": erro.messages[0]}, status=400)
+        return JsonResponse({"recebido": envio.recebido, "completo": envio.completo})

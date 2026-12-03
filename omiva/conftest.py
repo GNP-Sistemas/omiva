@@ -26,16 +26,17 @@ def _media_storage(settings, tmpdir) -> None:
 
 @pytest.fixture(scope="session")
 def django_db_setup(django_db_setup, django_db_blocker) -> None:
-    """Recria a agenda do beat que a migration 0002 de pagamentos grava. O
-    flush no fim de um teste `transaction=True` apaga essas linhas, e com
-    `--reuse-db` as migrations não rodam de novo na execução seguinte (#236).
-    Num banco novo as linhas já existem e o `get_or_create` da migration não
-    muda nada."""
+    """Recria a agenda do beat que as migrations gravam (pagamentos 0002 e
+    conteudos 0003). O flush no fim de um teste `transaction=True` apaga
+    essas linhas, e com `--reuse-db` as migrations não rodam de novo na
+    execução seguinte (#236). Num banco novo as linhas já existem e o
+    `get_or_create` das migrations não muda nada."""
     with django_db_blocker.unblock():
-        modulo = importlib.import_module(
-            "omiva.pagamentos.migrations.0002_agendar_tarefas"
-        )
-        modulo.agendar(apps, None)
+        for migration in (
+            "omiva.pagamentos.migrations.0002_agendar_tarefas",
+            "omiva.conteudos.migrations.0003_agendar_limpeza_de_envios",
+        ):
+            importlib.import_module(migration).agendar(apps, None)
 
 
 # Provedor registrado nos testes enquanto GATEWAYS não tem adaptador real
