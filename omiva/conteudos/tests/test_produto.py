@@ -21,6 +21,7 @@ from omiva.conteudos.tests.factories import EbookFactory
 from omiva.conteudos.tests.factories import ModuloFactory
 from omiva.conteudos.tests.factories import ProdutoFactory
 from omiva.conteudos.tests.factories import ProdutoUsuarioFactory
+from omiva.core.models import ConfiguracaoVendas
 from omiva.usuarios.tests.factories import ProdutorFactory
 
 pytestmark = pytest.mark.django_db
@@ -172,6 +173,16 @@ class TestEstruturaDoCurso:
 
         assert "produto" in erro.value.message_dict
 
+    @pytest.mark.parametrize("factory", [ProdutoFactory, EbookFactory])
+    def test_tipo_nao_muda_depois_de_criado(self, factory):
+        produto = factory()
+        produto.tipo = Produto.Tipo.EBOOK if produto.eh_curso else Produto.Tipo.CURSO
+
+        with pytest.raises(ValidationError) as erro:
+            produto.full_clean()
+
+        assert "tipo" in erro.value.message_dict
+
     def test_curso_com_modulo_nao_vira_ebook(self):
         curso = ModuloFactory().produto
         curso.tipo = Produto.Tipo.EBOOK
@@ -234,3 +245,71 @@ class TestEstruturaDoCurso:
         assert not Modulo.objects.exists()
         assert not Aula.objects.exists()
         assert not Arquivo.objects.exists()
+
+
+class TestPublicacao:
+    """Requisitos para publicar (#5): preço mínimo do painel, descrição,
+    capa e ao menos uma aula (curso) ou um arquivo (e-book)."""
+
+    def _curso_pronto(self, **kwargs):
+        curso = ProdutoFactory(
+            publicado=False, foto="produtos/fotos/capa.png", **kwargs
+        )
+        AulaFactory(modulo=ModuloFactory(produto=curso))
+        return curso
+
+    def test_curso_completo_nao_tem_pendencias(self):
+        assert self._curso_pronto().pendencias_para_publicar() == []
+
+    def test_lista_tudo_o_que_falta(self):
+        curso = ProdutoFactory(publicado=False, preco=Decimal("0"), descricao=" ")
+
+        assert curso.pendencias_para_publicar() == [
+            "Defina um preço de pelo menos R$ 5,00.",
+            "Escreva a descrição.",
+            "Envie a imagem de capa.",
+            "Cadastre ao menos uma aula.",
+        ]
+
+    def test_ebook_precisa_de_arquivo(self):
+        ebook = EbookFactory(publicado=False, foto="produtos/fotos/capa.png")
+        assert ebook.pendencias_para_publicar() == ["Envie ao menos um arquivo."]
+
+        ArquivoFactory(produto=ebook)
+
+        assert ebook.pendencias_para_publicar() == []
+
+    def test_preco_minimo_vem_do_painel(self):
+        configuracao = ConfiguracaoVendas.carregar()
+        configuracao.preco_minimo_produto = Decimal("150.00")
+        configuracao.save()
+
+        assert self._curso_pronto().pendencias_para_publicar() == [
+            "Defina um preço de pelo menos R$ 150,00."
+        ]
+
+    def test_publicar_com_pendencia_nao_publica(self):
+        curso = ProdutoFactory(publicado=False)
+
+        with pytest.raises(ValidationError):
+            curso.publicar()
+
+        curso.refresh_from_db()
+        assert not curso.publicado
+
+    def test_publicar_e_despublicar(self):
+        curso = self._curso_pronto()
+
+        curso.publicar()
+        assert Produto.objects.a_venda().filter(pk=curso.pk).exists()
+
+        curso.despublicar()
+        assert not Produto.objects.a_venda().filter(pk=curso.pk).exists()
+
+    def test_tem_vendas(self):
+        curso = ProdutoFactory()
+        assert not curso.tem_vendas
+
+        ProdutoUsuarioFactory(produto=curso)
+
+        assert curso.tem_vendas

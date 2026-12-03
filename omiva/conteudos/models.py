@@ -15,6 +15,7 @@ from django.utils import timezone
 from django.utils.text import slugify
 
 from omiva.conteudos.storage import storage_midia_protegida
+from omiva.core.models import ConfiguracaoVendas
 from omiva.usuarios.models import Produtor
 from omiva.usuarios.models import Usuario
 
@@ -165,14 +166,16 @@ class Produto(models.Model):
 
     def clean(self):
         super().clean()
-        if (
-            self.pk
-            and self.tipo != self.Tipo.CURSO
-            and Modulo.objects.filter(produto=self).exists()
-        ):
-            raise ValidationError(
-                {"tipo": "Apague os módulos antes de mudar o tipo do curso."}
+        if self.pk:
+            tipo_no_banco = (
+                Produto.objects.filter(pk=self.pk)
+                .values_list("tipo", flat=True)
+                .first()
             )
+            if tipo_no_banco and tipo_no_banco != self.tipo:
+                raise ValidationError(
+                    {"tipo": "O tipo do produto não muda depois de criado."}
+                )
 
     @property
     def a_venda(self):
@@ -194,6 +197,45 @@ class Produto(models.Model):
 
     def get_absolute_url(self):
         return reverse("produtos:detalhar", kwargs={"pk": self.pk})
+
+    @property
+    def tem_vendas(self):
+        """Se alguém já comprou ou possui o produto. Um produto assim não é
+        apagado: o acesso é vitalício (e o banco protege com PROTECT)."""
+        return self.posses.exists() or self.pedido_itens.exists()
+
+    def pendencias_para_publicar(self):
+        """O que falta para o produto poder ser publicado, em frases para o
+        produtor. Vazia quando pode publicar."""
+        pendencias = []
+        minimo = ConfiguracaoVendas.carregar().preco_minimo_produto
+        if self.preco < minimo:
+            valor = f"{minimo:.2f}".replace(".", ",")
+            pendencias.append(f"Defina um preço de pelo menos R$ {valor}.")
+        if not self.descricao.strip():
+            pendencias.append("Escreva a descrição.")
+        if not self.foto:
+            pendencias.append("Envie a imagem de capa.")
+        if self.eh_curso:
+            if not Aula.objects.filter(modulo__produto=self).exists():
+                pendencias.append("Cadastre ao menos uma aula.")
+        elif not self.arquivos.exists():
+            pendencias.append("Envie ao menos um arquivo.")
+        return pendencias
+
+    def publicar(self):
+        """Publica na hora, sem aprovação, se não houver pendências."""
+        pendencias = self.pendencias_para_publicar()
+        if pendencias:
+            raise ValidationError(pendencias)
+        self.publicado = True
+        self.save(update_fields=["publicado", "data_atualizacao"])
+
+    def despublicar(self):
+        """Volta a rascunho: sai da vitrine e da venda; quem comprou mantém
+        o acesso."""
+        self.publicado = False
+        self.save(update_fields=["publicado", "data_atualizacao"])
 
     def suspender(self, motivo):
         """Suspende pela staff. Quem já comprou mantém o acesso."""

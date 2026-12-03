@@ -135,6 +135,17 @@ class TestCadastro:
         assert "motivo_suspensao" not in form.fields
         assert "em_alta" in form.fields
 
+    def test_tipo_so_e_escolhido_na_criacao(self, admin_client):
+        produto = ProdutoFactory()
+
+        criar = admin_client.get(reverse("admin:conteudos_produto_add"))
+        editar = admin_client.get(
+            reverse("admin:conteudos_produto_change", args=[produto.pk])
+        )
+
+        assert "tipo" in criar.context["adminform"].form.fields
+        assert "tipo" not in editar.context["adminform"].form.fields
+
     def test_inline_de_arquivos_so_oferece_aulas_do_produto(self, admin_client):
         aula = AulaFactory()
         AulaFactory()  # aula de outro curso

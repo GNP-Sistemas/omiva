@@ -1,0 +1,160 @@
+{% extends "usuarios/produtor_base.html" %}
+
+{% load i18n %}
+
+{% block title %}
+  {{ produto.nome }}
+{% endblock title %}
+{% block content %}
+  <nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+      <li class="breadcrumb-item">
+        <a href="{% url 'produtor:produtos' %}">{% translate "Meus produtos" %}</a>
+      </li>
+      <li class="breadcrumb-item active" aria-current="page">{{ produto.nome }}</li>
+    </ol>
+  </nav>
+  <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
+    <div>
+      <h1 class="h3 mb-1">{{ produto.nome }}</h1>
+      <p class="text-muted mb-0">
+        {{ produto.get_tipo_display }} · R$ {{ produto.preco }} ·
+        {% include "conteudos/produtor/partials/_situacao.html" %}
+      </p>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+      <a class="btn btn-outline-secondary"
+         href="{{ produto.get_absolute_url }}">
+        <i class="bi bi-eye me-1"></i>{% translate "Ver página" %}
+      </a>
+      <a class="btn btn-outline-secondary"
+         href="{% url 'produtor:produto_editar' produto.pk %}">
+        <i class="bi bi-pencil me-1"></i>{% translate "Editar dados" %}
+      </a>
+      {% if produto.publicado %}
+        <form method="post"
+              action="{% url 'produtor:produto_despublicar' produto.pk %}">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-outline-warning">{% translate "Despublicar" %}</button>
+        </form>
+      {% else %}
+        <form method="post"
+              action="{% url 'produtor:produto_publicar' produto.pk %}">
+          {% csrf_token %}
+          <button type="submit"
+                  class="btn btn-brand"
+                  {% if pendencias %}disabled{% endif %}>{% translate "Publicar" %}</button>
+        </form>
+      {% endif %}
+    </div>
+  </div>
+  {% if produto.suspenso %}
+    <div class="alert alert-danger" role="alert">
+      <p class="fw-semibold mb-1">
+        {% blocktranslate with data=produto.suspenso_em|date:"d/m/Y H:i" %}Produto suspenso pela equipe em {{ data }}.{% endblocktranslate %}
+      </p>
+      <p class="mb-1">{{ produto.motivo_suspensao|linebreaksbr }}</p>
+      <p class="small mb-0">
+        {% translate "Ele não aparece na vitrine nem é vendido. Quem já comprou mantém o acesso, e você pode continuar editando o conteúdo." %}
+      </p>
+    </div>
+  {% endif %}
+  {% if not produto.publicado and pendencias %}
+    <div class="alert alert-warning" role="alert">
+      <p class="fw-semibold mb-1">{% translate "Para publicar, falta:" %}</p>
+      <ul class="mb-0">
+        {% for pendencia in pendencias %}<li>{{ pendencia }}</li>{% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+  {% if produto.eh_curso %}
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <h2 class="h5 mb-0">{% translate "Módulos e aulas" %}</h2>
+      <a class="btn btn-sm btn-brand"
+         href="{% url 'produtor:modulo_criar' produto.pk %}">
+        <i class="bi bi-plus-lg me-1"></i>{% translate "Novo módulo" %}
+      </a>
+    </div>
+    {% for modulo in modulos %}
+      <div class="card shadow-sm mb-3">
+        <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+          <span class="fw-semibold">{{ modulo.nome }}</span>
+          <span class="d-flex flex-wrap gap-1">
+            {% include "conteudos/produtor/partials/_mover.html" with pk=modulo.pk tipo="modulo" primeiro=forloop.first ultimo=forloop.last %}
+            <a class="btn btn-sm btn-outline-secondary"
+               href="{% url 'produtor:modulo_editar' modulo.pk %}">{% translate "Editar" %}</a>
+            <a class="btn btn-sm btn-outline-danger"
+               href="{% url 'produtor:modulo_excluir' modulo.pk %}">{% translate "Excluir" %}</a>
+          </span>
+        </div>
+        <ul class="list-group list-group-flush">
+          {% for aula in modulo.aulas_do_modulo %}
+            <li class="list-group-item d-flex flex-wrap justify-content-between align-items-center gap-2">
+              <span>
+                {{ aula.nome }}
+                {% include "conteudos/produtor/partials/_status_video.html" %}
+              </span>
+              <span class="d-flex flex-wrap gap-1">
+                {% include "conteudos/produtor/partials/_mover.html" with pk=aula.pk tipo="aula" primeiro=forloop.first ultimo=forloop.last %}
+                <a class="btn btn-sm btn-outline-secondary"
+                   href="{% url 'produtor:aula_editar' aula.pk %}">{% translate "Editar" %}</a>
+                <a class="btn btn-sm btn-outline-danger"
+                   href="{% url 'produtor:aula_excluir' aula.pk %}">{% translate "Excluir" %}</a>
+              </span>
+            </li>
+          {% empty %}
+            <li class="list-group-item text-muted">{% translate "Nenhuma aula neste módulo." %}</li>
+          {% endfor %}
+        </ul>
+        <div class="card-body py-2">
+          <a class="btn btn-sm btn-link px-0"
+             href="{% url 'produtor:aula_criar' modulo.pk %}">
+            <i class="bi bi-plus-lg me-1"></i>{% translate "Nova aula" %}
+          </a>
+        </div>
+      </div>
+    {% empty %}
+      <p class="text-muted">{% translate "Crie o primeiro módulo e cadastre as aulas nele." %}</p>
+    {% endfor %}
+  {% endif %}
+  <div class="d-flex justify-content-between align-items-center mt-4 mb-3">
+    <h2 class="h5 mb-0">
+      {% if produto.eh_curso %}
+        {% translate "Materiais de apoio" %}
+      {% else %}
+        {% translate "Arquivos do e-book" %}
+      {% endif %}
+    </h2>
+    <a class="btn btn-sm btn-brand"
+       href="{% url 'produtor:arquivo_criar' produto.pk %}">
+      <i class="bi bi-upload me-1"></i>{% translate "Enviar arquivo" %}
+    </a>
+  </div>
+  {% if arquivos %}
+    <ul class="list-group shadow-sm">
+      {% for arquivo in arquivos %}
+        <li class="list-group-item d-flex flex-wrap justify-content-between align-items-center gap-2">
+          <span>
+            <a href="{% url 'conteudos:arquivo_baixar' arquivo.pk %}">{{ arquivo.nome }}</a>
+            <span class="text-muted small ms-1">{{ arquivo.extensao }}</span>
+            {% if arquivo.aula %}
+              <span class="text-muted small ms-1">· {% translate "aula" %} {{ arquivo.aula.nome }}</span>
+            {% endif %}
+          </span>
+          <span class="d-flex gap-1">
+            <a class="btn btn-sm btn-outline-secondary"
+               href="{% url 'produtor:arquivo_editar' arquivo.pk %}">{% translate "Editar" %}</a>
+            <a class="btn btn-sm btn-outline-danger"
+               href="{% url 'produtor:arquivo_excluir' arquivo.pk %}">{% translate "Excluir" %}</a>
+          </span>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="text-muted">{% translate "Nenhum arquivo enviado." %}</p>
+  {% endif %}
+  <div class="mt-5 pt-3 border-top">
+    <a class="btn btn-sm btn-outline-danger"
+       href="{% url 'produtor:produto_excluir' produto.pk %}">{% translate "Excluir produto" %}</a>
+  </div>
+{% endblock content %}

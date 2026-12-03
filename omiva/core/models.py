@@ -1,7 +1,28 @@
+from decimal import Decimal
+
+from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator
 from django.core.validators import MinValueValidator
 from django.core.validators import RegexValidator
 from django.db import models
+
+
+def _validar_extensoes(valor):
+    if not extensoes_da_lista(valor):
+        msg = "Informe ao menos uma extensão."
+        raise ValidationError(msg)
+    for extensao in extensoes_da_lista(valor):
+        if not extensao.isalnum():
+            msg = f"Extensão inválida: {extensao}. Use só letras e números."
+            raise ValidationError(msg)
+
+
+def extensoes_da_lista(valor):
+    """Extensões de uma lista separada por vírgulas, sem ponto e em
+    minúsculas (".MP4, mov" -> ["mp4", "mov"])."""
+    return [
+        parte.strip().lstrip(".").lower() for parte in valor.split(",") if parte.strip()
+    ]
 
 
 class ConfiguracaoSingleton(models.Model):
@@ -126,6 +147,9 @@ class ConfiguracaoVendas(ConfiguracaoSingleton):
         pedido_prazo_pagamento_horas (int): Por quanto tempo, a partir do
             checkout, um pedido pode ser pago com os preços gravados nele.
             Vencido sem pagamento, é cancelado automaticamente.
+        preco_minimo_produto (Decimal): Menor preço que o produtor pode
+            dar a um produto. Mudar o valor não tira da venda o que já está
+            publicado.
     """
 
     cupom_reserva_checkout_minutos = models.PositiveIntegerField(
@@ -156,6 +180,18 @@ class ConfiguracaoVendas(ConfiguracaoSingleton):
             "compra, com os preços atuais."
         ),
     )
+    preco_minimo_produto = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal("5.00"),
+        validators=[MinValueValidator(Decimal("0.01"))],
+        verbose_name="Preço mínimo de um produto (R$)",
+        help_text=(
+            "Menor preço que o produtor pode cobrar. Abaixo disso, as taxas da "
+            "plataforma e do gateway podem passar do valor da venda. Vale para "
+            "os próximos cadastros e edições; o que já está publicado continua."
+        ),
+    )
 
     class Meta:
         verbose_name = "Configuração de vendas"
@@ -172,6 +208,12 @@ class ConfiguracaoConteudos(ConfiguracaoSingleton):
         limiar_concluir_aula (int): Percentual do vídeo, a partir do qual a
             aula conta como concluída. Mudar o valor não desfaz conclusões já
             registradas.
+        video_tamanho_maximo_mb (int): Maior vídeo que o produtor envia.
+        video_extensoes (str): Extensões aceitas no vídeo, separadas por
+            vírgula.
+        arquivo_tamanho_maximo_mb (int): Maior arquivo que o produtor envia.
+        arquivo_extensoes (str): Extensões aceitas nos arquivos.
+        capa_tamanho_maximo_mb (int): Maior imagem de capa de um produto.
     """
 
     limiar_concluir_aula = models.PositiveSmallIntegerField(
@@ -183,6 +225,38 @@ class ConfiguracaoConteudos(ConfiguracaoSingleton):
             "como concluída. Vale daqui em diante: aulas já concluídas "
             "continuam concluídas."
         ),
+    )
+    video_tamanho_maximo_mb = models.PositiveIntegerField(
+        default=4096,
+        validators=[MinValueValidator(1)],
+        verbose_name="Tamanho máximo do vídeo (MB)",
+        help_text="Maior vídeo de aula que o produtor pode enviar (4096 MB = 4 GB).",
+    )
+    video_extensoes = models.CharField(
+        max_length=255,
+        default="mp4, mov, mkv, webm",
+        validators=[_validar_extensoes],
+        verbose_name="Extensões de vídeo aceitas",
+        help_text="Separadas por vírgula. O vídeo é convertido para HLS depois do envio.",
+    )
+    arquivo_tamanho_maximo_mb = models.PositiveIntegerField(
+        default=500,
+        validators=[MinValueValidator(1)],
+        verbose_name="Tamanho máximo do arquivo (MB)",
+        help_text="Maior arquivo (e-book ou material de apoio) que o produtor pode enviar.",
+    )
+    arquivo_extensoes = models.CharField(
+        max_length=255,
+        default="pdf, epub, zip, mp3, docx, xlsx, pptx",
+        validators=[_validar_extensoes],
+        verbose_name="Extensões de arquivo aceitas",
+        help_text="Separadas por vírgula.",
+    )
+    capa_tamanho_maximo_mb = models.PositiveIntegerField(
+        default=5,
+        validators=[MinValueValidator(1)],
+        verbose_name="Tamanho máximo da capa (MB)",
+        help_text="Imagem de capa do produto, em JPG, PNG ou WebP.",
     )
 
     class Meta:
