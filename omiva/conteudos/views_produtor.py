@@ -23,9 +23,11 @@ from django.views.generic import View
 from django_ratelimit.decorators import ratelimit
 
 from omiva.conteudos import envios
+from omiva.conteudos.forms import ArquivoForm
 from omiva.conteudos.forms import AulaForm
 from omiva.conteudos.forms import ModuloForm
 from omiva.conteudos.forms import ProdutoForm
+from omiva.conteudos.models import Arquivo
 from omiva.conteudos.models import Aula
 from omiva.conteudos.models import Envio
 from omiva.conteudos.models import Modulo
@@ -350,6 +352,75 @@ class VideoReprocessarView(ProdutorRequeridoMixin, View):
                 request, f'O vídeo da aula "{video.aula}" voltou para a fila.'
             )
         return redirect(_url_produto(video.aula.modulo.produto))
+
+
+# Arquivos
+
+
+class _ArquivoFormMixin:
+    form_class = ArquivoForm
+    template_name = "conteudos/produtor/arquivo_form.html"
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs.update(produto=self.get_produto(), usuario=self.request.user)
+        return kwargs
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["produto"] = self.get_produto()
+        context["regras_envio"] = envios.regras(Envio.Finalidade.ARQUIVO)
+        return context
+
+    def get_success_url(self):
+        return _url_produto(self.get_produto())
+
+
+class ArquivoCriarView(
+    ProdutorRequeridoMixin,
+    _ArquivoFormMixin,
+    MensagemSucessoMixin,
+    MensagemFormInvalidoMixin,
+    CreateView,
+):
+    model = Arquivo
+    success_message = 'Arquivo "%(objeto)s" enviado.'
+
+    def get_produto(self):
+        return get_object_or_404(self.produtor.produtos, pk=self.kwargs["produto_pk"])
+
+
+class ArquivoDoProdutorMixin(ProdutorRequeridoMixin):
+    def get_queryset(self):
+        return Arquivo.objects.filter(produto__produtor=self.produtor).select_related(
+            "produto"
+        )
+
+    def get_produto(self):
+        return self.object.produto
+
+
+class ArquivoEditarView(
+    ArquivoDoProdutorMixin,
+    _ArquivoFormMixin,
+    MensagemSucessoMixin,
+    MensagemFormInvalidoMixin,
+    UpdateView,
+):
+    success_message = 'Arquivo "%(objeto)s" atualizado.'
+
+
+class ArquivoExcluirView(ArquivoDoProdutorMixin, MensagemSucessoMixin, DeleteView):
+    template_name = "conteudos/produtor/arquivo_excluir.html"
+    success_message = 'Arquivo "%(objeto)s" excluído.'
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["produto"] = self.get_produto()
+        return context
+
+    def get_success_url(self):
+        return _url_produto(self.get_produto())
 
 
 # Upload em partes (conteudos/envios.py). Respondem JSON ao

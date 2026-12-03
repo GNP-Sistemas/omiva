@@ -16,6 +16,7 @@ from django.urls import reverse
 from PIL import Image
 
 from omiva.conteudos import envios
+from omiva.conteudos.models import Arquivo
 from omiva.conteudos.models import Aula
 from omiva.conteudos.models import Envio
 from omiva.conteudos.models import Modulo
@@ -66,6 +67,97 @@ def produtor(client):
 @pytest.fixture
 def curso(produtor):
     return ProdutoFactory(produtor=produtor, publicado=False)
+
+
+class TestAcesso:
+    def test_anonimo_vai_para_o_login(self, client):
+        response = client.get(reverse("produtor:produtos"))
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert response.url.startswith(reverse("account_login"))
+
+    def test_quem_nao_e_produtor_vai_para_quero_vender(self, client):
+        client.force_login(UsuarioFactory())
+
+        response = client.get(reverse("produtor:produtos"))
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert response.url == reverse("meu_perfil_vender")
+
+    def test_lista_so_os_produtos_do_produtor(self, client, produtor):
+        meu = ProdutoFactory(produtor=produtor)
+        ProdutoFactory()
+
+        response = client.get(reverse("produtor:produtos"))
+
+        assert list(response.context["produtos"]) == [meu]
+        assert 'aria-current="page"' in response.content.decode()
+
+    @pytest.mark.parametrize(
+        ("rota", "metodo"),
+        [
+            ("produtor:produto", "get"),
+            ("produtor:produto_editar", "get"),
+            ("produtor:produto_editar", "post"),
+            ("produtor:produto_publicar", "post"),
+            ("produtor:produto_despublicar", "post"),
+            ("produtor:produto_excluir", "post"),
+            ("produtor:modulo_criar", "get"),
+            ("produtor:arquivo_criar", "get"),
+        ],
+    )
+    def test_produto_de_outro_produtor_da_404(self, client, produtor, rota, metodo):
+        alheio = ProdutoFactory()
+
+        response = getattr(client, metodo)(reverse(rota, args=[alheio.pk]))
+
+        assert response.status_code == HTTPStatus.NOT_FOUND
+        assert Produto.objects.filter(pk=alheio.pk, publicado=True).exists()
+
+    @pytest.mark.parametrize(
+        "rota",
+        [
+            "produtor:modulo_editar",
+            "produtor:modulo_excluir",
+            "produtor:modulo_mover",
+            "produtor:aula_criar",
+        ],
+    )
+    def test_modulo_de_outro_produtor_da_404(self, client, produtor, rota):
+        alheio = ModuloFactory()
+
+        response = client.post(reverse(rota, args=[alheio.pk]))
+
+        assert response.status_code == HTTPStatus.NOT_FOUND
+        assert Modulo.objects.filter(pk=alheio.pk).exists()
+
+    @pytest.mark.parametrize(
+        "rota",
+        [
+            "produtor:aula_editar",
+            "produtor:aula_excluir",
+            "produtor:aula_mover",
+            "produtor:video_reprocessar",
+        ],
+    )
+    def test_aula_de_outro_produtor_da_404(self, client, produtor, rota):
+        alheia = AulaFactory()
+
+        response = client.post(reverse(rota, args=[alheia.pk]))
+
+        assert response.status_code == HTTPStatus.NOT_FOUND
+        assert Aula.objects.filter(pk=alheia.pk).exists()
+
+    @pytest.mark.parametrize(
+        "rota", ["produtor:arquivo_editar", "produtor:arquivo_excluir"]
+    )
+    def test_arquivo_de_outro_produtor_da_404(self, client, produtor, rota):
+        alheio = ArquivoFactory()
+
+        response = client.post(reverse(rota, args=[alheio.pk]))
+
+        assert response.status_code == HTTPStatus.NOT_FOUND
+        assert Arquivo.objects.filter(pk=alheio.pk).exists()
 
 
 class TestProduto:
@@ -436,6 +528,88 @@ class TestModulosEAulas:
 
         assert not Aula.objects.exists()
         assert _mensagens(response) == [("success", f'Aula "{aula.nome}" excluída.')]
+
+
+class TestArquivos:
+    def test_enviar_arquivo_do_ebook(self, client, produtor):
+        ebook = EbookFactory(produtor=produtor)
+        envio = _envio(produtor.usuario, "apostila.pdf", b"%PDF")
+
+        response = client.post(
+            reverse("produtor:arquivo_criar", args=[ebook.pk]),
+            {"nome": "Apostila", "arquivo_envio": str(envio.pk)},
+        )
+
+        arquivo = Arquivo.objects.get()
+        assert response.status_code == HTTPStatus.FOUND
+        assert arquivo.produto == ebook
+        assert arquivo.nome_download == "Apostila.pdf"
+        assert caminho_local(arquivo.arquivo_url.name).read_bytes() == b"%PDF"
+        assert _mensagens(response) == [("success", 'Arquivo "Apostila" enviado.')]
+
+    def test_arquivo_novo_exige_o_envio(self, client, produtor):
+        ebook = EbookFactory(produtor=produtor)
+
+        response = client.post(
+            reverse("produtor:arquivo_criar", args=[ebook.pk]), {"nome": "Apostila"}
+        )
+
+        assert "arquivo_envio" in response.context["form"].errors
+        assert _mensagens(response) == [ERRO_FORM]
+
+    def test_material_de_aula_so_de_aula_do_mesmo_curso(self, client, produtor, curso):
+        aula = AulaFactory(modulo=ModuloFactory(produto=curso))
+        alheia = AulaFactory()
+        envio = _envio(produtor.usuario, "slides.pdf")
+
+        recusado = client.post(
+            reverse("produtor:arquivo_criar", args=[curso.pk]),
+            {"nome": "Slides", "aula": alheia.pk, "arquivo_envio": str(envio.pk)},
+        )
+        aceito = client.post(
+            reverse("produtor:arquivo_criar", args=[curso.pk]),
+            {"nome": "Slides", "aula": aula.pk, "arquivo_envio": str(envio.pk)},
+        )
+
+        assert "aula" in recusado.context["form"].errors
+        assert aceito.status_code == HTTPStatus.FOUND
+        assert Arquivo.objects.get().aula == aula
+
+    def test_editar_sem_envio_mantem_o_arquivo(self, client, produtor):
+        arquivo = ArquivoFactory(produto=EbookFactory(produtor=produtor))
+        nome_no_disco = arquivo.arquivo_url.name
+
+        response = client.post(
+            reverse("produtor:arquivo_editar", args=[arquivo.pk]), {"nome": "Novo"}
+        )
+
+        arquivo.refresh_from_db()
+        assert response.status_code == HTTPStatus.FOUND
+        assert arquivo.nome == "Novo"
+        assert arquivo.arquivo_url.name == nome_no_disco
+
+    def test_trocar_arquivo_apaga_o_antigo(self, client, produtor):
+        arquivo = ArquivoFactory(produto=EbookFactory(produtor=produtor))
+        antigo = caminho_local(arquivo.arquivo_url.name)
+        envio = _envio(produtor.usuario, "v2.pdf", b"v2")
+
+        with mock.patch("django.db.transaction.on_commit", lambda f: f()):
+            client.post(
+                reverse("produtor:arquivo_editar", args=[arquivo.pk]),
+                {"nome": arquivo.nome, "arquivo_envio": str(envio.pk)},
+            )
+
+        arquivo.refresh_from_db()
+        assert caminho_local(arquivo.arquivo_url.name).read_bytes() == b"v2"
+        assert not antigo.exists()
+
+    def test_excluir_arquivo(self, client, produtor):
+        arquivo = ArquivoFactory(produto=EbookFactory(produtor=produtor))
+
+        response = client.post(reverse("produtor:arquivo_excluir", args=[arquivo.pk]))
+
+        assert not Arquivo.objects.exists()
+        assert _mensagens(response)[0][0] == "success"
 
 
 class TestPrecoMinimo:

@@ -9,11 +9,13 @@ from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import UploadedFile
 
 from omiva.conteudos import envios
+from omiva.conteudos.models import Arquivo
 from omiva.conteudos.models import Aula
 from omiva.conteudos.models import Envio
 from omiva.conteudos.models import Modulo
 from omiva.conteudos.models import Produto
 from omiva.conteudos.models import Video
+from omiva.conteudos.models import gerar_caminho_midia_protegida_arquivo
 from omiva.conteudos.models import gerar_caminho_midia_protegida_video
 from omiva.conteudos.ordenacao import proxima_ordem
 from omiva.core.models import ConfiguracaoConteudos
@@ -146,3 +148,51 @@ class AulaForm(_EnvioMixin, forms.ModelForm):
                 video.save()
         elif video is not None and self.cleaned_data.get("remover_video"):
             video.delete()
+
+
+class ArquivoForm(_EnvioMixin, forms.ModelForm):
+    """Arquivo de um produto: conteúdo do e-book ou material do curso, este
+    opcionalmente ligado a uma aula. Na edição, o envio é opcional e troca
+    o arquivo (o antigo sai do disco, conteudos/signals.py)."""
+
+    finalidade_envio = Envio.Finalidade.ARQUIVO
+
+    arquivo_envio = forms.UUIDField(required=False, widget=forms.HiddenInput)
+
+    class Meta:
+        model = Arquivo
+        fields = ["nome", "aula"]
+        help_texts = {
+            "nome": "É o nome que o comprador vê e recebe no download.",
+            "aula": "Deixe em branco para material do curso inteiro.",
+        }
+
+    def __init__(self, *args, produto, usuario, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.usuario = usuario
+        self.produto = produto
+        self.instance.produto = produto
+        if produto.eh_curso:
+            self.fields["aula"].queryset = Aula.objects.filter(
+                modulo__produto=produto
+            ).select_related("modulo")
+            self.fields["aula"].empty_label = "Material do curso (sem aula)"
+        else:
+            del self.fields["aula"]
+
+    def clean_arquivo_envio(self):
+        envio = self._envio("arquivo_envio")
+        if envio is None and not self.instance.pk:
+            msg = "Selecione o arquivo e aguarde o envio terminar."
+            raise ValidationError(msg)
+        return envio
+
+    def save(self, commit=True):
+        arquivo = super().save(commit=False)
+        envio = self.cleaned_data.get("arquivo_envio")
+        if envio is not None:
+            destino = gerar_caminho_midia_protegida_arquivo(None, envio.nome_original)
+            envios.consumir_envio(envio, destino)
+            arquivo.arquivo_url = destino
+        arquivo.save()
+        return arquivo

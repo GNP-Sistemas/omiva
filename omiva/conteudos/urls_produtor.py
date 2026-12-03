@@ -60,6 +60,21 @@ urlpatterns = [
         views.VideoReprocessarView.as_view(),
         name="video_reprocessar",
     ),
+    path(
+        "produtos/<int:produto_pk>/arquivos/novo/",
+        views.ArquivoCriarView.as_view(),
+        name="arquivo_criar",
+    ),
+    path(
+        "arquivos/<int:pk>/editar/",
+        views.ArquivoEditarView.as_view(),
+        name="arquivo_editar",
+    ),
+    path(
+        "arquivos/<int:pk>/excluir/",
+        views.ArquivoExcluirView.as_view(),
+        name="arquivo_excluir",
+    ),
     path("envios/", views.EnvioCriarView.as_view(), name="envio_criar"),
     path(
         "envios/<uuid:pk>/partes/", views.EnvioParteView.as_view(), name="envio_parte"
