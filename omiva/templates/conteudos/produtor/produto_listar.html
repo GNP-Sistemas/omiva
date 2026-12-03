@@ -1,0 +1,39 @@
+{% extends "usuarios/produtor_base.html" %}
+
+{% load i18n %}
+
+{% block title %}
+  {% translate "Meus produtos" %}
+{% endblock title %}
+{% block content %}
+  <div class="d-flex justify-content-between align-items-center mb-4">
+    <h1 class="h3 mb-0">{% translate "Meus produtos" %}</h1>
+    <a class="btn btn-brand" href="{% url 'produtor:produto_criar' %}">
+      <i class="bi bi-plus-lg me-1"></i>{% translate "Novo produto" %}
+    </a>
+  </div>
+  {% if produtos %}
+    <div class="list-group shadow-sm">
+      {% for produto in produtos %}
+        <a class="list-group-item list-group-item-action d-flex justify-content-between align-items-center"
+           href="{% url 'produtor:produto' produto.pk %}">
+          <span>
+            <span class="fw-semibold">{{ produto.nome }}</span>
+            <span class="text-muted small ms-2">{{ produto.get_tipo_display }}</span>
+          </span>
+          <span class="d-flex align-items-center gap-3">
+            <span class="text-muted small">R$ {{ produto.preco }}</span>
+            {% include "conteudos/produtor/partials/_situacao.html" %}
+          </span>
+        </a>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="card shadow-sm">
+      <div class="card-body text-center py-5">
+        <p class="mb-3 text-muted">{% translate "Você ainda não cadastrou nenhum produto." %}</p>
+        <a class="btn btn-brand" href="{% url 'produtor:produto_criar' %}">{% translate "Cadastrar o primeiro" %}</a>
+      </div>
+    </div>
+  {% endif %}
+{% endblock content %}

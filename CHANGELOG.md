@@ -15,7 +15,10 @@ banco, containers e prefixos citam o nome novo. As migrations foram zeradas
 `DJANGO_ALLOWED_HOSTS` passou a ser obrigatória em produção. Até o checkout
 por produto (#7) e o adaptador de pagamento (#8), não há compra pelo site. O
 produto genérico (#4) reescreveu as migrations iniciais de `conteudos` e
-`vendas`: um banco que já rodou as anteriores precisa ser recriado.
+`vendas`: um banco que já rodou as anteriores precisa ser recriado. A área do
+produtor (#5) traz migrations novas em `core`, `conteudos` e `vendas`; a
+`vendas/0002` apaga os cupons sem produtor (os globais da equipe) e os
+descontos de pedido que os usavam.
 
 ### Adicionado
 
@@ -37,8 +40,35 @@ produto genérico (#4) reescreveu as migrations iniciais de `conteudos` e
   e suspende com motivo (ação "Suspender"; "Reativar" desfaz): o produto
   suspenso sai da vitrine e não é mais vendido, mas quem comprou mantém o
   acesso. O dono vê o próprio produto, aulas e arquivos mesmo fora de venda.
+- Área do produtor (#5), em `/produtor/`, com link no menu para quem é
+  produtor (quem não é vai para "Quero vender"). O produtor cadastra, edita,
+  publica, despublica e exclui os próprios produtos; organiza módulos e aulas
+  (setas para reordenar, aula pode ir para outro módulo do mesmo curso) e
+  envia vídeos e arquivos. O produto de outro produtor dá 404. Publicar exige
+  preço mínimo, descrição, capa e ao menos uma aula (curso) ou um arquivo
+  (e-book); produto vendido não é excluído, só despublicado. O produto
+  suspenso mostra o motivo e a data, e o conteúdo continua editável.
+- Upload em partes (#5): vídeos e arquivos vão do navegador em partes de
+  10 MB, com barra de progresso, e o form recebe só o envio completo
+  (`conteudos/envios.py`, `envio_em_partes.js`). Evita que um vídeo de GB
+  estoure o timeout do gunicorn. Envios parados há mais de 24 horas são
+  apagados pela tarefa "Apagar envios abandonados" (aba Tarefas do painel).
+- Limites no painel de configurações (#5): preço mínimo de um produto
+  (R$ 5,00) na aba Vendas; tamanho máximo e extensões de vídeo (4 GB; mp4,
+  mov, mkv, webm) e de arquivo (500 MB; pdf, epub, zip, mp3, docx, xlsx,
+  pptx) e tamanho da capa (5 MB; JPG, PNG ou WebP) na aba Conteúdos.
+- Status do vídeo na área do produtor (#5): pendente, processando, pronto ou
+  erro, com "Processar de novo" no erro. A falha ao gerar o HLS manda e-mail
+  à equipe (`ADMINS`).
 
 ### Alterado
+
+- Cupom do produtor (#5): cada cupom tem dono e vale só para os produtos
+  dele, todos ou os escolhidos (`Cupom.vale_para`,
+  `Cupom.objects.aplicaveis_a`). O código fica em maiúsculas e é único por
+  produtor, não mais no sistema todo. O uso no checkout chega com a #7.
+- O tipo do produto (curso ou e-book) não muda depois de criado (#5), nem
+  pelo admin.
 
 - Posse única por usuário e produto (#4): `ProdutoUsuario` substitui
   `ModuloUsuario`, `ArquivoUsuario` e `AulaUsuario`, e a aula criada depois
@@ -98,6 +128,8 @@ produto genérico (#4) reescreveu as migrations iniciais de `conteudos` e
   cadastro passa pelo Django admin até a área do produtor (#5). Saem também
   as páginas de módulo e de arquivo avulso (viraram a página do produto), o
   arquivo vendido avulso e os redirecionamentos de rotas antigas do LMS.
+- Telas de cupons da equipe e o item "Cadastros › Cupons" (#5): os cupons
+  são dos produtores, e a equipe os consulta pelo Django admin.
 
 ## [1.2.0] - 2026-10-14
 

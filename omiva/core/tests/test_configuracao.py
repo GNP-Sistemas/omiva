@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+from decimal import Decimal
 from http import HTTPStatus
 
 import pytest
 from django.core.exceptions import ValidationError
 from django.urls import reverse
 
+from omiva.core.models import ConfiguracaoConteudos
 from omiva.core.models import ConfiguracaoSistema
 from omiva.core.models import ConfiguracaoVendas
+from omiva.core.models import extensoes_da_lista
 from omiva.usuarios.tests.factories import UsuarioFactory
 
 pytestmark = pytest.mark.django_db
@@ -93,10 +96,12 @@ class TestConfiguracaoVendasAdmin:
                 "cupom_reserva_checkout_minutos": 15,
                 "cupom_reserva_pendente_horas": 72,
                 "pedido_prazo_pagamento_horas": 48,
+                "preco_minimo_produto": "7.50",
             },
         )
 
         configuracao = ConfiguracaoVendas.carregar()
+        assert configuracao.preco_minimo_produto == Decimal("7.50")
         assert configuracao.cupom_reserva_checkout_minutos == 15
         assert configuracao.cupom_reserva_pendente_horas == 72
         assert configuracao.pedido_prazo_pagamento_horas == 48
@@ -127,3 +132,34 @@ class TestConfiguracaoVendasAdmin:
 
         assert adicionar.status_code == HTTPStatus.FORBIDDEN
         assert apagar.status_code == HTTPStatus.FORBIDDEN
+
+
+class TestConfiguracaoConteudosLimites:
+    """Limites de upload da área do produtor (#5), ajustáveis no painel."""
+
+    def test_defaults(self):
+        configuracao = ConfiguracaoConteudos.carregar()
+
+        assert configuracao.video_tamanho_maximo_mb == 4096
+        assert configuracao.arquivo_tamanho_maximo_mb == 500
+        assert configuracao.capa_tamanho_maximo_mb == 5
+        assert extensoes_da_lista(configuracao.video_extensoes) == [
+            "mp4",
+            "mov",
+            "mkv",
+            "webm",
+        ]
+
+    def test_lista_de_extensoes_e_normalizada(self):
+        assert extensoes_da_lista(" .MP4, mov,, .Mkv ") == ["mp4", "mov", "mkv"]
+
+    @pytest.mark.parametrize("valor", ["", " , ", "mp4, ../x", "pdf;exe"])
+    def test_rejeita_lista_vazia_ou_com_extensao_invalida(self, valor):
+        configuracao = ConfiguracaoConteudos.carregar()
+        configuracao.arquivo_extensoes = valor
+
+        with pytest.raises(ValidationError):
+            configuracao.full_clean()
+
+    def test_preco_minimo_padrao_e_cinco_reais(self):
+        assert ConfiguracaoVendas.carregar().preco_minimo_produto == Decimal("5.00")

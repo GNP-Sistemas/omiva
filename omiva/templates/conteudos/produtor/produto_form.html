@@ -1,0 +1,35 @@
+{% extends "usuarios/produtor_base.html" %}
+
+{% load i18n crispy_forms_tags %}
+
+{% block title %}
+  {% if produto %}
+    {% translate "Editar produto" %}
+  {% else %}
+    {% translate "Novo produto" %}
+  {% endif %}
+{% endblock title %}
+{% block content %}
+  <h1 class="h3 mb-4">
+    {% if produto %}
+      {% translate "Editar produto" %}
+    {% else %}
+      {% translate "Novo produto" %}
+    {% endif %}
+  </h1>
+  <div class="card shadow-sm">
+    <div class="card-body">
+      <form method="post"
+            enctype="multipart/form-data"
+            data-desabilitar-ao-enviar>
+        {% csrf_token %}
+        {{ form|crispy }}
+        <div class="d-flex gap-2 mt-3">
+          <button type="submit" class="btn btn-brand">{% translate "Salvar" %}</button>
+          <a class="btn btn-outline-secondary"
+             href="{% if produto %}{% url 'produtor:produto' produto.pk %}{% else %}{% url 'produtor:produtos' %}{% endif %}">{% translate "Cancelar" %}</a>
+        </div>
+      </form>
+    </div>
+  </div>
+{% endblock content %}

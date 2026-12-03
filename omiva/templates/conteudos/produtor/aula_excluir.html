@@ -1,0 +1,13 @@
+{% extends "usuarios/produtor_base.html" %}
+
+{% load i18n %}
+
+{% block title %}
+  {% translate "Excluir aula" %}
+{% endblock title %}
+{% block content %}
+  {% translate "Excluir aula" as titulo %}
+  {% include "conteudos/produtor/partials/_cabecalho.html" %}
+  {% blocktranslate with nome=object.nome asvar aviso %}Tem certeza que deseja excluir a aula "{{ nome }}"? O vídeo e os materiais dela também serão apagados, inclusive para quem já comprou. Essa ação não pode ser desfeita.{% endblocktranslate %}
+  {% include "conteudos/produtor/partials/_excluir.html" %}
+{% endblock content %}

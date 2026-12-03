@@ -15,6 +15,7 @@ from django.utils import timezone
 from django.utils.text import slugify
 
 from omiva.conteudos.storage import storage_midia_protegida
+from omiva.core.models import ConfiguracaoVendas
 from omiva.usuarios.models import Produtor
 from omiva.usuarios.models import Usuario
 
@@ -165,14 +166,16 @@ class Produto(models.Model):
 
     def clean(self):
         super().clean()
-        if (
-            self.pk
-            and self.tipo != self.Tipo.CURSO
-            and Modulo.objects.filter(produto=self).exists()
-        ):
-            raise ValidationError(
-                {"tipo": "Apague os módulos antes de mudar o tipo do curso."}
+        if self.pk:
+            tipo_no_banco = (
+                Produto.objects.filter(pk=self.pk)
+                .values_list("tipo", flat=True)
+                .first()
             )
+            if tipo_no_banco and tipo_no_banco != self.tipo:
+                raise ValidationError(
+                    {"tipo": "O tipo do produto não muda depois de criado."}
+                )
 
     @property
     def a_venda(self):
@@ -194,6 +197,45 @@ class Produto(models.Model):
 
     def get_absolute_url(self):
         return reverse("produtos:detalhar", kwargs={"pk": self.pk})
+
+    @property
+    def tem_vendas(self):
+        """Se alguém já comprou ou possui o produto. Um produto assim não é
+        apagado: o acesso é vitalício (e o banco protege com PROTECT)."""
+        return self.posses.exists() or self.pedido_itens.exists()
+
+    def pendencias_para_publicar(self):
+        """O que falta para o produto poder ser publicado, em frases para o
+        produtor. Vazia quando pode publicar."""
+        pendencias = []
+        minimo = ConfiguracaoVendas.carregar().preco_minimo_produto
+        if self.preco < minimo:
+            valor = f"{minimo:.2f}".replace(".", ",")
+            pendencias.append(f"Defina um preço de pelo menos R$ {valor}.")
+        if not self.descricao.strip():
+            pendencias.append("Escreva a descrição.")
+        if not self.foto:
+            pendencias.append("Envie a imagem de capa.")
+        if self.eh_curso:
+            if not Aula.objects.filter(modulo__produto=self).exists():
+                pendencias.append("Cadastre ao menos uma aula.")
+        elif not self.arquivos.exists():
+            pendencias.append("Envie ao menos um arquivo.")
+        return pendencias
+
+    def publicar(self):
+        """Publica na hora, sem aprovação, se não houver pendências."""
+        pendencias = self.pendencias_para_publicar()
+        if pendencias:
+            raise ValidationError(pendencias)
+        self.publicado = True
+        self.save(update_fields=["publicado", "data_atualizacao"])
+
+    def despublicar(self):
+        """Volta a rascunho: sai da vitrine e da venda; quem comprou mantém
+        o acesso."""
+        self.publicado = False
+        self.save(update_fields=["publicado", "data_atualizacao"])
 
     def suspender(self, motivo):
         """Suspende pela staff. Quem já comprou mantém o acesso."""
@@ -532,3 +574,65 @@ class Progresso(models.Model):
         return f"""{self.usuario.nome} - {self.aula.nome} - {
             "Concluído" if self.concluido else "Em andamento"
         }"""
+
+
+class Envio(models.Model):
+    """Upload em partes de um vídeo ou arquivo, ainda sem destino.
+
+    O navegador cria o envio com o nome e o tamanho do arquivo e manda as
+    partes em ordem (conteudos/envios.py). Completo, o envio é consumido
+    pelo form da aula ou do arquivo, que move o conteúdo para o caminho
+    definitivo e apaga o registro. Envio esquecido é apagado pela task
+    `limpar_envios_abandonados`.
+
+    Attributes:
+        usuario (Usuario): Quem envia. Só ele manda partes e consome o envio
+        finalidade (str): Vídeo de aula ou arquivo, que definem o limite de
+            tamanho e as extensões aceitas
+        nome_original (str): Nome do arquivo no computador de quem enviou
+        tamanho (int): Tamanho total anunciado, em bytes
+        recebido (int): Bytes já gravados. A próxima parte começa aqui
+        caminho (str): Onde as partes são gravadas, relativo à mídia
+            protegida
+    """
+
+    class Finalidade(models.TextChoices):
+        VIDEO = "video", "Vídeo"
+        ARQUIVO = "arquivo", "Arquivo"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    usuario = models.ForeignKey(
+        Usuario, on_delete=models.CASCADE, related_name="envios"
+    )
+    finalidade = models.CharField(max_length=10, choices=Finalidade.choices)
+    nome_original = models.CharField(max_length=255)
+    tamanho = models.PositiveBigIntegerField()
+    recebido = models.PositiveBigIntegerField(default=0)
+    caminho = models.CharField(max_length=255, editable=False)
+    data_criacao = models.DateTimeField(auto_now_add=True)
+    data_atualizacao = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(recebido__lte=models.F("tamanho")),
+                name="conteudos_envio_recebido_ate_o_tamanho",
+            ),
+        ]
+
+    def __str__(self):
+        return self.nome_original
+
+    def save(self, *args, **kwargs):
+        if not self.caminho:
+            self.caminho = f"envios/{self.id.hex}.parte"
+        super().save(*args, **kwargs)
+
+    @property
+    def completo(self):
+        return self.recebido == self.tamanho
+
+    @property
+    def extensao(self):
+        """Extensão do nome original, com o ponto e em minúsculas."""
+        return os.path.splitext(self.nome_original)[1].lower()

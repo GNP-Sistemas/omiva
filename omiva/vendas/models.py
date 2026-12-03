@@ -9,6 +9,7 @@ from django.utils import timezone
 from omiva.conteudos.models import Produto
 from omiva.conteudos.models import ProdutoUsuario
 from omiva.core.models import ConfiguracaoVendas
+from omiva.usuarios.models import Produtor
 from omiva.usuarios.models import Usuario
 
 TIPO_DESCONTO_CHOICES = [
@@ -24,11 +25,26 @@ def quantizar_valor(valor):
     return Decimal(valor).quantize(_CENTAVOS, rounding=ROUND_HALF_UP)
 
 
+class CupomQuerySet(models.QuerySet):
+    def aplicaveis_a(self, produto):
+        """Cupons do dono de `produto` que valem para ele (regra em
+        Cupom.vale_para). Não olha vigência nem usos."""
+        return (
+            self.filter(produtor_id=produto.produtor_id)
+            .filter(Q(produtos__isnull=True) | Q(produtos=produto))
+            .distinct()
+        )
+
+
 class Cupom(models.Model):
-    """Código de desconto inserido manualmente pelo usuário.
+    """Código de desconto de um produtor, inserido pelo comprador.
 
     Attributes:
-        codigo (str): Código do cupom (ex: "PROMO10")
+        produtor (Produtor): Dono do cupom. Só vale para produtos dele
+        produtos (Produto): Produtos em que o cupom vale. Vazio = todos os
+            produtos do produtor
+        codigo (str): Código do cupom (ex: "PROMO10"), em maiúsculas e
+            único por produtor
         tipo (str): "percentual" ou "fixo"
         valor (Decimal): Percentual (0-100) ou valor fixo do desconto
         data_inicio (datetime): Início da validade
@@ -38,7 +54,16 @@ class Cupom(models.Model):
         data_criacao (datetime): Data de criação do cupom
     """
 
-    codigo = models.CharField(max_length=50, unique=True, verbose_name="Código")
+    produtor = models.ForeignKey(
+        Produtor, on_delete=models.CASCADE, related_name="cupons"
+    )
+    produtos = models.ManyToManyField(
+        Produto,
+        blank=True,
+        related_name="cupons",
+        help_text="Deixe vazio para valer em todos os seus produtos.",
+    )
+    codigo = models.CharField(max_length=50, verbose_name="Código")
     tipo = models.CharField(max_length=10, choices=TIPO_DESCONTO_CHOICES)
     valor = models.DecimalField(max_digits=10, decimal_places=2)
     data_inicio = models.DateTimeField(
@@ -51,8 +76,32 @@ class Cupom(models.Model):
     ativo = models.BooleanField(default=True)
     data_criacao = models.DateTimeField(auto_now_add=True)
 
+    objects = CupomQuerySet.as_manager()
+
+    class Meta:
+        verbose_name = "cupom"
+        verbose_name_plural = "cupons"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["produtor", "codigo"],
+                name="vendas_cupom_codigo_unico_por_produtor",
+            ),
+        ]
+
     def __str__(self):
         return self.codigo
+
+    def save(self, *args, **kwargs):
+        self.codigo = self.codigo.strip().upper()
+        super().save(*args, **kwargs)
+
+    def vale_para(self, produto):
+        """Se o cupom se aplica a `produto`: só produtos do mesmo produtor e,
+        se houver lista, só os da lista."""
+        if produto.produtor_id != self.produtor_id:
+            return False
+        produtos = self.produtos.all()
+        return not produtos.exists() or produtos.filter(pk=produto.pk).exists()
 
     @property
     def vigente(self):

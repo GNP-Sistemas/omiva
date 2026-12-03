@@ -1,0 +1,56 @@
+{% extends "usuarios/produtor_base.html" %}
+
+{% load static i18n crispy_forms_tags %}
+
+{% block title %}
+  {% if object %}
+    {% translate "Editar aula" %}
+  {% else %}
+    {% translate "Nova aula" %}
+  {% endif %}
+{% endblock title %}
+{% block javascript %}
+  {{ block.super }}
+  <script defer src="{% static 'conteudos/js/envio_em_partes.js' %}"></script>
+{% endblock javascript %}
+{% block content %}
+  {% if object %}
+    {% translate "Editar aula" as titulo %}
+  {% else %}
+    {% translate "Nova aula" as titulo %}
+  {% endif %}
+  {% include "conteudos/produtor/partials/_cabecalho.html" %}
+  <div class="card shadow-sm">
+    <div class="card-body">
+      <form method="post" data-desabilitar-ao-enviar>
+        {% csrf_token %}
+        {{ form.modulo|as_crispy_field }}
+        {{ form.nome|as_crispy_field }}
+        {{ form.descricao|as_crispy_field }}
+        {% if video %}
+          <div class="mb-3">
+            <p class="form-label mb-1">{% translate "Vídeo atual" %}</p>
+            <p class="mb-1">
+              {{ video.nome }}
+              {% include "conteudos/produtor/partials/_status_video.html" with aula=object %}
+            </p>
+            {{ form.remover_video|as_crispy_field }}
+          </div>
+        {% endif %}
+        {% if video %}
+          {% translate "Trocar o vídeo" as rotulo_envio %}
+        {% else %}
+          {% translate "Vídeo da aula (opcional)" as rotulo_envio %}
+        {% endif %}
+        {% include "conteudos/produtor/partials/_envio.html" with campo="video_envio" finalidade="video" rotulo=rotulo_envio %}
+        {{ form.video_envio }}
+        {% if form.video_envio.errors %}<div class="text-danger small mb-3">{{ form.video_envio.errors|join:" " }}</div>{% endif %}
+        <div class="d-flex gap-2 mt-3">
+          <button type="submit" class="btn btn-brand">{% translate "Salvar" %}</button>
+          <a class="btn btn-outline-secondary"
+             href="{% url 'produtor:produto' produto.pk %}">{% translate "Cancelar" %}</a>
+        </div>
+      </form>
+    </div>
+  </div>
+{% endblock content %}

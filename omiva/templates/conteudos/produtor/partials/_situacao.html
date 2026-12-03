@@ -1,0 +1,9 @@
+{% load i18n %}
+
+{% if produto.suspenso %}
+  <span class="badge text-bg-danger">{% translate "Suspenso" %}</span>
+{% elif produto.publicado %}
+  <span class="badge text-bg-success">{% translate "Publicado" %}</span>
+{% else %}
+  <span class="badge text-bg-secondary">{% translate "Rascunho" %}</span>
+{% endif %}

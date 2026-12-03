@@ -1,0 +1,26 @@
+{% extends "base/base.html" %}
+
+{% load static i18n produtor %}
+
+{% block css %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'usuarios/css/perfil.css' %}" />
+  <link rel="stylesheet"
+        href="{% static 'conteudos/css/area_produtor.css' %}" />
+{% endblock css %}
+{% block main %}
+  <div class="row g-4">
+    <aside class="col-lg-3">
+      <div class="card shadow-sm">
+        <div class="card-body">
+          <p class="text-uppercase text-muted small fw-semibold mb-0">{% translate "Área do produtor" %}</p>
+        </div>
+        {% menu_produtor %}
+      </div>
+    </aside>
+    <div class="col-lg-9">
+      {% block content %}
+      {% endblock content %}
+    </div>
+  </div>
+{% endblock main %}

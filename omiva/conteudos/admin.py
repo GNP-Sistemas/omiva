@@ -78,6 +78,12 @@ class ProdutoAdmin(admin.ModelAdmin):
     def get_queryset(self, request):
         return super().get_queryset(request).select_related("produtor__usuario")
 
+    def get_readonly_fields(self, request, obj=None):
+        # O tipo não muda depois de criado (Produto.clean).
+        if obj is not None:
+            return [*self.readonly_fields, "tipo"]
+        return self.readonly_fields
+
     @admin.action(description="Suspender os produtos selecionados")
     def suspender(self, request, queryset):
         """Pede o motivo numa página intermediária antes de suspender."""

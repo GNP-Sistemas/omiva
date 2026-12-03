@@ -92,6 +92,14 @@ djLint reformata o template inteiro de forma errada se um comentário
   views.
 - `em_alta` do `Produto` é só da staff: nenhum formulário do produtor expõe
   esse campo.
+- **Área do produtor** (`/produtor/`): toda view usa `ProdutorRequeridoMixin`
+  (`omiva/usuarios/mixins.py`) e filtra por `self.produtor`; o objeto de
+  outro produtor dá 404. Cupom é sempre de um produtor e vale só para os
+  produtos dele (`Cupom.vale_para`).
+- **Upload grande passa pelo envio em partes** (`conteudos/envios.py` +
+  `envio_em_partes.js`): o gunicorn é síncrono com timeout de 60 s, então
+  vídeo e arquivo nunca vão direto no POST do form. Limites e extensões
+  aceitas vêm do painel (`ConfiguracaoConteudos`).
 - Acesso a conteúdo é vitalício (não existe `valido_ate`).
 - E-mail transacional: task Celery enfileirada com
   `core.emails.agendar_email` (depois do commit) e enviada com

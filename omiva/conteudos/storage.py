@@ -7,6 +7,7 @@ vídeo e a entrega pelo nginx (X-Accel-Redirect). Trocar o disco por um
 storage de objetos (S3/R2) muda este módulo, não as views.
 """
 
+import os
 import posixpath
 import shutil
 from pathlib import Path
@@ -82,6 +83,43 @@ def apagar_arquivo(nome):
     if not nome:
         return
     transaction.on_commit(lambda: storage_midia_protegida().delete(nome))
+
+
+def gravar_parte(nome, inicio, parte):
+    """Grava `parte` (um UploadedFile) em `nome` a partir do byte `inicio`,
+    descartando o que houver depois dele.
+
+    Quem chama garante, sob lock, que `inicio` é o total já confirmado: uma
+    parte que caiu no meio da gravação é sobrescrita quando reenviada.
+    """
+    caminho = caminho_local(nome)
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    with caminho.open("r+b" if caminho.exists() else "wb") as destino:
+        destino.seek(inicio)
+        destino.truncate()
+        for pedaco in parte.chunks():
+            destino.write(pedaco)
+    caminho.chmod(_permissoes_de_arquivo())
+
+
+def mover(origem, destino):
+    """Move `origem` para `destino` (nomes da mídia protegida), criando o
+    diretório de destino. Usado para transformar um envio completo no
+    arquivo definitivo sem copiar gigabytes."""
+    caminho_destino = caminho_local(destino)
+    caminho_destino.parent.mkdir(parents=True, exist_ok=True)
+    os.replace(caminho_local(origem), caminho_destino)
+
+
+def apagar_agora(nome):
+    """Remove `nome` da mídia protegida na hora, fora de transação (limpeza
+    de envios abandonados)."""
+    if nome:
+        storage_midia_protegida().delete(nome)
+
+
+def _permissoes_de_arquivo():
+    return storage_midia_protegida().file_permissions_mode or 0o644
 
 
 def resposta_de_entrega(nome, *, content_type):

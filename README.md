@@ -147,6 +147,18 @@ Sem Docker, com o `.venv` ativo e as variáveis de ambiente carregadas:
 
 Nos testes (`config/settings/test.py`) as tasks rodam de forma síncrona (`CELERY_TASK_ALWAYS_EAGER`), sem broker.
 
+### Área do produtor e upload em partes
+
+A área do produtor (`/produtor/`) cadastra produtos, módulos, aulas, vídeos, arquivos e cupons. Vídeos e arquivos
+não vão no POST do formulário: o navegador os envia antes, em partes de 10 MB (`omiva/conteudos/envios.py` e
+`omiva/static/conteudos/js/envio_em_partes.js`), e o formulário recebe só o id do envio completo. Assim nenhuma
+requisição passa do timeout do gunicorn, mesmo com vídeos de vários GB.
+
+Os limites (tamanho máximo e extensões de vídeo e de arquivo, tamanho da capa) e o preço mínimo de um produto ficam
+no painel de configurações. Envios parados há mais de 24 horas são apagados pela tarefa periódica
+`conteudos-limpar-envios-abandonados` (agendada em `conteudos/migrations/0003_agendar_limpeza_de_envios.py`). Se a
+geração do HLS falhar, o produtor vê o erro e pode processar de novo, e a equipe (`ADMINS`) recebe um e-mail.
+
 ## Deployment
 
 The following details how to deploy this application.

@@ -73,7 +73,7 @@
                   <a class="nav-link" href="{% url 'paginas:catalogo' %}">{% translate 'Catálogo' %}</a>
                 </li>
                 {% if request.user.is_authenticated %}
-                  {% if request.user.is_staff %}
+                  {% if request.user.is_staff and perms.conteudos.view_produto or request.user.is_staff and perms.usuarios.view_usuario %}
                     <li class="nav-item dropdown">
                       <a class="nav-link dropdown-toggle"
                          href="#"
@@ -84,15 +84,13 @@
                         {% if perms.conteudos.view_produto %}
                           <li><a class="dropdown-item"
    href="{% url 'admin:conteudos_produto_changelist' %}">{% translate 'Produtos' %}</a></li>
-                          <li>
-                            <hr class="dropdown-divider" />
-                          </li>
                         {% endif %}
-                        <li><a class="dropdown-item" href="{% url 'vendas:cupom_listar_admin' %}">{% translate 'Cupons' %}</a></li>
                         {% if perms.usuarios.view_usuario %}
-                          <li>
-                            <hr class="dropdown-divider" />
-                          </li>
+                          {% if perms.conteudos.view_produto %}
+                            <li>
+                              <hr class="dropdown-divider" />
+                            </li>
+                          {% endif %}
                           <li><a class="dropdown-item"
    href="{% url 'usuarios:usuario_listar_admin' %}">{% translate 'Usuários' %}</a></li>
                         {% endif %}
@@ -109,6 +107,11 @@
               </ul>
               <ul class="navbar-nav mb-2 mb-md-0">
                 {% if request.user.is_authenticated %}
+                  {% if request.user.eh_produtor %}
+                    <li class="nav-item">
+                      <a class="nav-link" href="{% url 'produtor:produtos' %}">{% translate 'Área do produtor' %}</a>
+                    </li>
+                  {% endif %}
                   <li class="nav-item">
                     <a class="nav-link" href="{% url 'conteudos:meus_conteudos' %}">{% translate 'Meus conteúdos' %}</a>
                   </li>

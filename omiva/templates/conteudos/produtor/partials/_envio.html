@@ -1,0 +1,23 @@
+{% load i18n %}
+
+{% comment %}
+  Seletor do upload em partes (static/conteudos/js/envio_em_partes.js).
+  Recebe: campo (nome do input escondido do form), finalidade, regras_envio
+  (limite em bytes e extensões) e rotulo.
+{% endcomment %}
+<div class="mb-3 envio-em-partes"
+     data-envio-url="{% url 'produtor:envio_criar' %}"
+     data-envio-finalidade="{{ finalidade }}"
+     data-envio-campo="{{ campo }}">
+  <label class="form-label" for="envio-{{ campo }}">{{ rotulo }}</label>
+  <input class="form-control"
+         type="file"
+         id="envio-{{ campo }}"
+         accept="{{ regras_envio.1|join:',' }}"
+         data-envio-arquivo />
+  <div class="form-text">
+    {% blocktranslate with limite=regras_envio.0|filesizeformat extensoes=regras_envio.1|join:", " %}Até {{ limite }}. Formatos: {{ extensoes }}.{% endblocktranslate %}
+  </div>
+  <progress class="w-100 mt-2 d-none" max="100" value="0" data-envio-progresso></progress>
+  <div class="small mt-1" role="status" aria-live="polite" data-envio-status></div>
+</div>

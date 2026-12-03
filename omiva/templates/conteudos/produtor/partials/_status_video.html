@@ -1,0 +1,19 @@
+{% load i18n %}
+
+{% if aula.video %}
+  {% if aula.video.status_hls == "PRONTO" %}
+    <span class="badge text-bg-success ms-1">{% translate "Vídeo pronto" %}</span>
+  {% elif aula.video.status_hls == "ERRO" %}
+    <span class="badge text-bg-danger ms-1">{% translate "Erro no vídeo" %}</span>
+    <form method="post"
+          action="{% url 'produtor:video_reprocessar' aula.pk %}"
+          class="d-inline">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-sm btn-link p-0 ms-1">{% translate "Processar de novo" %}</button>
+    </form>
+  {% else %}
+    <span class="badge text-bg-secondary ms-1">{{ aula.video.get_status_hls_display }}</span>
+  {% endif %}
+{% else %}
+  <span class="badge text-bg-light ms-1">{% translate "Sem vídeo" %}</span>
+{% endif %}
