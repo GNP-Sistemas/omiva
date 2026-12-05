@@ -1,0 +1,480 @@
+from __future__ import annotations
+
+from datetime import timedelta
+from decimal import Decimal
+
+import pytest
+from django.core import mail
+from django.db import transaction
+from django.utils import timezone
+from django_celery_beat.models import PeriodicTask
+
+from omiva.conteudos.tests.factories import ProdutoFactory
+from omiva.core.models import ConfiguracaoPagamentos
+from omiva.financeiro import services
+from omiva.financeiro.models import ContaRecebimento
+from omiva.financeiro.models import DivergenciaSaldo
+from omiva.financeiro.models import Lancamento
+from omiva.financeiro.models import Repasse
+from omiva.financeiro.rateio import RateioInvalido
+from omiva.financeiro.rateio import de_centavos
+from omiva.financeiro.tasks import conferir_saldos
+from omiva.financeiro.tasks import criar_contas_do_gateway
+from omiva.financeiro.tests.factories import ContaRecebimentoFactory
+from omiva.pagamentos.gateways import ConsultaFalhou
+from omiva.pagamentos.gateways import EstornoInformado
+from omiva.pagamentos.gateways import Papel
+from omiva.pagamentos.gateways import Saldo
+from omiva.pagamentos.gateways import SituacaoRecebedor
+from omiva.pagamentos.gateways import StatusRepasse
+from omiva.pagamentos.gateways.falso import GatewayFalso
+from omiva.pagamentos.models import Pagamento
+from omiva.pagamentos.models import PagamentoEvento
+from omiva.pagamentos.services import aplicar_status
+from omiva.pagamentos.tests.factories import PagamentoFactory
+from omiva.usuarios.tests.factories import ProdutorFactory
+from omiva.usuarios.tests.factories import UsuarioFactory
+from omiva.vendas.models import PedidoItem
+from omiva.vendas.tests.factories import PedidoComItemFactory
+
+pytestmark = pytest.mark.django_db
+
+Status = Pagamento.Status
+
+
+def _venda(*, preco="100.00", parcelas=1, meio="pix"):
+    """Pagamento PENDENTE com o rateio que o checkout gravaria."""
+    pedido = PedidoComItemFactory(preco=Decimal(preco))
+    calculo = services.calcular_para_pedido(pedido, parcelas=parcelas)
+    pagamento = PagamentoFactory(
+        pedido=pedido,
+        valor=de_centavos(calculo.total_centavos),
+        meio=meio,
+        parcelas=parcelas,
+        rateio=False,
+    )
+    services.registrar_rateio(pagamento, calculo, services.produtor_do_pedido(pedido))
+    return pagamento
+
+
+def _aplicar(pagamento, status):
+    with transaction.atomic():
+        pagamento = Pagamento.objects.select_for_update().get(pk=pagamento.pk)
+        aplicar_status(pagamento, status, origem=PagamentoEvento.Origem.WEBHOOK)
+    return pagamento
+
+
+def _creditos(pagamento):
+    return {
+        (lanc.papel, lanc.parcela): lanc.centavos
+        for lanc in pagamento.lancamentos.filter(tipo=Lancamento.Tipo.VENDA)
+    }
+
+
+class TestProdutorDoPedido:
+    def test_itens_de_um_produtor(self):
+        pedido = PedidoComItemFactory()
+
+        assert (
+            services.produtor_do_pedido(pedido)
+            == pedido.itens.get().produto.produtor.usuario
+        )
+
+    def test_itens_de_dois_produtores_sao_recusados(self):
+        pedido = PedidoComItemFactory()
+        PedidoItem.objects.create(pedido=pedido, produto=ProdutoFactory(), preco=1)
+
+        with pytest.raises(RateioInvalido):
+            services.produtor_do_pedido(pedido)
+
+
+class TestPartesParaGateway:
+    def test_plataforma_paga_as_taxas_e_o_produtor_vai_pela_conta(self):
+        pagamento = _venda()
+
+        partes = services.partes_para_gateway(pagamento.rateio)
+
+        conta = ContaRecebimento.objects.get(usuario=pagamento.rateio.produtor)
+        assert [
+            (p.papel, p.id_recebedor, p.centavos, p.paga_taxas) for p in partes
+        ] == [
+            ("plataforma", "", 1189, True),
+            ("produtor", conta.id_externo, 8811, False),
+        ]
+
+    def test_produtor_sem_conta_no_gateway(self):
+        pagamento = _venda()
+        ContaRecebimento.objects.all().delete()
+
+        with pytest.raises(services.ContaAusente):
+            services.partes_para_gateway(pagamento.rateio)
+
+
+class TestLancarVenda:
+    def test_aprovacao_credita_cada_parte_ate_o_fim_da_garantia(self):
+        pagamento = _venda()
+        antes = timezone.now()
+
+        pagamento = _aplicar(pagamento, Status.APROVADO)
+
+        assert _creditos(pagamento) == {("plataforma", 1): 1189, ("produtor", 1): 8811}
+        credito = pagamento.lancamentos.get(papel=Papel.PRODUTOR)
+        # Pix liquida na hora: vale a garantia de 7 dias.
+        assert credito.liberado_em - antes >= timedelta(days=7)
+        assert credito.liberado_em - antes < timedelta(days=7, minutes=1)
+        assert credito.usuario == pagamento.rateio.produtor
+        assert credito.provedor == "falso"
+
+    def test_garantia_vem_do_painel(self):
+        configuracao = ConfiguracaoPagamentos.carregar()
+        configuracao.garantia_dias = 30
+        configuracao.save()
+        pagamento = _venda()
+        aprovado_em = timezone.now()
+
+        services.lancar_venda(pagamento, GatewayFalso(), aprovado_em=aprovado_em)
+
+        credito = pagamento.lancamentos.get(papel=Papel.PRODUTOR)
+        assert credito.liberado_em == aprovado_em + timedelta(days=30)
+
+    def test_cartao_credita_uma_vez_por_parcela_na_liquidacao(self):
+        pagamento = _venda(parcelas=3, meio="cartao")
+        aprovado_em = timezone.now()
+
+        services.lancar_venda(pagamento, GatewayFalso(), aprovado_em=aprovado_em)
+
+        creditos = list(
+            pagamento.lancamentos.filter(papel=Papel.PRODUTOR).order_by("parcela")
+        )
+        assert [c.centavos for c in creditos] == [2937, 2937, 2937]
+        # O GatewayFalso liquida a parcela N em N x 30 dias: depois da garantia.
+        assert [c.liberado_em for c in creditos] == [
+            aprovado_em + timedelta(days=30 * n) for n in (1, 2, 3)
+        ]
+        assert (
+            sum(lanc.centavos for lanc in pagamento.lancamentos.all())
+            == pagamento.rateio.total_centavos
+        )
+
+    def test_e_idempotente(self):
+        pagamento = _venda()
+        gateway = GatewayFalso()
+
+        assert services.lancar_venda(pagamento, gateway) == 2
+        assert services.lancar_venda(pagamento, gateway) == 0
+        assert pagamento.lancamentos.count() == 2
+
+    def test_pagamento_sem_rateio_nao_lanca(self, caplog):
+        pagamento = PagamentoFactory(rateio=False)
+
+        assert services.lancar_venda(pagamento, GatewayFalso()) == 0
+        assert "sem rateio" in caplog.text
+
+    def test_disputa_ganha_nao_credita_de_novo(self):
+        pagamento = _aplicar(_venda(), Status.APROVADO)
+        pagamento = _aplicar(pagamento, Status.EM_DISPUTA)
+        pagamento = _aplicar(pagamento, Status.APROVADO)
+
+        assert pagamento.lancamentos.count() == 2
+
+
+class TestEstorno:
+    def test_parcial_debita_na_proporcao_e_mantem_aprovado(self):
+        pagamento = _aplicar(_venda(), Status.APROVADO)
+
+        estorno = services.registrar_estorno(pagamento, EstornoInformado("re_1", 5000))
+
+        assert estorno.centavos == 5000
+        assert not estorno.total
+        debitos = {
+            lanc.papel: lanc.centavos
+            for lanc in pagamento.lancamentos.filter(tipo=Lancamento.Tipo.ESTORNO)
+        }
+        # 50% de cada parte; o centavo do arredondamento sai da plataforma.
+        assert debitos == {"produtor": -4405, "plataforma": -595}
+        pagamento.refresh_from_db()
+        assert pagamento.status == Status.APROVADO
+
+    def test_mesmo_estorno_reentregue_nao_debita_de_novo(self):
+        pagamento = _aplicar(_venda(), Status.APROVADO)
+
+        services.registrar_estorno(pagamento, EstornoInformado("re_1", 5000))
+        services.registrar_estorno(pagamento, EstornoInformado("re_1", 5000))
+
+        assert pagamento.estornos.count() == 1
+        assert pagamento.lancamentos.filter(tipo=Lancamento.Tipo.ESTORNO).count() == 2
+
+    def test_estorno_acima_do_que_resta_e_limitado(self, caplog):
+        pagamento = _aplicar(_venda(), Status.APROVADO)
+
+        estorno = services.registrar_estorno(pagamento, EstornoInformado("re_1", 99999))
+
+        assert estorno.centavos == 10000
+        assert "mais do que resta" in caplog.text
+
+    def test_total_depois_de_parcial_debita_so_o_que_falta(self):
+        pagamento = _aplicar(_venda(), Status.APROVADO)
+        services.registrar_estorno(pagamento, EstornoInformado("re_1", 3000))
+
+        pagamento = _aplicar(pagamento, Status.ESTORNADO)
+
+        total = pagamento.estornos.get(total=True)
+        assert total.centavos == 7000
+        assert sum(lanc.centavos for lanc in pagamento.lancamentos.all()) == 0
+        assert services.saldo(pagamento.rateio.produtor, "falso").total_centavos == 0
+
+    def test_estornado_sem_parcial_debita_tudo(self):
+        pagamento = _aplicar(_aplicar(_venda(), Status.APROVADO), Status.ESTORNADO)
+
+        assert pagamento.estornos.get().centavos == 10000
+        assert sum(lanc.centavos for lanc in pagamento.lancamentos.all()) == 0
+
+    def test_debito_de_credito_a_liberar_sai_do_a_liberar(self):
+        pagamento = _aplicar(_venda(), Status.APROVADO)
+        credito = pagamento.lancamentos.get(papel=Papel.PRODUTOR)
+
+        services.registrar_estorno(pagamento, EstornoInformado("re_1", 10000))
+
+        debito = credito.debitos.get()
+        assert debito.liberado_em == credito.liberado_em
+
+
+class TestChargeback:
+    def test_debita_o_que_resta_de_cada_parte(self):
+        pagamento = _aplicar(_venda(), Status.APROVADO)
+        services.registrar_estorno(pagamento, EstornoInformado("re_1", 2000))
+
+        pagamento = _aplicar(pagamento, Status.CHARGEBACK)
+
+        assert sum(lanc.centavos for lanc in pagamento.lancamentos.all()) == 0
+        assert (
+            pagamento.lancamentos.filter(tipo=Lancamento.Tipo.CHARGEBACK).count() == 2
+        )
+
+    def test_credito_ja_liberado_deixa_o_saldo_negativo(self):
+        pagamento = _venda()
+        services.lancar_venda(
+            pagamento, GatewayFalso(), aprovado_em=timezone.now() - timedelta(days=60)
+        )
+        produtor = pagamento.rateio.produtor
+        Repasse.objects.create(
+            usuario=produtor, provedor="falso", centavos=8811, chave="r1"
+        )
+        Lancamento.objects.create(
+            provedor="falso",
+            usuario=produtor,
+            tipo=Lancamento.Tipo.REPASSE,
+            centavos=-8811,
+            liberado_em=timezone.now(),
+            chave="repasse-teste",
+        )
+
+        services.lancar_chargeback(pagamento)
+
+        saldo = services.saldo(produtor, "falso")
+        assert saldo.disponivel_centavos == -8811
+        assert saldo.a_liberar_centavos == 0
+
+
+class TestSaldo:
+    def test_separa_disponivel_a_liberar_e_papel(self):
+        usuario = UsuarioFactory()
+        agora = timezone.now()
+        for chave, papel, centavos, dias in (
+            ("a", Papel.PRODUTOR, 1000, -1),
+            ("b", Papel.PRODUTOR, 500, 5),
+            ("c", Papel.AFILIADO, 300, -2),
+        ):
+            Lancamento.objects.create(
+                provedor="falso",
+                usuario=usuario,
+                papel=papel,
+                tipo=Lancamento.Tipo.VENDA,
+                centavos=centavos,
+                liberado_em=agora + timedelta(days=dias),
+                chave=chave,
+            )
+
+        assert services.saldo(usuario, "falso", agora=agora) == services.SaldoLivro(
+            1300, 500
+        )
+        assert services.saldo(
+            usuario, "falso", papel=Papel.AFILIADO, agora=agora
+        ) == services.SaldoLivro(300, 0)
+        assert services.saldo(usuario, "outro", agora=agora) == services.SaldoLivro(
+            0, 0
+        )
+
+
+class TestContas:
+    def test_criar_conta_chama_o_gateway_uma_vez(self):
+        usuario = UsuarioFactory()
+
+        conta = services.criar_conta_recebimento(usuario, "falso")
+        de_novo = services.criar_conta_recebimento(usuario, "falso")
+
+        assert conta == de_novo
+        assert conta.id_externo == f"rec_falso_{usuario.pk}"
+        assert conta.situacao == SituacaoRecebedor.PENDENTE
+
+    def test_atualizar_conta(self, caplog):
+        conta = ContaRecebimentoFactory(situacao=SituacaoRecebedor.PENDENTE)
+
+        assert services.atualizar_conta(
+            "falso", conta.id_externo, SituacaoRecebedor.ATIVA
+        )
+        assert not services.atualizar_conta(
+            "falso", conta.id_externo, SituacaoRecebedor.ATIVA
+        )
+        assert not services.atualizar_conta("falso", "rec_x", SituacaoRecebedor.ATIVA)
+        conta.refresh_from_db()
+        assert conta.situacao == SituacaoRecebedor.ATIVA
+        assert "não corresponde a nenhuma conta" in caplog.text
+
+    def test_contagem_e_produtores_sem_conta(self):
+        com_conta = ProdutorFactory()
+        sem_conta = ProdutorFactory(conta_recebimento=False)
+        recusado = ProdutorFactory(conta_recebimento=False)
+        ContaRecebimentoFactory(
+            usuario=recusado.usuario, situacao=SituacaoRecebedor.RECUSADA
+        )
+        ProdutorFactory(usuario__is_active=False)
+
+        assert services.contagem_produtores_com_conta("falso") == (1, 3)
+        assert set(services.produtores_sem_conta("falso")) == {sem_conta.usuario_id}
+        assert com_conta.usuario_id in set(services.produtores_sem_conta("outro"))
+
+    def test_task_cria_a_conta_de_cada_produtor_sem_conta(self):
+        produtores = [ProdutorFactory(conta_recebimento=False) for _ in range(2)]
+
+        assert criar_contas_do_gateway.delay("falso").get() == 2
+
+        for produtor in produtores:
+            assert ContaRecebimento.objects.filter(
+                usuario=produtor.usuario, provedor="falso"
+            ).exists()
+
+
+class TestRepasse:
+    def _com_saldo(self, centavos=10000, situacao=SituacaoRecebedor.ATIVA):
+        conta = ContaRecebimentoFactory(situacao=situacao)
+        Lancamento.objects.create(
+            provedor="falso",
+            usuario=conta.usuario,
+            papel=Papel.PRODUTOR,
+            tipo=Lancamento.Tipo.VENDA,
+            centavos=centavos,
+            liberado_em=timezone.now() - timedelta(days=1),
+            chave=f"venda-teste-{conta.pk}",
+        )
+        return conta.usuario
+
+    def test_debita_o_saldo_e_chama_o_gateway(self):
+        usuario = self._com_saldo()
+
+        repasse = services.solicitar_repasse(usuario, "falso", 6000, chave="saque-1")
+
+        assert repasse.status == StatusRepasse.PENDENTE
+        assert repasse.id_externo.startswith("rep_falso_")
+        assert services.saldo(usuario, "falso").disponivel_centavos == 4000
+
+    def test_e_idempotente_pela_chave(self):
+        usuario = self._com_saldo()
+
+        primeiro = services.solicitar_repasse(usuario, "falso", 6000, chave="saque-1")
+        segundo = services.solicitar_repasse(usuario, "falso", 6000, chave="saque-1")
+
+        assert primeiro == segundo
+        assert Repasse.objects.count() == 1
+        assert services.saldo(usuario, "falso").disponivel_centavos == 4000
+
+    @pytest.mark.parametrize("centavos", [0, -1, 10001])
+    def test_valor_invalido_ou_acima_do_disponivel(self, centavos):
+        usuario = self._com_saldo()
+
+        with pytest.raises(services.RepasseNaoPermitido):
+            services.solicitar_repasse(usuario, "falso", centavos, chave="x")
+        assert not Repasse.objects.exists()
+
+    def test_conta_em_verificacao_nao_recebe_repasse(self):
+        usuario = self._com_saldo(situacao=SituacaoRecebedor.PENDENTE)
+
+        with pytest.raises(services.RepasseNaoPermitido):
+            services.solicitar_repasse(usuario, "falso", 1000, chave="x")
+
+    def test_repasse_que_falha_devolve_o_valor(self):
+        usuario = self._com_saldo()
+        repasse = services.solicitar_repasse(usuario, "falso", 6000, chave="saque-1")
+
+        assert services.atualizar_repasse(
+            "falso", repasse.id_externo, StatusRepasse.FALHOU
+        )
+        # Status final: um segundo aviso não devolve de novo.
+        assert not services.atualizar_repasse(
+            "falso", repasse.id_externo, StatusRepasse.CONCLUIDO
+        )
+        assert services.saldo(usuario, "falso").disponivel_centavos == 10000
+
+    def test_repasse_concluido(self):
+        usuario = self._com_saldo()
+        repasse = services.solicitar_repasse(usuario, "falso", 6000, chave="saque-1")
+
+        assert services.atualizar_repasse(
+            "falso", repasse.id_externo, StatusRepasse.CONCLUIDO
+        )
+        repasse.refresh_from_db()
+        assert repasse.status == StatusRepasse.CONCLUIDO
+        assert services.saldo(usuario, "falso").disponivel_centavos == 4000
+
+
+class TestConferirSaldos:
+    def test_sem_divergencia(self):
+        pagamento = _aplicar(_venda(), Status.APROVADO)
+
+        resultado = services.conferir_saldos()
+
+        assert resultado == {"verificadas": 1, "divergentes": 0, "falhas": 0}
+        assert (
+            pagamento.rateio.produtor.contas_recebimento.get().divergencias.count() == 0
+        )
+
+    def test_divergencia_e_registrada_e_avisada(
+        self, monkeypatch, django_capture_on_commit_callbacks
+    ):
+        _aplicar(_venda(), Status.APROVADO)
+        monkeypatch.setattr(
+            GatewayFalso, "consultar_saldo", lambda self, id_recebedor: Saldo(100, 0)
+        )
+
+        with django_capture_on_commit_callbacks(execute=True):
+            resultado = services.conferir_saldos()
+
+        assert resultado["divergentes"] == 1
+        divergencia = DivergenciaSaldo.objects.get()
+        assert divergencia.saldo_gateway_centavos == 100
+        assert divergencia.saldo_livro_centavos == 8811
+        assert divergencia.diferenca_centavos == -8711
+        assert len(mail.outbox) == 1
+        assert "1 conta(s) com divergência" in mail.outbox[0].subject
+
+    def test_falha_de_consulta_nao_aborta(self, monkeypatch):
+        ContaRecebimentoFactory()
+        ContaRecebimentoFactory()
+
+        def _falha(self, id_recebedor):
+            raise ConsultaFalhou
+
+        monkeypatch.setattr(GatewayFalso, "consultar_saldo", _falha)
+
+        assert services.conferir_saldos() == {
+            "verificadas": 0,
+            "divergentes": 0,
+            "falhas": 2,
+        }
+
+    def test_task_esta_agendada_no_beat(self):
+        agenda = PeriodicTask.objects.get(name="financeiro-conferir-saldos")
+
+        assert agenda.task == conferir_saldos.name
+        assert agenda.enabled
+        assert agenda.interval.schedule.run_every == timedelta(days=1)

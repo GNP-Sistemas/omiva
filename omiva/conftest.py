@@ -26,8 +26,8 @@ def _media_storage(settings, tmpdir) -> None:
 
 @pytest.fixture(scope="session")
 def django_db_setup(django_db_setup, django_db_blocker) -> None:
-    """Recria a agenda do beat que as migrations gravam (pagamentos 0002 e
-    conteudos 0003). O flush no fim de um teste `transaction=True` apaga
+    """Recria a agenda do beat que as migrations gravam (pagamentos 0002,
+    conteudos 0003 e financeiro 0002). O flush no fim de um teste `transaction=True` apaga
     essas linhas, e com `--reuse-db` as migrations não rodam de novo na
     execução seguinte (#236). Num banco novo as linhas já existem e o
     `get_or_create` das migrations não muda nada."""
@@ -35,30 +35,16 @@ def django_db_setup(django_db_setup, django_db_blocker) -> None:
         for migration in (
             "omiva.pagamentos.migrations.0002_agendar_tarefas",
             "omiva.conteudos.migrations.0003_agendar_limpeza_de_envios",
+            "omiva.financeiro.migrations.0002_agendar_conferencia",
         ):
             importlib.import_module(migration).agendar(apps, None)
 
 
-# Provedor registrado nos testes enquanto GATEWAYS não tem adaptador real
-# (#6/#8). Quem precisa do gateway faz patch de `obter_gateway`; se algum
-# teste esquecer, a classe abaixo falha alto em vez de cobrar de verdade.
-PROVEDOR_TESTE = "teste"
-
-
-class GatewaySemPatch:
-    def __init__(self):
-        msg = "Teste chamou o gateway sem fazer patch de obter_gateway."
-        raise AssertionError(msg)
-
-
-@pytest.fixture(autouse=True)
-def _gateway_de_teste(settings, monkeypatch) -> None:
-    from omiva.pagamentos import gateways
-
-    monkeypatch.setitem(
-        gateways.GATEWAYS, PROVEDOR_TESTE, "omiva.conftest.GatewaySemPatch"
-    )
-    settings.PAGAMENTOS_GATEWAY_PADRAO = PROVEDOR_TESTE
+# Provedor dos testes: o GatewayFalso, registrado e escolhido como gateway
+# padrão em config/settings/test.py. Testes que precisam de outro
+# comportamento herdam dele (omiva.pagamentos.gateways.falso.GatewayFalso) e
+# fazem patch de `obter_gateway`.
+PROVEDOR_TESTE = "falso"
 
 
 @pytest.fixture

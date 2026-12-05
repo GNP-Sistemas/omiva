@@ -7,6 +7,7 @@ from django.shortcuts import render
 
 from omiva.pagamentos import services
 from omiva.pagamentos.gateways import EstornoFalhou
+from omiva.pagamentos.models import Estorno
 from omiva.pagamentos.models import Pagamento
 from omiva.pagamentos.models import PagamentoEvento
 
@@ -25,19 +26,45 @@ class PagamentoEventoInline(admin.TabularInline):
         return False
 
 
+class EstornoInline(admin.TabularInline):
+    model = Estorno
+    extra = 0
+    readonly_fields = ["id_externo", "centavos", "total", "data_criacao"]
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
 @admin.register(Pagamento)
 class PagamentoAdmin(admin.ModelAdmin):
-    list_display = ["id", "pedido", "provedor", "status", "valor", "data_criacao"]
-    list_filter = ["provedor", "status"]
+    list_display = [
+        "id",
+        "pedido",
+        "provedor",
+        "meio",
+        "parcelas",
+        "status",
+        "valor",
+        "data_criacao",
+    ]
+    list_filter = ["provedor", "meio", "status"]
     search_fields = ["pedido__id", "id_externo", "id_transacao_externo"]
     ordering = ["-data_criacao"]
-    inlines = [PagamentoEventoInline]
+    inlines = [EstornoInline, PagamentoEventoInline]
     actions = ["estornar_total"]
     readonly_fields = [
         "pedido",
         "provedor",
         "status",
         "valor",
+        "meio",
+        "parcelas",
         "id_externo",
         "id_transacao_externo",
         "data_criacao",

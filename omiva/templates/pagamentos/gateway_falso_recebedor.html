@@ -1,0 +1,28 @@
+{% extends "base/base.html" %}
+
+{% load i18n %}
+
+{% block title %}
+  {% translate "Simulação de verificação" %}
+{% endblock title %}
+{% block content %}
+  <div class="row justify-content-center">
+    <div class="col-lg-6 text-center">
+      <div class="alert alert-warning" role="alert">
+        {% translate "Gateway falso: esta página só existe no ambiente de desenvolvimento." %}
+      </div>
+      <h1 class="h3 mb-3">{% translate "Verificação de identidade" %}</h1>
+      <p class="text-muted">{{ conta.id_externo }}: {{ conta.get_situacao_display }}</p>
+      <form method="post" class="d-flex justify-content-center gap-2">
+        {% csrf_token %}
+        <button type="submit" name="acao" value="aprovar" class="btn btn-success">
+          {% translate "Aprovar identidade" %}
+        </button>
+        <button type="submit"
+                name="acao"
+                value="recusar"
+                class="btn btn-outline-danger">{% translate "Recusar" %}</button>
+      </form>
+    </div>
+  </div>
+{% endblock content %}

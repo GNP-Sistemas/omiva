@@ -26,6 +26,12 @@ MENU_PRODUTOR = (
         _("Cupons"),
         frozenset({"produtor_cupons"}),
     ),
+    ItemMenuProdutor(
+        "produtor_recebimentos:recebimentos",
+        "bi-wallet2",
+        _("Recebimentos"),
+        frozenset({"produtor_recebimentos"}),
+    ),
 )
 
 

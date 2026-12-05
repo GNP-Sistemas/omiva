@@ -7,6 +7,9 @@ from .base import env
 # ------------------------------------------------------------------------------
 # https://docs.djangoproject.com/en/dev/ref/settings/#debug
 DEBUG = True
+# Registra o GatewayFalso, para testar compra, estorno e recebedores sem um
+# provedor de verdade. A equipe ainda precisa escolhê-lo no painel.
+PAGAMENTOS_GATEWAY_FALSO = True
 # https://docs.djangoproject.com/en/dev/ref/settings/#secret-key
 SECRET_KEY = env(
     "DJANGO_SECRET_KEY",

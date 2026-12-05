@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.urls import path
 
 from omiva.pagamentos.views import PagamentoIniciarView
@@ -28,3 +29,21 @@ urlpatterns = [
         name="pagamento_webhook",
     ),
 ]
+
+# Simulação do GatewayFalso: só onde ele é registrado (local e testes).
+if settings.PAGAMENTOS_GATEWAY_FALSO:
+    from omiva.pagamentos.views_falso import GatewayFalsoCobrancaView
+    from omiva.pagamentos.views_falso import GatewayFalsoRecebedorView
+
+    urlpatterns += [
+        path(
+            "gateway-falso/cobrancas/<int:pagamento_pk>/",
+            GatewayFalsoCobrancaView.as_view(),
+            name="gateway_falso_cobranca",
+        ),
+        path(
+            "gateway-falso/recebedores/<str:id_recebedor>/",
+            GatewayFalsoRecebedorView.as_view(),
+            name="gateway_falso_recebedor",
+        ),
+    ]

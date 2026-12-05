@@ -12,7 +12,7 @@ from django.urls import reverse
 
 from omiva.conftest import PROVEDOR_TESTE
 from omiva.pagamentos.gateways import EstornoFalhou
-from omiva.pagamentos.gateways import PagamentoGateway
+from omiva.pagamentos.gateways.falso import GatewayFalso
 from omiva.pagamentos.models import Pagamento
 from omiva.pagamentos.models import PagamentoEvento
 from omiva.pagamentos.tests.factories import PagamentoFactory
@@ -24,35 +24,18 @@ Status = Pagamento.Status
 URL_CHANGELIST = reverse("admin:pagamentos_pagamento_changelist")
 
 
-class GatewayEstornoFake(PagamentoGateway):
+class GatewayEstornoFake(GatewayFalso):
     """Simula a idempotência do provedor: o mesmo Pagamento sempre recebe o
     mesmo refund id, e registra cada chamada."""
 
     provedor = PROVEDOR_TESTE
 
     def __init__(self, *, falha=False):
+        super().__init__()
         self.falha = falha
         self.estornados = []
 
-    def criar_cobranca(self, pagamento, return_url, *, expira_em):
-        raise NotImplementedError
-
-    def recuperar_cobranca(self, pagamento):
-        raise NotImplementedError
-
-    def consultar_status(self, pagamento):
-        raise NotImplementedError
-
-    def consultar_id_transacao(self, pagamento):
-        raise NotImplementedError
-
-    def consultar_estorno_disputa(self, pagamento):
-        raise NotImplementedError
-
-    def processar_webhook(self, request):
-        raise NotImplementedError
-
-    def estornar(self, pagamento):
+    def estornar(self, pagamento, *, centavos, rateio, chave):
         self.estornados.append(pagamento.pk)
         if self.falha:
             raise EstornoFalhou
@@ -213,6 +196,7 @@ class TestEstornarTotal:
         assert evento.payload == {
             "refund_id": f"re_{pagamento.pk}",
             "usuario_id": operador.pk,
+            "centavos": 10000,
         }
 
         log = LogEntry.objects.get(object_id=str(pagamento.pk))

@@ -411,7 +411,11 @@ class TestSolicitarEstornoTotal:
         evento = pagamento.eventos.get()
         assert evento.origem == PagamentoEvento.Origem.ADMIN
         assert evento.tipo_evento == "app.estorno_solicitado"
-        assert evento.payload == {"refund_id": "re_1", "usuario_id": 99}
+        assert evento.payload == {
+            "refund_id": "re_1",
+            "usuario_id": 99,
+            "centavos": 10000,
+        }
 
     @pytest.mark.parametrize(
         ("status", "id_transacao"),

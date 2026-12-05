@@ -18,7 +18,7 @@ from omiva.conteudos.models import ProdutoUsuario
 from omiva.conteudos.tests.factories import ProdutoFactory
 from omiva.pagamentos import services
 from omiva.pagamentos.gateways import ConsultaFalhou
-from omiva.pagamentos.gateways import PagamentoGateway
+from omiva.pagamentos.gateways.falso import GatewayFalso
 from omiva.pagamentos.gateways import SituacaoCobranca
 from omiva.pagamentos.models import Pagamento
 from omiva.pagamentos.tasks import reconciliar_estornos_disputas
@@ -32,7 +32,7 @@ pytestmark = pytest.mark.django_db
 Status = Pagamento.Status
 
 
-class GatewayConsultaFake(PagamentoGateway):
+class GatewayConsultaFake(GatewayFalso):
     """Devolve, por id_externo, o status configurado (com o valor cobrado
     batendo com o Pagamento), a SituacaoCobranca configurada ou levanta a
     exceção configurada, e registra quem foi consultado. `ids_transacao` faz o mesmo
@@ -47,21 +47,13 @@ class GatewayConsultaFake(PagamentoGateway):
         ids_transacao=None,
         estorno_disputa=None,
     ):
+        super().__init__()
         self.respostas = respostas or {}
         self.ids_transacao = ids_transacao or {}
         self.estorno_disputa = estorno_disputa or {}
         self.consultados = []
         self.ids_consultados = []
         self.estorno_disputa_consultados = []
-
-    def criar_cobranca(self, pagamento, return_url, *, expira_em):
-        raise NotImplementedError
-
-    def recuperar_cobranca(self, pagamento):
-        raise NotImplementedError
-
-    def processar_webhook(self, request):
-        raise NotImplementedError
 
     def consultar_status(self, pagamento):
         self.consultados.append(pagamento.id_externo)

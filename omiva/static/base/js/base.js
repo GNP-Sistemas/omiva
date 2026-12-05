@@ -73,3 +73,26 @@ document.querySelectorAll('input[data-mascara]').forEach((campo) => {
     campo.value = mascara(campo.value)
   })
 })
+
+// <button data-copiar="#id-do-campo">: copia o valor do campo para a área de
+// transferência (ex.: o "copia e cola" do Pix) e troca o rótulo por um
+// instante para confirmar.
+document.querySelectorAll('[data-copiar]').forEach((botao) => {
+  botao.addEventListener('click', async () => {
+    const campo = document.querySelector(botao.dataset.copiar)
+    if (!campo) {
+      return
+    }
+    try {
+      await navigator.clipboard.writeText(campo.value)
+    } catch {
+      campo.select()
+      return
+    }
+    const rotulo = botao.textContent
+    botao.textContent = botao.dataset.copiado || 'Copiado!'
+    setTimeout(() => {
+      botao.textContent = rotulo
+    }, 2000)
+  })
+})

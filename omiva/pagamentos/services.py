@@ -5,15 +5,14 @@ app, cancelamento no checkout).
 A peça central é `aplicar_status`: a única função que deve mudar o status
 de um Pagamento depois de criado. Ela concentra a tabela de transições
 permitidas e os efeitos colaterais (histórico do pedido, concessão/revogação
-de acesso, e-mail de pagamento confirmado), para que nenhum caminho consiga,
+de acesso, e-mail de pagamento confirmado, lançamentos no livro-razão do app
+`financeiro`), para que nenhum caminho consiga,
 por exemplo, voltar um pagamento ESTORNADO (ou CHARGEBACK) para APROVADO e
 liberar o conteúdo de novo.
 """
 
 import logging
 from datetime import timedelta
-from decimal import ROUND_HALF_UP
-from decimal import Decimal
 
 from django.conf import settings
 from django.core.mail import mail_admins
@@ -24,7 +23,10 @@ from django.utils import timezone
 
 from omiva.core.emails import agendar_email
 from omiva.core.models import ConfiguracaoVendas
+from omiva.financeiro import services as financeiro
+from omiva.financeiro.rateio import para_centavos
 from omiva.pagamentos.gateways import GATEWAYS
+from omiva.pagamentos.gateways import Assunto
 from omiva.pagamentos.gateways import ConsultaFalhou
 from omiva.pagamentos.gateways import EventoWebhook
 from omiva.pagamentos.gateways import PagamentoGateway
@@ -40,8 +42,6 @@ logger = logging.getLogger(__name__)
 
 Status = Pagamento.Status
 
-_CENTAVOS = Decimal("0.01")
-
 # Moeda de toda cobrança do app (código ISO em minúsculas).
 MOEDA = "brl"
 
@@ -49,18 +49,6 @@ MOEDA = "brl"
 # (issue #201). O valor é o mesmo prefixo das idempotency keys
 # (`PAGAMENTOS_IDEMPOTENCY_PREFIX`), que já distingue os ambientes.
 CHAVE_AMBIENTE = "ambiente"
-
-
-def para_centavos(valor) -> int:
-    """Converte um valor monetário em reais para a quantidade inteira de
-    centavos que os gateways de pagamento esperam.
-
-    Quantiza para 2 casas com ROUND_HALF_UP antes de multiplicar por 100:
-    um `int()` direto sobre `valor * 100` trunca em vez de arredondar
-    (`int(Decimal("12.345") * 100) == 1234`, quando o correto são 1235
-    centavos), e nada garante que um Decimal calculado em memória (ex.:
-    percentual de desconto) já chegue aqui com exatamente 2 casas."""
-    return int(Decimal(valor).quantize(_CENTAVOS, rounding=ROUND_HALF_UP) * 100)
 
 
 def metadata_da_cobranca(pagamento: Pagamento) -> dict[str, str]:
@@ -363,13 +351,19 @@ def aplicar_status(
             _alertar_aprovacao_de_cancelado(pagamento, origem, tipo_evento)
         # Só na transição: reentregas e reconsultas de um pagamento já
         # aprovado caem no "mesmo status" acima. A disputa ganha
-        # (EM_DISPUTA -> APROVADO) não avisa de novo: o cliente já recebeu.
+        # (EM_DISPUTA -> APROVADO) não avisa de novo nem credita de novo: o
+        # cliente já recebeu e a venda já está no livro-razão.
         if status_anterior in (Status.PENDENTE, Status.CANCELADO):
+            financeiro.lancar_venda(pagamento, obter_gateway(pagamento.provedor))
             # Import tardio: pagamentos.tasks importa este módulo.
             from omiva.pagamentos.tasks import enviar_email_pagamento_confirmado
 
             agendar_email(enviar_email_pagamento_confirmado, pagamento.pk)
-    elif novo_status in (Status.ESTORNADO, Status.CHARGEBACK):
+    elif novo_status == Status.ESTORNADO:
+        financeiro.registrar_estorno_total(pagamento)
+        pagamento.pedido.revogar_acesso()
+    elif novo_status == Status.CHARGEBACK:
+        financeiro.lancar_chargeback(pagamento)
         pagamento.pedido.revogar_acesso()
 
     return True
@@ -894,29 +888,35 @@ def preencher_ids_transacao(*, limite: int = 100) -> dict[str, int]:
 
 class EstornoNaoPermitido(Exception):
     """O Pagamento não está em condição de ser estornado pelo app (não está
-    APROVADO, ou a transação no provedor não é conhecida)."""
+    APROVADO, a transação no provedor não é conhecida, não tem rateio, o
+    valor é inválido ou o provedor não faz estorno parcial)."""
 
 
-def solicitar_estorno_total(pagamento_id: int, *, usuario_id: int) -> str:
-    """Dispara no provedor o estorno total de um Pagamento APROVADO e
-    registra a solicitação em PagamentoEvento ("app.estorno_solicitado").
+def solicitar_estorno(
+    pagamento_id: int, *, usuario_id: int, centavos: int | None = None
+) -> str:
+    """Dispara no provedor o estorno de um Pagamento APROVADO, total
+    (`centavos` None: o que falta estornar) ou parcial, e registra a
+    solicitação em PagamentoEvento ("app.estorno_solicitado").
 
-    Não muda o status do Pagamento: o webhook de estorno do provedor
-    continua sendo a fonte da
-    verdade — é ele que marca ESTORNADO e revoga o acesso, pela máquina de
-    estados de `aplicar_status`.
+    O valor sai de cada recebedor na proporção da venda
+    (`financeiro.partes_do_estorno`). Não muda o status nem o livro-razão:
+    o webhook de estorno do provedor continua sendo a fonte da verdade — é
+    ele que registra o Estorno, debita as partes e, no total, marca
+    ESTORNADO e revoga o acesso.
 
     A linha é travada durante a chamada ao provedor para serializar dois
     operadores disparando ao mesmo tempo e um webhook de estorno chegando
-    no meio; a idempotência do estorno em si fica a cargo do gateway.
+    no meio. A chave de idempotência leva o que já foi estornado e o valor:
+    um clique duplo antes da confirmação repete a mesma chave, e um segundo
+    estorno parcial legítimo, depois dela, gera outra.
 
     Returns:
         O identificador do estorno no provedor.
 
     Raises:
-        EstornoNaoPermitido: o Pagamento não é APROVADO ou não tem
-            `id_transacao_externo` (checado sob lock, então vale mesmo que a
-            tela do operador estivesse desatualizada).
+        EstornoNaoPermitido: checado sob lock, então vale mesmo que a tela
+            do operador estivesse desatualizada.
         EstornoFalhou: o provedor recusou/falhou.
     """
     with transaction.atomic():
@@ -933,20 +933,165 @@ def solicitar_estorno_total(pagamento_id: int, *, usuario_id: int) -> str:
                 + "."
             )
             raise EstornoNaoPermitido(msg)
+        if not hasattr(pagamento, "rateio"):
+            msg = f"Pagamento #{pagamento.pk} sem rateio: o estorno não tem como ser dividido."
+            raise EstornoNaoPermitido(msg)
 
+        ja_estornado = financeiro.estornado_centavos(pagamento)
+        restante = para_centavos(pagamento.valor) - ja_estornado
+        valor = restante if centavos is None else centavos
+        if not 0 < valor <= restante:
+            msg = f"Valor de estorno inválido: {valor} centavos (restam {restante})."
+            raise EstornoNaoPermitido(msg)
         gateway = obter_gateway(pagamento.provedor)
-        refund_id = gateway.estornar(pagamento)
+        if valor < restante and not gateway.capacidades.estorno_parcial:
+            msg = f"O gateway {gateway.nome} não faz estorno parcial."
+            raise EstornoNaoPermitido(msg)
+
+        refund_id = gateway.estornar(
+            pagamento,
+            centavos=valor,
+            rateio=financeiro.partes_do_estorno(pagamento, valor),
+            chave=chave_idempotencia(pagamento, f"estorno-{ja_estornado}-{valor}"),
+        )
 
         PagamentoEvento.objects.create(
             pagamento=pagamento,
             origem=PagamentoEvento.Origem.ADMIN,
             tipo_evento="app.estorno_solicitado",
-            payload={"refund_id": refund_id, "usuario_id": usuario_id},
+            payload={
+                "refund_id": refund_id,
+                "usuario_id": usuario_id,
+                "centavos": valor,
+            },
         )
         logger.info(
-            "Pagamento #%s: estorno total solicitado ao provedor (refund=%s, usuario=%s).",
+            "Pagamento #%s: estorno de %s centavos solicitado ao provedor (refund=%s, usuario=%s).",
             pagamento.pk,
+            valor,
             refund_id,
             usuario_id,
         )
         return refund_id
+
+
+def solicitar_estorno_total(pagamento_id: int, *, usuario_id: int) -> str:
+    """Estorno de tudo o que falta estornar (ver `solicitar_estorno`)."""
+    return solicitar_estorno(pagamento_id, usuario_id=usuario_id)
+
+
+# Eventos do provedor (webhook e simulação)
+# ------------------------------------------------------------------------------
+
+
+def processar_evento(gateway: PagamentoGateway, evento: EventoWebhook) -> int:
+    """Aplica um evento normalizado do provedor e devolve o status HTTP que
+    o webhook deve responder: 200 quando o evento foi tratado ou não há o
+    que fazer com ele (reentregar não mudaria nada), 500 quando vale a
+    reentrega (consulta ao provedor falhou).
+
+    Eventos de recebedor e de repasse atualizam o app `financeiro`; os de
+    cobrança passam pela máquina de estados (`aplicar_status`) e registram
+    o estorno que trouxerem.
+    """
+    if evento.assunto == Assunto.RECEBEDOR:
+        financeiro.atualizar_conta(
+            gateway.provedor, evento.id_recebedor, evento.situacao_recebedor
+        )
+        return 200
+    if evento.assunto == Assunto.REPASSE:
+        financeiro.atualizar_repasse(
+            gateway.provedor, evento.id_repasse, evento.status_repasse
+        )
+        return 200
+
+    # select_for_update + atomic: os provedores reentregam webhooks (timeout,
+    # 5xx, etc.), então duas entregas do mesmo evento podem chegar quase
+    # simultaneamente. Travar a linha do Pagamento serializa as duas: a
+    # segunda só roda depois que a primeira gravou seu PagamentoEvento,
+    # e então é reconhecida como duplicada pelo id_evento_externo. A
+    # tabela de transições em aplicar_status cuida do resto (eventos
+    # fora de ordem, "resend" pelo Dashboard, etc.).
+    with transaction.atomic():
+        pagamentos = Pagamento.objects.select_for_update().filter(
+            provedor=gateway.provedor
+        )
+        if evento.pagamento_id is not None:
+            pagamento = pagamentos.filter(pk=evento.pagamento_id).first()
+        else:
+            pagamento = pagamentos.filter(id_externo=evento.id_externo).first()
+        if pagamento is None:
+            # 200: para o provedor, 404 é falha e ele reentrega o mesmo
+            # evento por dias, contaminando as métricas de saúde do
+            # endpoint. Um Pagamento não encontrado (ambiente errado,
+            # registro perdido) não vai se resolver com reentrega — só fica
+            # registrado no log para investigação.
+            logger.warning(
+                "Webhook %s: pagamento não encontrado (pagamento_id=%s, id_externo=%r, "
+                "tipo_evento=%s, id_evento_externo=%s).",
+                gateway.provedor,
+                evento.pagamento_id,
+                evento.id_externo,
+                evento.tipo_evento,
+                evento.id_evento_externo,
+            )
+            return 200
+
+        if (
+            evento.id_evento_externo
+            and pagamento.eventos.filter(
+                id_evento_externo=evento.id_evento_externo
+            ).exists()
+        ):
+            logger.info(
+                "Webhook %s (%s) já processado para o pagamento #%s; ignorando reentrega.",
+                evento.id_evento_externo,
+                evento.tipo_evento,
+                pagamento.pk,
+            )
+            return 200
+
+        try:
+            transacao_confere = conferir_transacao(gateway, pagamento, evento)
+        except ConsultaFalhou:
+            # 500: o provedor reentrega e a consulta é tentada de novo.
+            logger.warning(
+                "Webhook %s: falha ao consultar a transação do pagamento #%s "
+                "para conferir o evento %s.",
+                gateway.provedor,
+                pagamento.pk,
+                evento.id_evento_externo,
+                exc_info=True,
+            )
+            return 500
+        if not transacao_confere:
+            # 200: reentregar não muda a transação do evento. Nada é
+            # gravado no Pagamento — o evento é de outra cobrança.
+            return 200
+
+        # Antes de aplicar o status, para que o id da transação fique
+        # gravado mesmo quando a transição é recusada (ex.: "resend" de
+        # um evento de aprovação de um pagamento aprovado antes de o campo
+        # existir).
+        registrar_id_transacao(pagamento, evento.id_transacao_externo)
+
+        # O estorno identificado pelo evento é registrado antes da mudança
+        # de status: num estorno total, ESTORNADO só debita o que faltar.
+        if evento.estorno is not None and pagamento.status in (
+            Status.APROVADO,
+            Status.EM_DISPUTA,
+        ):
+            financeiro.registrar_estorno(pagamento, evento.estorno)
+
+        # Uma divergência mantém o Pagamento PENDENTE, mas o evento é
+        # gravado e a resposta continua 200: reentregar o mesmo evento
+        # não mudaria o que o provedor cobrou.
+        aplicar_status(
+            pagamento,
+            conferir_aprovacao(pagamento, evento.status, evento.cobrado),
+            origem=PagamentoEvento.Origem.WEBHOOK,
+            tipo_evento=evento.tipo_evento,
+            payload=evento.payload,
+            id_evento_externo=evento.id_evento_externo,
+        )
+    return 200

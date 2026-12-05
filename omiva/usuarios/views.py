@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from functools import partial
 from typing import TYPE_CHECKING
 
 from allauth.account.views import password_change
@@ -141,6 +142,8 @@ class QueroVenderView(LoginRequiredMixin, TemplateView):
             else:
                 SocioAdministrador.objects.filter(dados_cadastrais=dados).delete()
             _produtor, criado = Produtor.objects.get_or_create(usuario=request.user)
+            if criado:
+                _agendar_conta_recebimento(request.user)
 
         messages.success(
             request,
@@ -152,6 +155,19 @@ class QueroVenderView(LoginRequiredMixin, TemplateView):
 
 
 quero_vender_view = QueroVenderView.as_view()
+
+
+def _agendar_conta_recebimento(usuario):
+    """Cria, depois do commit, a conta de recebimento do novo produtor no
+    gateway padrão: sem ela os produtos dele não ficam à venda."""
+    from omiva.financeiro.tasks import criar_conta_recebimento
+    from omiva.pagamentos.gateways import provedor_padrao
+
+    provedor = provedor_padrao()
+    if provedor:
+        transaction.on_commit(
+            partial(criar_conta_recebimento.delay, usuario.pk, provedor)
+        )
 
 
 @login_required

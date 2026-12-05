@@ -73,20 +73,30 @@ homologação rodam com domínios diferentes.
 ### Pagamentos
 
 O app `pagamentos` fala com o gateway só pela interface `PagamentoGateway` (`omiva/pagamentos/gateways/base.py`);
-cada provedor é um adaptador registrado em `omiva.pagamentos.gateways.GATEWAYS`. **Ainda não há adaptador
-registrado**: a Stripe saiu na #2 e o primeiro gateway (Pagar.me, com split) chega na #6/#8. Até lá, "Pagar agora"
-avisa que o pagamento pelo site não está disponível.
+cada provedor é um adaptador registrado em `omiva.pagamentos.gateways.GATEWAYS`. O primeiro adaptador de verdade
+(Pagar.me) chega na #8. No ambiente local e nos testes há o `GatewayFalso`, que simula Pix, cartão, verificação de
+identidade e webhook sem rede. Como escrever um adaptador, o contrato da tokenização do cartão e a suíte de contrato
+estão em [docs/gateways.rst](docs/gateways.rst).
+
+**O gateway é escolhido no painel**, não no `.env`: aba **Pagamentos** do painel de configurações (só superusuário),
+que lista os gateways disponíveis com quantos produtores já têm conta de recebimento em cada um. Trocar de gateway
+pede confirmação e cria em segundo plano as contas que faltam no novo. Sem gateway escolhido, nada fica à venda. Na
+mesma aba ficam a taxa da plataforma (9,90% + R$ 1,99), os juros do parcelamento (2,99% a.m., Tabela Price) e a
+garantia (7 dias, o mínimo do CDC), que valem para os pagamentos seguintes.
+
+Um produto só fica à venda se o produtor tiver conta de recebimento no gateway escolhido. A conta é criada quando ele
+ativa o "Quero vender"; em `/produtor/recebimentos/` ele vê a situação da conta, faz a verificação de identidade e
+acompanha o saldo (disponível e a liberar) calculado pelo livro-razão do app `financeiro`.
 
 | Variável                        | Obrigatória em produção                   | Descrição                                                                                   |
 | ------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `PAGAMENTOS_GATEWAY_PADRAO`     | não (padrão vazio)                        | Provedor usado para novas cobranças (chave de `GATEWAYS`). Vazio = pagamento indisponível. |
 | `PAGAMENTOS_IDEMPOTENCY_PREFIX` | **sim** (padrão `omiva` fora de produção) | Prefixo somado ao pk do Pagamento nas chaves de idempotência enviadas ao gateway: evita que dois ambientes na mesma conta do gateway colidam no mesmo pk (ex.: `producao`). |
 
 Em produção (`config/settings/production.py`) `PAGAMENTOS_IDEMPOTENCY_PREFIX` é lida **sem default**: se faltar,
-o boot falha com `ImproperlyConfigured`. O system check `pagamentos.E001` (`manage.py check`) falha se
-`PAGAMENTOS_GATEWAY_PADRAO` apontar para um provedor que não está em `GATEWAYS`, e `pagamentos.W003` avisa se o
-prefixo ainda estiver no valor default (`omiva`) fora de `DEBUG`. Os segredos de cada gateway entram com o adaptador
-dele.
+o boot falha com `ImproperlyConfigured`. Os system checks (`manage.py check`) falham se um gateway registrado não tiver
+as capacidades obrigatórias (`pagamentos.E002`) ou se o gateway falso estiver registrado fora de `DEBUG`
+(`pagamentos.E003`), e `pagamentos.W003` avisa se o prefixo ainda estiver no valor default (`omiva`) fora de `DEBUG`.
+Os segredos de cada gateway entram no `.envs` com o adaptador dele.
 
 O webhook de cada provedor chega em `/pagamentos/webhook/<provedor>/`.
 

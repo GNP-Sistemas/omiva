@@ -92,14 +92,30 @@
       <span class="text-muted small">
         {% blocktranslate with prazo=pedido.prazo_pagamento %}Pague até {{ prazo }}{% endblocktranslate %}
       </span>
-      <form method="post"
-            action="{% url 'pagamentos:pagamento_iniciar' pedido.pk %}"
-            data-desabilitar-ao-enviar>
-        {% csrf_token %}
-        <button type="submit" class="btn btn-brand">
-          <i class="bi bi-credit-card me-1"></i>{% translate "Pagar agora" %}
-        </button>
-      </form>
+      {% for meio in meios_de_pagamento %}
+        <form method="post"
+              action="{% url 'pagamentos:pagamento_iniciar' pedido.pk %}"
+              data-desabilitar-ao-enviar>
+          {% csrf_token %}
+          <input type="hidden" name="meio" value="{{ meio.value }}" />
+          <button type="submit" class="btn btn-brand">
+            {% if meio.value == "pix" %}
+              <i class="bi bi-qr-code me-1"></i>{% translate "Pagar com Pix" %}
+            {% else %}
+              <i class="bi bi-credit-card me-1"></i>{% translate "Pagar com cartão" %}
+            {% endif %}
+          </button>
+        </form>
+      {% empty %}
+        <form method="post"
+              action="{% url 'pagamentos:pagamento_iniciar' pedido.pk %}"
+              data-desabilitar-ao-enviar>
+          {% csrf_token %}
+          <button type="submit" class="btn btn-brand">
+            <i class="bi bi-credit-card me-1"></i>{% translate "Pagar agora" %}
+          </button>
+        </form>
+      {% endfor %}
     </div>
   {% endif %}
   {% if pedido.pagamentos.all %}

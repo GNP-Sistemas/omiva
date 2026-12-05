@@ -3,14 +3,13 @@ import logging
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.db import transaction
-from django.http import Http404
 from django.http import HttpResponse
 from django.http import HttpResponseBadRequest
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.shortcuts import redirect
 from django.shortcuts import render
+from django.templatetags.static import static
 from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.views import View
@@ -18,17 +17,23 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django_ratelimit.decorators import ratelimit
 
+from omiva.financeiro import services as financeiro
+from omiva.financeiro.rateio import RateioInvalido
+from omiva.financeiro.rateio import de_centavos
+from omiva.financeiro.services import ContaAusente
 from omiva.pagamentos.gateways import CobrancaConcluida
 from omiva.pagamentos.gateways import CobrancaFalhou
 from omiva.pagamentos.gateways import ConsultaFalhou
+from omiva.pagamentos.gateways import Meio
+from omiva.pagamentos.gateways import TipoCheckout
 from omiva.pagamentos.gateways import WebhookInvalido
 from omiva.pagamentos.gateways import obter_gateway
+from omiva.pagamentos.gateways import provedor_padrao
+from omiva.pagamentos.gateways.base import MEIOS_DO_CHECKOUT
 from omiva.pagamentos.models import Pagamento
 from omiva.pagamentos.models import PagamentoEvento
 from omiva.pagamentos.services import aplicar_status
-from omiva.pagamentos.services import conferir_aprovacao
-from omiva.pagamentos.services import conferir_transacao
-from omiva.pagamentos.services import registrar_id_transacao
+from omiva.pagamentos.services import processar_evento
 from omiva.pagamentos.services import sincronizar_cobranca
 from omiva.pagamentos.services import sincronizar_cobrancas_do_pedido
 from omiva.vendas.models import Cupom
@@ -42,27 +47,32 @@ logger = logging.getLogger(__name__)
 )
 class PagamentoIniciarView(LoginRequiredMixin, View):
     """Cria um Pagamento para o Pedido informado e inicia a cobrança no
-    gateway configurado (settings.PAGAMENTOS_GATEWAY_PADRAO).
+    gateway padrão escolhido no painel (`provedor_padrao`), pelo meio
+    escolhido (`meio`: Pix ou cartão; `parcelas` no cartão).
 
-    Provedores que hospedam o próprio checkout (`CobrancaCriada.url_pagamento`)
-    redirecionam o usuário para lá. Provedores que expõem um client_secret
-    para um formulário embutido renderizam
-    `pagamentos/pagamento_checkout_<provedor>.html`, que recebe a `cobranca`
-    — o template varia por provedor porque cada um tem seu próprio JS de
-    front-end; a view e o restante do app não sabem qual. Sem gateway
-    configurado (PAGAMENTOS_GATEWAY_PADRAO vazio), o pagamento é recusado
-    com uma mensagem.
+    A página de pagamento vem do adaptador (`config_checkout`), por tipo e
+    sem nada do provedor nos templates: redirecionamento para a página do
+    provedor, QR Code de Pix (`pagamento_checkout_pix.html`) ou o
+    formulário de cartão da Omiva (`pagamento_checkout_cartao.html`), cujo
+    JS de tokenização é do adaptador e manda só o token (`token_cartao`) de
+    volta para esta view. Só essas páginas recebem a CSP estendida com as
+    origens que o adaptador declara. Sem gateway padrão, o pagamento é
+    recusado com uma mensagem.
+
+    O valor cobrado é o rateio do pedido (financeiro.rateio): o preço à
+    vista, mais os juros no cartão parcelado. O Rateio é gravado junto com
+    o Pagamento, com as taxas do painel daquele momento.
 
     Nunca há mais de uma cobrança pagável por pedido: o Pedido é travado
     (select_for_update) durante a requisição — ATOMIC_REQUESTS=True já
     fornece a transação — então POSTs simultâneos (duplo clique, refresh,
     duas abas) são serializados; um pedido já pago ou fora do prazo de
     pagamento é recusado; um Pagamento PENDENTE com cobrança ainda aberta
-    no provedor é retomado em vez de gerar uma segunda cobrança; e uma
-    cobrança já concluída pelo cliente (paga, ou boleto/pix aguardando
-    compensação) nunca é cancelada nem substituída (issue #197). Um pedido
-    com item que deixou de estar à venda não retoma nem abre cobrança
-    (issue #198).
+    no provedor é retomado em vez de gerar uma segunda cobrança, qualquer
+    que seja o meio escolhido agora; e uma cobrança já concluída pelo
+    cliente (paga, ou boleto/pix aguardando compensação) nunca é cancelada
+    nem substituída (issue #197). Um pedido com item que deixou de estar à
+    venda não retoma nem abre cobrança (issue #198).
     """
 
     def post(self, request, *args, **kwargs):
@@ -86,7 +96,8 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
             )
             return redirect("vendas:pedido_detalhar", pk=pedido.pk)
 
-        if not settings.PAGAMENTOS_GATEWAY_PADRAO:
+        provedor = provedor_padrao()
+        if not provedor:
             messages.error(
                 request,
                 "O pagamento pelo site ainda não está disponível: nenhum gateway "
@@ -95,7 +106,7 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
             return redirect("vendas:pedido_detalhar", pk=pedido.pk)
 
         fora_de_venda = self._itens_fora_de_venda(pedido)
-        gateway = obter_gateway()
+        gateway = obter_gateway(provedor)
 
         # Travado: um webhook pode estar aprovando este mesmo Pagamento
         # enquanto decidimos cancelá-lo.
@@ -143,24 +154,55 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
             )
             return redirect("vendas:pedido_detalhar", pk=pedido.pk)
 
+        escolha = self._escolha(request, gateway)
+        if escolha is None:
+            messages.error(request, "Escolha um meio de pagamento válido.")
+            return redirect("vendas:pedido_detalhar", pk=pedido.pk)
+        meio, parcelas, token_cartao = escolha
+
+        try:
+            produtor = financeiro.produtor_do_pedido(pedido)
+            calculo = financeiro.calcular_para_pedido(pedido, parcelas=parcelas)
+        except RateioInvalido as erro:
+            logger.error("Pedido #%s sem rateio possível: %s", pedido.pk, erro)
+            messages.error(
+                request, "Não foi possível calcular o pagamento deste pedido."
+            )
+            return redirect("vendas:pedido_detalhar", pk=pedido.pk)
+        if calculo.total_centavos < gateway.capacidades.valor_minimo_centavos:
+            messages.error(
+                request,
+                "O valor deste pedido está abaixo do mínimo aceito pelo meio de "
+                "pagamento.",
+            )
+            return redirect("vendas:pedido_detalhar", pk=pedido.pk)
+
+        if meio == Meio.CARTAO and not token_cartao:
+            return self._formulario_cartao(request, gateway, pedido, parcelas)
+
         pagamento = Pagamento(
             pedido=pedido,
             provedor=gateway.provedor,
-            valor=pedido.preco,
+            valor=de_centavos(calculo.total_centavos),
+            meio=meio,
+            parcelas=parcelas,
         )
         # full_clean() antes de salvar: um DecimalField grava truncando
         # silenciosamente um valor com mais de 2 casas decimais, então sem
-        # isso um bug de arredondamento em pedido.preco só apareceria como
-        # divergência de centavos no provedor, nunca como erro aqui.
+        # isso um bug de arredondamento só apareceria como divergência de
+        # centavos no provedor, nunca como erro aqui.
         pagamento.full_clean()
         pagamento.save()
+        rateio = financeiro.registrar_rateio(pagamento, calculo, produtor)
         try:
             cobranca = gateway.criar_cobranca(
                 pagamento,
                 self._return_url(request, pagamento),
                 expira_em=pedido.prazo_pagamento,
+                rateio=financeiro.partes_para_gateway(rateio),
+                token_cartao=token_cartao,
             )
-        except CobrancaFalhou:
+        except CobrancaFalhou, ContaAusente:
             # A cobrança nunca chegou a existir no provedor: este Pagamento
             # não tem mais como avançar, então é marcado como cancelado em
             # vez de ficar "pendente" para sempre.
@@ -180,6 +222,23 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
         pagamento.save(update_fields=["id_externo"])
 
         return self._responder(request, gateway, pedido, pagamento, cobranca)
+
+    @staticmethod
+    def _escolha(request, gateway):
+        """(meio, parcelas, token do cartão) do POST, ou None se o meio não
+        é oferecido pelo checkout e pelo gateway, ou as parcelas são
+        inválidas. Sem meio no POST, Pix."""
+        meio = request.POST.get("meio") or Meio.PIX
+        if meio not in MEIOS_DO_CHECKOUT or meio not in gateway.capacidades.meios:
+            return None
+        try:
+            parcelas = int(request.POST.get("parcelas") or 1)
+        except ValueError:
+            return None
+        maximo = gateway.capacidades.parcelas_max if meio == Meio.CARTAO else 1
+        if not 1 <= parcelas <= maximo:
+            return None
+        return meio, parcelas, request.POST.get("token_cartao", "").strip()
 
     @staticmethod
     def _cobranca_concluida(request, gateway, pedido, pagamento):
@@ -265,22 +324,91 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
         )
         return redirect("vendas:pedido_detalhar", pk=pedido.pk)
 
+    def _formulario_cartao(self, request, gateway, pedido, parcelas):
+        """Formulário de cartão da Omiva, com o JS de tokenização do
+        adaptador: os dados do cartão ficam no navegador e só o token volta
+        para esta view."""
+        config = gateway.config_checkout(Meio.CARTAO)
+        response = render(
+            request,
+            "pagamentos/pagamento_checkout_cartao.html",
+            {
+                "pedido": pedido,
+                "opcoes_parcelas": opcoes_de_parcelas(pedido, gateway),
+                "parcelas_escolhidas": parcelas,
+                "checkout": config,
+                "scripts": [_url_do_script(script) for script in config.scripts],
+            },
+        )
+        return com_csp_do_checkout(response, config)
+
     def _responder(self, request, gateway, pedido, pagamento, cobranca):
         if cobranca.url_pagamento:
             return redirect(cobranca.url_pagamento)
 
-        return render(
+        config = gateway.config_checkout(pagamento.meio)
+        if config.tipo != TipoCheckout.PIX:
+            # Cartão já cobrado (sem 3D Secure): a página de retorno consulta
+            # o provedor e mostra o resultado.
+            return redirect("pagamentos:pagamento_retorno", pagamento_pk=pagamento.pk)
+        response = render(
             request,
-            f"pagamentos/pagamento_checkout_{gateway.provedor}.html",
+            "pagamentos/pagamento_checkout_pix.html",
             {
                 "pedido": pedido,
                 "pagamento": pagamento,
-                # O template passa o client_secret ao JS via json_script,
-                # nunca interpolado numa string JS.
                 "cobranca": cobranca,
-                "return_url": self._return_url(request, pagamento),
+                "scripts": [_url_do_script(script) for script in config.scripts],
             },
         )
+        return com_csp_do_checkout(response, config)
+
+
+def opcoes_de_parcelas(pedido, gateway) -> list[dict]:
+    """Parcelamentos oferecidos no cartão, com o valor de cada parcela e o
+    total com juros. Um parcelamento cujo rateio não fecha (preço baixo para
+    os juros) fica de fora."""
+    opcoes = []
+    for parcelas in range(1, gateway.capacidades.parcelas_max + 1):
+        try:
+            calculo = financeiro.calcular_para_pedido(pedido, parcelas=parcelas)
+        except RateioInvalido:
+            break
+        opcoes.append(
+            {
+                "parcelas": parcelas,
+                "valor_parcela": de_centavos(calculo.valor_parcela_centavos),
+                "total": de_centavos(calculo.total_centavos),
+                "com_juros": calculo.juros_centavos > 0,
+            }
+        )
+    return opcoes
+
+
+def _url_do_script(script: str) -> str:
+    """Script do adaptador: URL absoluta do provedor, ou arquivo estático."""
+    return script if script.startswith("https://") else static(script)
+
+
+def com_csp_do_checkout(response, config):
+    """Soma à CSP desta resposta (e só desta) as origens que o adaptador
+    declara para a página de pagamento. Respeita o modo da CSP
+    (DJANGO_CSP_MODO): sem política ativa, nada é acrescentado."""
+    if not config.origens_csp:
+        return response
+    for atributo, base in (
+        ("_csp_config", settings.SECURE_CSP),
+        ("_csp_ro_config", settings.SECURE_CSP_REPORT_ONLY),
+    ):
+        if base:
+            politica = {diretiva: list(valores) for diretiva, valores in base.items()}
+            for diretiva, origens in config.origens_csp.items():
+                politica.setdefault(diretiva, [])
+                politica[diretiva] += [
+                    o for o in origens if o not in politica[diretiva]
+                ]
+            setattr(response, atributo, politica)
+    return response
 
 
 class PagamentoRetornoView(LoginRequiredMixin, View):
@@ -378,92 +506,4 @@ class PagamentoWebhookView(View):
             )
             return HttpResponse(status=200)
 
-        # select_for_update + atomic: os provedores reentregam webhooks (timeout,
-        # 5xx, etc.), então duas entregas do mesmo evento podem chegar quase
-        # simultaneamente. Travar a linha do Pagamento serializa as duas: a
-        # segunda só roda depois que a primeira gravou seu PagamentoEvento,
-        # e então é reconhecida como duplicada pelo id_evento_externo. A
-        # tabela de transições em aplicar_status cuida do resto (eventos
-        # fora de ordem, "resend" pelo Dashboard, etc.).
-        with transaction.atomic():
-            try:
-                if evento.pagamento_id is not None:
-                    pagamento = get_object_or_404(
-                        Pagamento.objects.select_for_update(),
-                        provedor=gateway.provedor,
-                        pk=evento.pagamento_id,
-                    )
-                else:
-                    pagamento = get_object_or_404(
-                        Pagamento.objects.select_for_update(),
-                        provedor=gateway.provedor,
-                        id_externo=evento.id_externo,
-                    )
-            except Http404:
-                # Responde 200: para o provedor, 404 é falha e ele reentrega
-                # o mesmo evento por dias, contaminando as métricas de saúde
-                # do endpoint. Um Pagamento não encontrado (ambiente
-                # errado, registro perdido) não vai se resolver com
-                # reentrega — só fica registrado no log para investigação.
-                logger.warning(
-                    "Webhook %s: pagamento não encontrado (pagamento_id=%s, id_externo=%r, "
-                    "tipo_evento=%s, id_evento_externo=%s).",
-                    gateway.provedor,
-                    evento.pagamento_id,
-                    evento.id_externo,
-                    evento.tipo_evento,
-                    evento.id_evento_externo,
-                )
-                return HttpResponse(status=200)
-
-            if (
-                evento.id_evento_externo
-                and pagamento.eventos.filter(
-                    id_evento_externo=evento.id_evento_externo
-                ).exists()
-            ):
-                logger.info(
-                    "Webhook %s (%s) já processado para o pagamento #%s; ignorando reentrega.",
-                    evento.id_evento_externo,
-                    evento.tipo_evento,
-                    pagamento.pk,
-                )
-                return HttpResponse(status=200)
-
-            try:
-                transacao_confere = conferir_transacao(gateway, pagamento, evento)
-            except ConsultaFalhou:
-                # 500: o provedor reentrega e a consulta é tentada de novo.
-                logger.warning(
-                    "Webhook %s: falha ao consultar a transação do pagamento #%s "
-                    "para conferir o evento %s.",
-                    gateway.provedor,
-                    pagamento.pk,
-                    evento.id_evento_externo,
-                    exc_info=True,
-                )
-                return HttpResponse(status=500)
-            if not transacao_confere:
-                # 200: reentregar não muda a transação do evento. Nada é
-                # gravado no Pagamento — o evento é de outra cobrança.
-                return HttpResponse(status=200)
-
-            # Antes de aplicar o status, para que o id da transação fique
-            # gravado mesmo quando a transição é recusada (ex.: "resend" de
-            # checkout.session.completed de um pagamento aprovado antes de
-            # o campo existir).
-            registrar_id_transacao(pagamento, evento.id_transacao_externo)
-
-            # Uma divergência mantém o Pagamento PENDENTE, mas o evento é
-            # gravado e a resposta continua 200: reentregar o mesmo evento
-            # não mudaria o que o provedor cobrou.
-            aplicar_status(
-                pagamento,
-                conferir_aprovacao(pagamento, evento.status, evento.cobrado),
-                origem=PagamentoEvento.Origem.WEBHOOK,
-                tipo_evento=evento.tipo_evento,
-                payload=evento.payload,
-                id_evento_externo=evento.id_evento_externo,
-            )
-
-        return HttpResponse(status=200)
+        return HttpResponse(status=processar_evento(gateway, evento))

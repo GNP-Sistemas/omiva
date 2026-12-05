@@ -1,0 +1,71 @@
+{% extends "base/base.html" %}
+
+{% load i18n static %}
+
+{% block title %}
+  {% translate "Pagar com Pix" %}
+{% endblock title %}
+{% block javascript %}
+  {{ block.super }}
+  <script defer src="{% static 'pagamentos/js/status_pagamento.js' %}"></script>
+  {% for script in scripts %}
+    <script defer src="{{ script }}"></script>
+  {% endfor %}
+{% endblock javascript %}
+{% block content %}
+  <div class="row justify-content-center">
+    <div class="col-lg-6 text-center">
+      <h1 class="h3 mb-3">{% translate "Pague com Pix" %}</h1>
+      <p class="text-muted">
+        {% blocktranslate with pk=pedido.pk valor=pagamento.valor %}Pedido #{{ pk }}: R$ {{ valor }}{% endblocktranslate %}
+      </p>
+      <div role="status"
+           data-status-pagamento-url="{% url 'pagamentos:pedido_status' pedido.pk %}">
+        <div data-status-pagamento="pendente">
+          {% if cobranca.pix_qr_code %}
+            <img class="img-fluid mb-3"
+                 src="{{ cobranca.pix_qr_code }}"
+                 alt="{% translate 'QR Code do Pix' %}" />
+          {% endif %}
+          {% if cobranca.pix_copia_e_cola %}
+            <label class="form-label" for="pix-copia-e-cola">{% translate "Pix copia e cola" %}</label>
+            <div class="input-group mb-3">
+              <input id="pix-copia-e-cola"
+                     class="form-control"
+                     type="text"
+                     readonly
+                     value="{{ cobranca.pix_copia_e_cola }}" />
+              <button type="button"
+                      class="btn btn-brand"
+                      data-copiar="#pix-copia-e-cola"
+                      data-copiado="{% translate 'Copiado!' %}">{% translate "Copiar" %}</button>
+            </div>
+          {% endif %}
+          <p class="text-muted small">
+            {% blocktranslate with prazo=pedido.prazo_pagamento %}Pague até {{ prazo }}. O acesso é liberado assim que o pagamento for confirmado.{% endblocktranslate %}
+          </p>
+          <p class="text-muted d-none" data-status-pagamento-esgotado>
+            {% translate "Ainda não recebemos a confirmação. Volte à página do pedido mais tarde: o acesso é liberado automaticamente assim que o pagamento for confirmado." %}
+          </p>
+          {% if cobranca.url_simulacao %}
+            <a class="btn btn-outline-secondary btn-sm"
+               href="{{ cobranca.url_simulacao }}">{% translate "Simular o pagamento" %}</a>
+          {% endif %}
+        </div>
+        <div class="d-none" data-status-pagamento="aprovado">
+          <i class="bi bi-check-circle-fill text-success display-4"></i>
+          <h2 class="h3 mt-3">{% translate "Pagamento aprovado!" %}</h2>
+          <a class="btn btn-success mt-3"
+             href="{% url 'conteudos:meus_conteudos' %}">{% translate "Ver meus conteúdos" %}</a>
+        </div>
+        <div class="d-none" data-status-pagamento="recusado">
+          <i class="bi bi-x-circle-fill text-danger display-4"></i>
+          <h2 class="h3 mt-3">{% translate "Pagamento não confirmado" %}</h2>
+          <p class="text-muted">{% translate "O Pix expirou ou foi recusado. Você pode tentar de novo na página do pedido." %}</p>
+        </div>
+      </div>
+      <a class="btn btn-outline-secondary mt-3"
+         href="{% url 'vendas:pedido_detalhar' pedido.pk %}">{% translate "Ver pedido" %}</a>
+    </div>
+  </div>
+{% endblock content %}

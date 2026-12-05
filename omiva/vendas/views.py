@@ -2,6 +2,9 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.views.generic import DetailView
 from django.views.generic import ListView
 
+from omiva.pagamentos.gateways import classe_gateway
+from omiva.pagamentos.gateways import provedor_padrao
+from omiva.pagamentos.gateways.base import MEIOS_DO_CHECKOUT
 from omiva.pagamentos.models import Pagamento
 from omiva.pagamentos.services import sincronizar_cobrancas_do_pedido
 from omiva.vendas.mixins import PedidoDoUsuarioMixin
@@ -36,4 +39,15 @@ class PedidoDetalharView(LoginRequiredMixin, PedidoDoUsuarioMixin, DetailView):
             status=Pagamento.Status.APROVADO,
         ).exists()
         context["prazo_pagamento_vencido"] = self.object.prazo_pagamento_vencido
+        context["meios_de_pagamento"] = _meios_de_pagamento()
         return context
+
+
+def _meios_de_pagamento():
+    """Meios que o checkout oferece e o gateway padrão aceita, para os
+    botões de pagamento. Vazio sem gateway padrão."""
+    provedor = provedor_padrao()
+    if not provedor:
+        return []
+    meios = classe_gateway(provedor).capacidades.meios
+    return [meio for meio in MEIOS_DO_CHECKOUT if meio in meios]

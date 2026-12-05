@@ -21,7 +21,10 @@ from omiva.conteudos.tests.factories import EbookFactory
 from omiva.conteudos.tests.factories import ModuloFactory
 from omiva.conteudos.tests.factories import ProdutoFactory
 from omiva.conteudos.tests.factories import ProdutoUsuarioFactory
+from omiva.core.models import ConfiguracaoPagamentos
 from omiva.core.models import ConfiguracaoVendas
+from omiva.financeiro.tests.factories import ContaRecebimentoFactory
+from omiva.pagamentos.gateways import SituacaoRecebedor
 from omiva.usuarios.tests.factories import ProdutorFactory
 
 pytestmark = pytest.mark.django_db
@@ -33,11 +36,31 @@ def _suspenso():
     return produto
 
 
+def _com_conta(situacao=SituacaoRecebedor.ATIVA, provedor="falso"):
+    produto = ProdutoFactory(produtor__conta_recebimento=False)
+    ContaRecebimentoFactory(
+        usuario=produto.produtor.usuario, situacao=situacao, provedor=provedor
+    )
+    return produto
+
+
+def _sem_gateway_padrao():
+    produto = ProdutoFactory()
+    ConfiguracaoPagamentos.objects.update_or_create(
+        pk=1, defaults={"gateway_padrao": ""}
+    )
+    return produto
+
+
 FORA_DE_VENDA = {
     "rascunho": lambda: ProdutoFactory(publicado=False),
     "suspenso": _suspenso,
     "preco_zero": lambda: ProdutoFactory(preco=Decimal("0.00")),
     "dono_inativo": lambda: ProdutoFactory(produtor__usuario__is_active=False),
+    "dono_sem_conta": lambda: ProdutoFactory(produtor__conta_recebimento=False),
+    "conta_recusada": lambda: _com_conta(SituacaoRecebedor.RECUSADA),
+    "conta_em_outro_gateway": lambda: _com_conta(provedor="outro"),
+    "sem_gateway_padrao": _sem_gateway_padrao,
 }
 
 
@@ -45,6 +68,14 @@ class TestAVenda:
     @pytest.mark.parametrize("fabricar", [ProdutoFactory, EbookFactory])
     def test_publicado_com_preco_e_dono_ativo_esta_a_venda(self, fabricar):
         produto = fabricar()
+
+        assert produto.a_venda
+        assert list(Produto.objects.a_venda()) == [produto]
+
+    def test_conta_em_verificacao_ja_vende(self):
+        """Decisão 12 da #6: a conta pendente de verificação não segura a
+        venda; só o repasse espera a conta ativa."""
+        produto = _com_conta(SituacaoRecebedor.PENDENTE)
 
         assert produto.a_venda
         assert list(Produto.objects.a_venda()) == [produto]
