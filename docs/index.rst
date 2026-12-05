@@ -12,6 +12,7 @@ Welcome to Omiva's documentation!
 
    howto
    frontend
+   gateways
    users
 
 

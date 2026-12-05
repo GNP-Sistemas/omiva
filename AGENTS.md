@@ -7,8 +7,9 @@ este arquivo. Regra nova entra aqui, não em outro lugar.
 Projeto Django 6.1 (cookiecutter-django), Python 3.14, templates Django +
 Bootstrap 5, PostgreSQL, Celery + Redis, pagamentos por um gateway
 intercambiável (`omiva/pagamentos/gateways/`; o primeiro adaptador, Pagar.me,
-chega na #8). Apps em `omiva/`: `core`, `usuarios`, `conteudos`, `vendas`,
-`pagamentos`, `paginas`. Código, nomes, mensagens, commits, PRs, issues e
+chega na #8; `GatewayFalso` simula tudo no local e nos testes). Apps em
+`omiva/`: `core`, `usuarios`, `conteudos`, `vendas`, `pagamentos`,
+`financeiro`, `paginas`. Código, nomes, mensagens, commits, PRs, issues e
 changelog em português do Brasil.
 
 ## Regras que não se quebram
@@ -71,17 +72,32 @@ djLint reformata o template inteiro de forma errada se um comentário
 
 ## Padrões do código
 
-- **Configuração de negócio fica no painel, não em variável de ambiente.**
-  Prazos, limites e textos que o cliente ajusta são campos dos singletons
-  `Configuracao<App>` (`omiva/core/models.py`, painel de configurações só
-  para superusuário). `.envs` é para segredo e infraestrutura.
+- **Configuração fica no painel, não em variável de ambiente.** Prazos,
+  limites, taxas, textos e escolhas de operação (como o gateway padrão) são
+  campos dos singletons `Configuracao<App>` (`omiva/core/models.py`, painel
+  de configurações só para superusuário). `.envs` só para segredo,
+  infraestrutura ou o que o boot precisa antes do banco; na dúvida, painel.
 - **Status de pagamento só muda por `pagamentos.services.aplicar_status`.**
   Ela concentra as transições permitidas e os efeitos (histórico do pedido,
   acesso, e-mail). Nenhum caminho novo grava `pagamento.status` direto.
 - **"À venda" tem regra única**: `Produto.a_venda` /
-  `ProdutoQuerySet.a_venda()` (publicado, não suspenso, preço > 0 e dono
-  ativo). Tudo que é público (vitrine, catálogo, busca, checkout) parte de
+  `ProdutoQuerySet.a_venda()` (publicado, não suspenso, preço > 0, dono
+  ativo, gateway padrão escolhido e conta de recebimento do dono nele não
+  recusada). Tudo que é público (vitrine, catálogo, busca, checkout) parte de
   `a_venda()`.
+- **Gateway só pela interface.** O domínio fala com o provedor por
+  `obter_gateway()` e pelos tipos normalizados de
+  `pagamentos/gateways/base.py`; nada de SDK do provedor fora do adaptador.
+  O gateway padrão vem de `provedor_padrao()` (painel), e o de um pagamento
+  existente, de `pagamento.provedor`. Adaptador novo passa a suíte
+  `pagamentos/tests/contrato.py` (`docs/gateways.rst`).
+- **Dinheiro em centavos no `financeiro`.** Rateio (`financeiro/rateio.py`,
+  funções puras) e livro-razão (`Lancamento`) usam `int` em centavos;
+  converta com `para_centavos`/`de_centavos`. Lançamento de venda, estorno e
+  chargeback só nasce pelos efeitos de `aplicar_status`/`registrar_estorno`;
+  repasse só por `financeiro.services.solicitar_repasse`. Todo lançamento
+  tem `chave` única (idempotente) e nunca é editado ou apagado: correção é
+  outro lançamento. Saldo sai de `financeiro.services.saldo`.
 - **Visibilidade e posse** dos produtos ficam em `omiva/conteudos/acesso.py`;
   download em `conteudos/midia_protegida.py`. A posse é uma só
   (`ProdutoUsuario`, usuário + produto) e dá acesso a tudo do produto. O

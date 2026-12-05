@@ -18,7 +18,10 @@ produto genérico (#4) reescreveu as migrations iniciais de `conteudos` e
 `vendas`: um banco que já rodou as anteriores precisa ser recriado. A área do
 produtor (#5) traz migrations novas em `core`, `conteudos` e `vendas`; a
 `vendas/0002` apaga os cupons sem produtor (os globais da equipe) e os
-descontos de pedido que os usavam.
+descontos de pedido que os usavam. A camada financeira (#6) traz o app
+`financeiro` e migrations novas em `core`, `pagamentos` e `financeiro`; o
+gateway passa a ser escolhido no painel (aba Pagamentos) e, sem ele, nada
+fica à venda.
 
 ### Adicionado
 
@@ -60,9 +63,50 @@ descontos de pedido que os usavam.
 - Status do vídeo na área do produtor (#5): pendente, processando, pronto ou
   erro, com "Processar de novo" no erro. A falha ao gerar o HLS manda e-mail
   à equipe (`ADMINS`).
+- Camada financeira independente de gateway (#6). A interface
+  `PagamentoGateway` ganha capacidades (split entre vários recebedores e
+  repasse controlado são obrigatórios), meios (Pix e cartão parcelado em até
+  12x), conta de recebimento, saldo, repasse, prazos de liquidação e estorno
+  parcial. Detalhes e o guia do adaptador em `docs/gateways.rst`.
+- Aba "Pagamentos" no painel de configurações (#6): gateway das cobranças
+  novas (com quantos produtores já têm conta em cada um e confirmação ao
+  trocar), taxa da plataforma (9,90% + R$ 1,99), juros do parcelamento
+  (2,99% a.m., Tabela Price) e garantia (7 dias, mínimo do CDC). Ao trocar de
+  gateway, as contas que faltam são criadas em segundo plano.
+- Rateio de cada venda (#6): a plataforma fica com a taxa e, no parcelado,
+  com os juros; o produtor com o resto, menos a comissão do afiliado. No
+  parcelado "sem juros", o produtor paga os juros. Os valores são gravados
+  em centavos junto com o pagamento, com as taxas da época.
+- Livro-razão (#6): um lançamento por parte e por parcela em cada venda,
+  liberado depois da garantia e da liquidação pelo gateway, e débitos no
+  estorno (total ou parcial, na proporção de cada parte), no chargeback e no
+  repasse. Uma tarefa diária ("Conferir saldos com o gateway") compara o
+  saldo do livro com o do gateway e avisa a equipe se divergir.
+- Conta de recebimento do produtor (#6): criada no gateway quando ele ativa o
+  "Quero vender". Em `/produtor/recebimentos/` (menu "Recebimentos") ele vê a
+  situação da conta, faz a verificação de identidade e acompanha o saldo
+  disponível e a liberar, como produtor e como afiliado.
+- Pagamento com Pix (QR Code e copia e cola, com a confirmação automática na
+  página) e com cartão, com a escolha das parcelas (#6). Os dados do cartão
+  são tokenizados no navegador pelo JS do gateway e não passam pelo
+  servidor; as origens do gateway entram na CSP só na página de pagamento.
+- Gateway falso para o ambiente local e os testes (#6), com simulação de
+  Pix, cartão aprovado ou recusado, verificação de identidade e webhook, e a
+  suíte de contrato que todo adaptador precisa passar
+  (`omiva/pagamentos/tests/contrato.py`).
 
 ### Alterado
 
+- O gateway padrão é escolhido no painel, não mais pela variável
+  `PAGAMENTOS_GATEWAY_PADRAO`, que saiu junto com o check `pagamentos.E001`
+  (#6). Entram os checks `pagamentos.E002` (gateway registrado sem as
+  capacidades obrigatórias) e `pagamentos.E003` (gateway falso fora de
+  `DEBUG`).
+- Um produto só fica à venda com um gateway escolhido e com a conta de
+  recebimento do produtor nesse gateway, pendente de verificação ou ativa
+  (#6). A página do pedido oferece "Pagar com Pix" e "Pagar com cartão" no
+  lugar de "Pagar agora".
+- A action de estorno do admin registra o valor estornado no evento (#6).
 - Cupom do produtor (#5): cada cupom tem dono e vale só para os produtos
   dele, todos ou os escolhidos (`Cupom.vale_para`,
   `Cupom.objects.aplicaveis_a`). O código fica em maiúsculas e é único por
@@ -96,9 +140,7 @@ descontos de pedido que os usavam.
   (#2), e `DJANGO_ALLOWED_HOSTS` não tem mais o default `gnpsistemas.com.br`
   em produção.
 - `Pagamento.provedor` deixa de ter uma lista fixa de opções e é validado
-  pelo registro `GATEWAYS` (#2). O system check `pagamentos.E001` recusa um
-  `PAGAMENTOS_GATEWAY_PADRAO` que não esteja registrado; vazio é permitido e
-  "Pagar agora" avisa que o pagamento pelo site não está disponível.
+  pelo registro `GATEWAYS` (#2).
 - E-mail de contato padrão do rodapé: `contato@omiva.com.br` (#2).
 - Só pt-BR: `LANGUAGES` fixado em `pt-br` (#2).
 
