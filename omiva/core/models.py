@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator
 from django.core.validators import MinValueValidator
@@ -199,6 +200,95 @@ class ConfiguracaoVendas(ConfiguracaoSingleton):
 
     def __str__(self):
         return "Configurações de vendas"
+
+
+def gateway_padrao_inicial():
+    """Gateway padrão com que a configuração nasce: nenhum, em qualquer
+    ambiente real (a equipe escolhe no painel). Só os testes começam com o
+    GatewayFalso (PAGAMENTOS_GATEWAY_PADRAO_INICIAL em config/settings/test.py),
+    para que todo teste tenha produtos à venda sem preparar o painel."""
+    return getattr(settings, "PAGAMENTOS_GATEWAY_PADRAO_INICIAL", "")
+
+
+class ConfiguracaoPagamentos(ConfiguracaoSingleton):
+    """Gateway das vendas novas e regras de dinheiro, editáveis no painel.
+
+    Os valores valem para as vendas seguintes: o rateio de cada pagamento
+    guarda as taxas do momento em que foi criado.
+
+    Attributes:
+        gateway_padrao (str): Provedor das vendas novas (chave de
+            `pagamentos.gateways.GATEWAYS`). Vazio: nada fica à venda.
+            Validado pelo formulário da aba (só provedores disponíveis), não
+            por choices, para que um adaptador novo não exija migration.
+        taxa_percentual (Decimal): Parte percentual da taxa da plataforma,
+            sobre o preço à vista.
+        taxa_fixa (Decimal): Parte fixa da taxa da plataforma, por venda.
+        juros_mensal (Decimal): Juros do parcelamento no cartão (% ao mês,
+            Tabela Price), somados ao valor cobrado e todos da plataforma.
+        garantia_dias (int): Dias, a partir da aprovação, em que o comprador
+            pode pedir reembolso. O saldo da venda só é liberado depois.
+    """
+
+    gateway_padrao = models.CharField(
+        max_length=20,
+        blank=True,
+        default=gateway_padrao_inicial,
+        verbose_name="Gateway padrão",
+        help_text=(
+            "Provedor que recebe as vendas novas. Pagamentos já feitos em outro "
+            "gateway continuam nele (estorno, conciliação e repasse). Só ficam à "
+            "venda os produtos de quem tem conta de recebimento neste gateway."
+        ),
+    )
+    taxa_percentual = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        default=Decimal("9.90"),
+        validators=[MinValueValidator(Decimal("0")), MaxValueValidator(Decimal("100"))],
+        verbose_name="Taxa da plataforma (%)",
+        help_text=(
+            "Percentual sobre o preço à vista de cada venda. As taxas do gateway "
+            "saem de dentro da taxa da plataforma."
+        ),
+    )
+    taxa_fixa = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal("1.99"),
+        validators=[MinValueValidator(Decimal("0"))],
+        verbose_name="Taxa fixa por venda (R$)",
+        help_text="Somada à taxa percentual em cada venda.",
+    )
+    juros_mensal = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        default=Decimal("2.99"),
+        validators=[MinValueValidator(Decimal("0")), MaxValueValidator(Decimal("100"))],
+        verbose_name="Juros do parcelamento (% ao mês)",
+        help_text=(
+            "Tabela Price, somada ao valor cobrado no cartão parcelado e toda da "
+            "plataforma. No parcelamento sem juros oferecido pelo produtor, sai da "
+            "parte dele."
+        ),
+    )
+    garantia_dias = models.PositiveSmallIntegerField(
+        default=7,
+        validators=[MinValueValidator(7)],
+        verbose_name="Garantia (dias)",
+        help_text=(
+            "Prazo de reembolso a partir da aprovação. O mínimo é 7 dias (direito "
+            "de arrependimento do Código de Defesa do Consumidor). O saldo da venda "
+            "só é liberado ao produtor e ao afiliado depois dele."
+        ),
+    )
+
+    class Meta:
+        verbose_name = "Configuração de pagamentos"
+        verbose_name_plural = "Configurações de pagamentos"
+
+    def __str__(self):
+        return "Configurações de pagamentos"
 
 
 class ConfiguracaoConteudos(ConfiguracaoSingleton):

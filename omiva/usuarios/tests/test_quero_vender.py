@@ -14,6 +14,8 @@ from django.contrib.messages import get_messages
 from django.urls import reverse
 from django.utils import timezone
 
+from omiva.core.models import ConfiguracaoPagamentos
+from omiva.financeiro.models import ContaRecebimento
 from omiva.usuarios.forms import DadosCadastraisForm
 from omiva.usuarios.forms import SocioAdministradorForm
 from omiva.usuarios.forms import idade
@@ -379,6 +381,45 @@ class TestAtivarPessoaFisica:
         assert mensagens(response) == [
             ("danger", "Corrija os erros indicados no formulário.")
         ]
+
+
+class TestContaDeRecebimento:
+    """#6: o produtor novo ganha a conta no gateway padrão, sem a qual os
+    produtos dele não ficam à venda."""
+
+    def test_ativar_cria_a_conta_no_gateway_padrao(
+        self, logado, verificado, django_capture_on_commit_callbacks
+    ):
+        with django_capture_on_commit_callbacks(execute=True):
+            logado.post(URL, DADOS_PF)
+
+        conta = ContaRecebimento.objects.get(usuario=verificado)
+        assert conta.provedor == "falso"
+        assert conta.situacao == "pendente"
+
+    def test_editar_nao_cria_de_novo(
+        self, logado, verificado, django_capture_on_commit_callbacks
+    ):
+        with django_capture_on_commit_callbacks(execute=True):
+            logado.post(URL, DADOS_PF)
+        with django_capture_on_commit_callbacks() as callbacks:
+            logado.post(URL, {**DADOS_PF, "ocupacao": "Médica"})
+
+        assert callbacks == []
+        assert ContaRecebimento.objects.filter(usuario=verificado).count() == 1
+
+    def test_sem_gateway_padrao_nao_agenda(
+        self, logado, verificado, django_capture_on_commit_callbacks
+    ):
+        ConfiguracaoPagamentos.objects.update_or_create(
+            pk=1, defaults={"gateway_padrao": ""}
+        )
+
+        with django_capture_on_commit_callbacks(execute=True):
+            logado.post(URL, DADOS_PF)
+
+        assert Produtor.objects.filter(usuario=verificado).exists()
+        assert not ContaRecebimento.objects.exists()
 
 
 class TestAtivarPessoaJuridica:

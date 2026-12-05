@@ -2,6 +2,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 
 from omiva.pagamentos.gateways import GATEWAYS
+from omiva.pagamentos.gateways import Meio
 from omiva.vendas.models import Pedido
 
 
@@ -26,7 +27,11 @@ class Pagamento(models.Model):
         pedido (Pedido): Pedido cobrado
         provedor (str): Provedor usado nesta tentativa (chave de GATEWAYS)
         status (str): Status atual do pagamento
-        valor (Decimal): Valor cobrado (snapshot de pedido.preco no momento da criação)
+        valor (Decimal): Valor cobrado do comprador: o preço do pedido no
+            momento da criação, mais os juros se o parcelamento for com
+            juros (ver financeiro.models.Rateio)
+        meio (str): Meio de pagamento escolhido (Pix, cartão)
+        parcelas (int): Parcelas no cartão (1 nos demais meios)
         id_externo (str): Identificador da cobrança no provedor
         id_transacao_externo (str): Identificador da transação efetivamente
             cobrada no provedor. Só é
@@ -53,6 +58,8 @@ class Pagamento(models.Model):
         max_length=20, choices=Status.choices, default=Status.PENDENTE
     )
     valor = models.DecimalField(max_digits=10, decimal_places=2)
+    meio = models.CharField(max_length=20, choices=Meio.choices, default=Meio.PIX)
+    parcelas = models.PositiveSmallIntegerField(default=1)
     id_externo = models.CharField(max_length=255, blank=True)
     id_transacao_externo = models.CharField(max_length=255, blank=True)
     data_criacao = models.DateTimeField(auto_now_add=True)
@@ -80,6 +87,53 @@ class Pagamento(models.Model):
         """Só um pagamento APROVADO com a transação do provedor conhecida
         pode ter o estorno disparado pelo app."""
         return self.status == self.Status.APROVADO and bool(self.id_transacao_externo)
+
+
+class Estorno(models.Model):
+    """Um estorno confirmado pelo provedor, parcial ou total. Os débitos
+    proporcionais no livro-razão (financeiro.Lancamento) apontam para ele.
+
+    O estorno parcial mantém o Pagamento APROVADO; só o total o leva a
+    ESTORNADO e revoga o acesso (ver pagamentos.services.aplicar_status).
+
+    Attributes:
+        pagamento (Pagamento): Pagamento estornado.
+        id_externo (str): Identificador do estorno no provedor; vazio no
+            estorno total registrado pela mudança de status, quando o evento
+            não o identificou.
+        centavos (int): Valor devolvido por este estorno.
+        total (bool): Registrado pela mudança para ESTORNADO, com o que
+            faltava estornar.
+    """
+
+    pagamento = models.ForeignKey(
+        Pagamento, on_delete=models.PROTECT, related_name="estornos"
+    )
+    id_externo = models.CharField(max_length=255, blank=True)
+    centavos = models.PositiveIntegerField()
+    total = models.BooleanField(default=False)
+    data_criacao = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["pagamento", "id_externo"],
+                condition=~models.Q(id_externo=""),
+                name="pagamentos_estorno_id_externo_unico_por_pagamento",
+            ),
+            models.UniqueConstraint(
+                fields=["pagamento"],
+                condition=models.Q(total=True),
+                name="pagamentos_estorno_um_total_por_pagamento",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(centavos__gt=0),
+                name="pagamentos_estorno_positivo",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Estorno de {self.centavos} centavos do pagamento #{self.pagamento_id}"
 
 
 class PagamentoEvento(models.Model):

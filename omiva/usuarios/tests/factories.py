@@ -62,7 +62,20 @@ class DadosCadastraisFactory(DjangoModelFactory[DadosCadastrais]):
 
 
 class ProdutorFactory(DjangoModelFactory[Produtor]):
+    """Produtor com conta de recebimento ativa no GatewayFalso, o gateway
+    padrão dos testes: os produtos dele ficam à venda.
+    `conta_recebimento=False` cria o produtor sem conta."""
+
     usuario = SubFactory(UsuarioFactory)
 
     class Meta:
         model = Produtor
+        skip_postgeneration_save = True
+
+    @post_generation
+    def conta_recebimento(self, create, extracted, **kwargs):
+        if not create or extracted is False:
+            return
+        from omiva.financeiro.tests.factories import ContaRecebimentoFactory
+
+        ContaRecebimentoFactory(usuario=self.usuario)

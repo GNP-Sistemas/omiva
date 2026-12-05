@@ -25,3 +25,23 @@ class PedidoFactory(DjangoModelFactory):
 
     class Meta:
         model = Pedido
+
+
+class PedidoComItemFactory(PedidoFactory):
+    """Pedido com um item, de um produto à venda, pelo preço do pedido: o
+    rateio do pagamento precisa do produtor dos itens."""
+
+    preco = Decimal("100.00")
+
+    @factory.post_generation
+    def item(self, create, extracted, **kwargs):
+        if not create:
+            return
+        from omiva.conteudos.tests.factories import ProdutoFactory
+        from omiva.vendas.models import PedidoItem
+
+        produto = extracted or ProdutoFactory(preco=self.preco)
+        PedidoItem.objects.create(pedido=self, produto=produto, preco=self.preco)
+
+    class Meta:
+        skip_postgeneration_save = True

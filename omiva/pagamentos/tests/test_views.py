@@ -18,13 +18,14 @@ from omiva.conftest import PROVEDOR_TESTE
 from omiva.conteudos.models import ProdutoUsuario
 from omiva.conteudos.tests.factories import EbookFactory
 from omiva.conteudos.tests.factories import ProdutoFactory
+from omiva.core.models import ConfiguracaoPagamentos
 from omiva.core.models import ConfiguracaoVendas
 from omiva.pagamentos.gateways import CobrancaConcluida
 from omiva.pagamentos.gateways import CobrancaCriada
 from omiva.pagamentos.gateways import CobrancaFalhou
 from omiva.pagamentos.gateways import EventoWebhook
 from omiva.pagamentos.gateways import ConsultaFalhou
-from omiva.pagamentos.gateways import PagamentoGateway
+from omiva.pagamentos.gateways.falso import GatewayFalso
 from omiva.pagamentos.gateways import SituacaoCobranca
 from omiva.pagamentos.gateways import WebhookInvalido
 from omiva.pagamentos.models import Pagamento
@@ -36,7 +37,7 @@ from omiva.vendas.models import Pedido
 from omiva.vendas.models import PedidoDesconto
 from omiva.vendas.models import PedidoItem
 from omiva.vendas.tests.factories import CupomFactory
-from omiva.vendas.tests.factories import PedidoFactory
+from omiva.vendas.tests.factories import PedidoComItemFactory as PedidoFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -46,12 +47,12 @@ URL_WEBHOOK = reverse(
 )
 
 
-class GatewayFake(PagamentoGateway):
-    """Gateway de teste, sem SDK nenhum: devolve o EventoWebhook, as
-    CobrancaCriada e a SituacaoCobranca configuradas e registra as chamadas
-    recebidas. `recuperar_concluida` faz recuperar_cobranca levantar
-    CobrancaConcluida; `situacao` e `id_transacao` podem ser uma exceção a
-    levantar."""
+class GatewayFake(GatewayFalso):
+    """Gateway de teste: o GatewayFalso com as respostas configuradas.
+    Devolve o EventoWebhook, as CobrancaCriada e a SituacaoCobranca
+    configuradas e registra as chamadas recebidas. `recuperar_concluida` faz
+    recuperar_cobranca levantar CobrancaConcluida; `situacao` e
+    `id_transacao` podem ser uma exceção a levantar."""
 
     provedor = PROVEDOR_TESTE
 
@@ -68,11 +69,12 @@ class GatewayFake(PagamentoGateway):
         situacao=None,
         id_transacao="pi_consultado",
     ):
+        super().__init__()
         self.evento = evento
         self.id_transacao = id_transacao
         self.invalido = invalido
         self.cobranca = cobranca or CobrancaCriada(
-            id_externo="cs_nova", client_secret="secret_nova"
+            id_externo="cs_nova", pix_copia_e_cola="pix_nova"
         )
         self.recuperada = recuperada
         self.criar_falha = criar_falha
@@ -81,11 +83,17 @@ class GatewayFake(PagamentoGateway):
         self.situacao = situacao
         self.criadas = []
         self.expiracoes = []
+        self.rateios = []
+        self.tokens = []
         self.recuperadas = []
 
-    def criar_cobranca(self, pagamento, return_url, *, expira_em):
+    def criar_cobranca(
+        self, pagamento, return_url, *, expira_em, rateio, token_cartao=""
+    ):
         self.criadas.append(pagamento)
         self.expiracoes.append(expira_em)
+        self.rateios.append(rateio)
+        self.tokens.append(token_cartao)
         if self.criar_falha:
             raise CobrancaFalhou
         return self.cobranca
@@ -109,12 +117,6 @@ class GatewayFake(PagamentoGateway):
         if isinstance(self.id_transacao, Exception):
             raise self.id_transacao
         return self.id_transacao
-
-    def estornar(self, pagamento):
-        raise NotImplementedError
-
-    def consultar_estorno_disputa(self, pagamento):
-        raise NotImplementedError
 
     def processar_webhook(self, request):
         if self.invalido:
@@ -161,16 +163,24 @@ class TestPagamentoIniciarView:
         response = _post_iniciar(client, gateway, pedido)
 
         assert response.status_code == HTTPStatus.OK
-        assert f"pagamentos/pagamento_checkout_{PROVEDOR_TESTE}.html" in [
+        assert "pagamentos/pagamento_checkout_pix.html" in [
             t.name for t in response.templates
         ]
-        assert response.context["cobranca"].client_secret == "secret_nova"
+        assert response.context["cobranca"].pix_copia_e_cola == "pix_nova"
         pagamento = Pagamento.objects.get()
         assert pagamento.status == Status.PENDENTE
         assert pagamento.id_externo == "cs_nova"
         assert pagamento.valor == Decimal("100.00")
+        assert pagamento.meio == "pix"
+        assert pagamento.parcelas == 1
         assert gateway.criadas == [pagamento]
         assert gateway.expiracoes == [pedido.prazo_pagamento]
+        # Rateio de R$ 100 à vista: 9,9% + R$ 1,99 para a plataforma.
+        assert [(p.papel, p.centavos) for p in gateway.rateios[0]] == [
+            ("plataforma", 1189),
+            ("produtor", 8811),
+        ]
+        assert pagamento.rateio.produtor_centavos == 8811
 
     def test_cobranca_com_url_redireciona_para_o_provedor(self, client):
         pedido = PedidoFactory(preco=Decimal("100.00"))
@@ -186,8 +196,10 @@ class TestPagamentoIniciarView:
         assert response.status_code == HTTPStatus.FOUND
         assert response.url == "https://provedor.teste/pagar/cs_x"
 
-    def test_sem_gateway_configurado_nao_cria_pagamento(self, client, settings):
-        settings.PAGAMENTOS_GATEWAY_PADRAO = ""
+    def test_sem_gateway_configurado_nao_cria_pagamento(self, client):
+        ConfiguracaoPagamentos.objects.update_or_create(
+            pk=1, defaults={"gateway_padrao": ""}
+        )
         pedido = PedidoFactory(preco=Decimal("100.00"))
         client.force_login(pedido.usuario)
         gateway = GatewayFake()
@@ -205,20 +217,17 @@ class TestPagamentoIniciarView:
         assert not Pagamento.objects.exists()
         assert gateway.criadas == []
 
-    def test_client_secret_chega_ao_template_escapado(self, client):
+    def test_pix_copia_e_cola_chega_ao_template_escapado(self, client):
         pedido = PedidoFactory(preco=Decimal("100.00"))
         client.force_login(pedido.usuario)
         gateway = GatewayFake(
-            cobranca=CobrancaCriada(id_externo="cs_x", client_secret="s'</script>")
+            cobranca=CobrancaCriada(id_externo="cs_x", pix_copia_e_cola="s'\"<b>")
         )
 
         response = _post_iniciar(client, gateway, pedido)
 
         html = response.content.decode()
-        assert (
-            '<script id="cobranca-teste" type="application/json">'
-            '"s\'\\u003C/script\\u003E"</script>'
-        ) in html
+        assert 'value="s&#x27;&quot;&lt;b&gt;"' in html
 
     def test_pedido_ja_pago_nao_cria_pagamento(self, client):
         pedido = PedidoFactory(preco=Decimal("100.00"))
@@ -241,14 +250,14 @@ class TestPagamentoIniciarView:
         pedido = PedidoFactory(preco=Decimal("100.00"))
         client.force_login(pedido.usuario)
         gateway = GatewayFake(
-            recuperada=CobrancaCriada(id_externo="cs_nova", client_secret="secret_nova")
+            recuperada=CobrancaCriada(id_externo="cs_nova", pix_copia_e_cola="pix")
         )
 
         primeira = _post_iniciar(client, gateway, pedido)
         segunda = _post_iniciar(client, gateway, pedido)
 
         assert primeira.status_code == segunda.status_code == HTTPStatus.OK
-        assert segunda.context["cobranca"].client_secret == "secret_nova"
+        assert segunda.context["cobranca"].pix_copia_e_cola == "pix"
         assert Pagamento.objects.count() == 1
         assert len(gateway.criadas) == 1
         assert gateway.recuperadas == [Pagamento.objects.get()]
@@ -551,7 +560,7 @@ class TestPagamentoIniciarViewPrazo:
         PagamentoFactory(pedido=pedido, id_externo="cs_aberta")
         client.force_login(pedido.usuario)
         gateway = GatewayFake(
-            recuperada=CobrancaCriada(id_externo="cs_aberta", client_secret="s")
+            recuperada=CobrancaCriada(id_externo="cs_aberta", pix_copia_e_cola="pix")
         )
 
         response = _post_iniciar(client, gateway, pedido)
@@ -641,7 +650,7 @@ class TestPagamentoIniciarViewCupomEsgotado:
         PedidoDesconto.objects.create(pedido=outro, cupom=cupom, valor=Decimal("10"))
         client.force_login(pedido.usuario)
         gateway = GatewayFake(
-            recuperada=CobrancaCriada(id_externo="cs_aberta", client_secret="s")
+            recuperada=CobrancaCriada(id_externo="cs_aberta", pix_copia_e_cola="pix")
         )
 
         response = _post_iniciar(client, gateway, pedido)
@@ -655,9 +664,8 @@ class TestPagamentoIniciarViewForaDeVenda:
     retoma nem abre cobrança, mas o que o cliente já pagou é honrado."""
 
     def _pedido(self, client, **produto):
-        pedido = PedidoFactory(preco=Decimal("100.00"))
         produto = ProdutoFactory(**{"preco": Decimal("100.00"), **produto})
-        PedidoItem.objects.create(pedido=pedido, produto=produto, preco=produto.preco)
+        pedido = PedidoFactory(preco=Decimal("100.00"), item=produto)
         client.force_login(pedido.usuario)
         return pedido, produto
 
@@ -686,8 +694,9 @@ class TestPagamentoIniciarViewForaDeVenda:
             {"suspenso": True, "suspenso_em": timezone.now()},
             {"produtor__usuario__is_active": False},
             {"preco": Decimal("0.00")},
+            {"produtor__conta_recebimento": False},
         ],
-        ids=["rascunho", "suspenso", "dono_inativo", "preco_zero"],
+        ids=["rascunho", "suspenso", "dono_inativo", "preco_zero", "dono_sem_conta"],
     )
     def test_item_fora_de_venda_nao_cria_cobranca(self, client, produto):
         pedido, produto = self._pedido(client, **produto)
@@ -703,7 +712,7 @@ class TestPagamentoIniciarViewForaDeVenda:
         pedido, produto = self._pedido(client, publicado=False)
         pagamento = PagamentoFactory(pedido=pedido, id_externo="cs_aberta")
         gateway = GatewayFake(
-            recuperada=CobrancaCriada(id_externo="cs_aberta", client_secret="s")
+            recuperada=CobrancaCriada(id_externo="cs_aberta", pix_copia_e_cola="pix")
         )
 
         response = _post_iniciar(client, gateway, pedido)
@@ -736,7 +745,7 @@ class TestPagamentoIniciarViewRateLimit:
         pedido = PedidoFactory(preco=Decimal("100.00"))
         client.force_login(pedido.usuario)
         gateway = GatewayFake(
-            recuperada=CobrancaCriada(id_externo="cs_nova", client_secret="secret_nova")
+            recuperada=CobrancaCriada(id_externo="cs_nova", pix_copia_e_cola="pix")
         )
 
         for _ in range(10):
@@ -751,7 +760,7 @@ class TestPagamentoIniciarViewRateLimit:
         pedido = PedidoFactory(preco=Decimal("100.00"))
         client.force_login(pedido.usuario)
         gateway = GatewayFake(
-            recuperada=CobrancaCriada(id_externo="cs_nova", client_secret="secret_nova")
+            recuperada=CobrancaCriada(id_externo="cs_nova", pix_copia_e_cola="pix")
         )
         for _ in range(10):
             _post_iniciar(client, gateway, pedido)
@@ -760,7 +769,7 @@ class TestPagamentoIniciarViewRateLimit:
         outro_client = Client()
         outro_client.force_login(outro_pedido.usuario)
         outro_gateway = GatewayFake(
-            cobranca=CobrancaCriada(id_externo="cs_outro", client_secret="secret_outro")
+            cobranca=CobrancaCriada(id_externo="cs_outro", pix_copia_e_cola="pix")
         )
 
         response = _post_iniciar(outro_client, outro_gateway, outro_pedido)
@@ -778,7 +787,7 @@ class TestConcorrenciaIniciarView:
     def test_dois_posts_simultaneos_resultam_em_uma_unica_sessao(self):
         pedido = PedidoFactory(preco=Decimal("100.00"))
         gateway = GatewayFake(
-            recuperada=CobrancaCriada(id_externo="cs_nova", client_secret="secret_nova")
+            recuperada=CobrancaCriada(id_externo="cs_nova", pix_copia_e_cola="pix")
         )
         clientes = []
         for _ in range(2):

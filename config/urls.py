@@ -29,6 +29,7 @@ urlpatterns = [
     path("produtos/", include("omiva.conteudos.urls_produtos")),
     # Área do produtor (#5): cupons em vendas, o resto em conteudos.
     path("produtor/cupons/", include("omiva.vendas.urls_produtor")),
+    path("produtor/recebimentos/", include("omiva.financeiro.urls_produtor")),
     path("produtor/", include("omiva.conteudos.urls_produtor")),
     path("conteudos/", include("omiva.conteudos.urls")),
     path(

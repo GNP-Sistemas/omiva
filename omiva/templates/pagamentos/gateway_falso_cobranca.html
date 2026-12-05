@@ -1,0 +1,28 @@
+{% extends "base/base.html" %}
+
+{% load i18n %}
+
+{% block title %}
+  {% translate "Simulação de pagamento" %}
+{% endblock title %}
+{% block content %}
+  <div class="row justify-content-center">
+    <div class="col-lg-6 text-center">
+      <div class="alert alert-warning" role="alert">
+        {% translate "Gateway falso: esta página só existe no ambiente de desenvolvimento." %}
+      </div>
+      <h1 class="h3 mb-3">{% blocktranslate with pk=pagamento.pk %}Pagamento #{{ pk }}{% endblocktranslate %}</h1>
+      <p class="text-muted">
+        {{ pagamento.get_meio_display }}: R$ {{ pagamento.valor }} ({{ pagamento.get_status_display }})
+      </p>
+      <form method="post" class="d-flex justify-content-center gap-2">
+        {% csrf_token %}
+        <button type="submit" name="acao" value="aprovar" class="btn btn-success">{% translate "Aprovar" %}</button>
+        <button type="submit"
+                name="acao"
+                value="recusar"
+                class="btn btn-outline-danger">{% translate "Recusar" %}</button>
+      </form>
+    </div>
+  </div>
+{% endblock content %}

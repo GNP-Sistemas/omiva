@@ -178,12 +178,13 @@ class TestPaginaDoPedido:
         client.force_login(pedido.usuario)
         return client.get(reverse("vendas:pedido_detalhar", kwargs={"pk": pedido.pk}))
 
-    def test_no_prazo_mostra_pagar_agora_e_o_prazo(self, client):
+    def test_no_prazo_mostra_os_meios_de_pagamento_e_o_prazo(self, client):
         pedido = _pedido_criado_ha(hours=1)
 
         conteudo = self._get(client, pedido).content.decode()
 
-        assert "Pagar agora" in conteudo
+        assert "Pagar com Pix" in conteudo
+        assert "Pagar com cartão" in conteudo
         assert "Pague até" in conteudo
 
     def test_vencido_esconde_pagar_agora(self, client):
@@ -191,7 +192,7 @@ class TestPaginaDoPedido:
 
         conteudo = self._get(client, pedido).content.decode()
 
-        assert "Pagar agora" not in conteudo
+        assert "Pagar com Pix" not in conteudo
         assert "O prazo para pagar este pedido terminou." in conteudo
 
     def test_cancelado_mostra_o_cancelamento(self, client):
@@ -200,7 +201,7 @@ class TestPaginaDoPedido:
 
         conteudo = self._get(client, pedido).content.decode()
 
-        assert "Pagar agora" not in conteudo
+        assert "Pagar com Pix" not in conteudo
         assert "Pedido cancelado: o prazo para pagamento terminou." in conteudo
 
     def test_meus_pedidos_mostra_cancelado(self, client):

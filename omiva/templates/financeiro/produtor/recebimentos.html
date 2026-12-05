@@ -1,0 +1,101 @@
+{% extends "usuarios/produtor_base.html" %}
+
+{% load i18n %}
+
+{% block title %}
+  {% translate "Recebimentos" %}
+{% endblock title %}
+{% block content %}
+  <h1 class="h3 mb-4">{% translate "Recebimentos" %}</h1>
+  {% if not gateway_padrao %}
+    <div class="alert alert-info" role="alert">
+      {% translate "Os recebimentos ainda não estão disponíveis: a plataforma não ativou um gateway de pagamento." %}
+    </div>
+  {% elif not conta_padrao %}
+    <div class="card shadow-sm mb-4">
+      <div class="card-body">
+        <h2 class="h5">{% translate "Conta de recebimento" %}</h2>
+        <p class="text-muted">
+          {% translate "Sua conta de recebimento ainda está sendo criada. Enquanto ela não existir, seus produtos não ficam à venda." %}
+        </p>
+        <form method="post"
+              action="{% url 'produtor_recebimentos:criar_conta' %}"
+              data-desabilitar-ao-enviar>
+          {% csrf_token %}
+          <button type="submit" class="btn btn-outline-secondary btn-sm">{% translate "Tentar criar de novo" %}</button>
+        </form>
+      </div>
+    </div>
+  {% else %}
+    <div class="card shadow-sm mb-4">
+      <div class="card-body">
+        <h2 class="h5">{% translate "Conta de recebimento" %}</h2>
+        {% if conta_padrao.situacao == "ativa" %}
+          <p class="mb-0">
+            <span class="badge bg-success">{{ conta_padrao.get_situacao_display }}</span>
+            {% translate "Sua identidade foi verificada: você recebe a sua parte de cada venda." %}
+          </p>
+        {% elif conta_padrao.situacao == "recusada" %}
+          <p class="mb-0">
+            <span class="badge bg-danger">{{ conta_padrao.get_situacao_display }}</span>
+            {% translate "O gateway recusou a verificação. Seus produtos estão fora da venda; fale com o suporte." %}
+          </p>
+        {% else %}
+          <p>
+            <span class="badge bg-warning text-dark">{{ conta_padrao.get_situacao_display }}</span>
+            {% translate "Seus produtos já estão à venda, mas o saldo só pode ser transferido para sua conta bancária depois da verificação de identidade." %}
+          </p>
+          <form method="post"
+                action="{% url 'produtor_recebimentos:verificar_identidade' %}"
+                data-desabilitar-ao-enviar>
+            {% csrf_token %}
+            <button type="submit" class="btn btn-brand">
+              <i class="bi bi-person-check me-1"></i>{% translate "Verificar identidade" %}
+            </button>
+          </form>
+        {% endif %}
+      </div>
+    </div>
+  {% endif %}
+  {% for item in contas %}
+    <div class="card shadow-sm mb-3">
+      <div class="card-body">
+        <h2 class="h5">
+          {% translate "Saldo" %}
+          {% if not item.padrao %}<small class="text-muted">({{ item.gateway }})</small>{% endif %}
+        </h2>
+        <div class="table-responsive">
+          <table class="table mb-0 align-middle">
+            <thead>
+              <tr>
+                <th></th>
+                <th class="text-end">{% translate "Disponível" %}</th>
+                <th class="text-end">{% translate "A liberar" %}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>{% translate "Como produtor" %}</td>
+                <td class="text-end">R$ {{ item.como_produtor.disponivel }}</td>
+                <td class="text-end">R$ {{ item.como_produtor.a_liberar }}</td>
+              </tr>
+              <tr>
+                <td>{% translate "Como afiliado" %}</td>
+                <td class="text-end">R$ {{ item.como_afiliado.disponivel }}</td>
+                <td class="text-end">R$ {{ item.como_afiliado.a_liberar }}</td>
+              </tr>
+              <tr class="fw-semibold">
+                <td>{% translate "Total (já descontados os repasses)" %}</td>
+                <td class="text-end">R$ {{ item.saldo.disponivel }}</td>
+                <td class="text-end">R$ {{ item.saldo.a_liberar }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="text-muted small mt-2 mb-0">
+          {% translate "O valor de cada venda fica a liberar até o fim do prazo de garantia e da liquidação pelo gateway." %}
+        </p>
+      </div>
+    </div>
+  {% endfor %}
+{% endblock content %}

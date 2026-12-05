@@ -1,8 +1,10 @@
 """System checks do app pagamentos (rodam em `manage.py check`, `migrate`,
 `runserver` e no boot do gunicorn via `django.setup()` + check no deploy).
 
-Os segredos de cada gateway são conferidos pelo adaptador dele; aqui fica o
-que vale para qualquer provedor.
+O gateway padrão é escolhido no painel e validado pelo formulário da aba
+(system checks não leem o banco). Aqui fica o que vale para o registro de
+gateways e para qualquer provedor; os segredos de cada um são conferidos
+pelo próprio adaptador (`configuracao_pendente`).
 """
 
 from django.conf import settings
@@ -12,6 +14,8 @@ from django.core.checks import Warning
 from django.core.checks import register
 
 from omiva.pagamentos.gateways import GATEWAYS
+from omiva.pagamentos.gateways import PROVEDOR_FALSO
+from omiva.pagamentos.gateways import classe_gateway
 
 # Precisa ficar igual ao default de PAGAMENTOS_IDEMPOTENCY_PREFIX em
 # config/settings/base.py: em produção esse setting é obrigatório (sem
@@ -22,10 +26,13 @@ _PREFIXO_IDEMPOTENCIA_PADRAO = "omiva"
 
 @register(Tags.security, deploy=False)
 def verificar_configuracao_pagamentos(app_configs, **kwargs):
-    """E001: PAGAMENTOS_GATEWAY_PADRAO aponta para um provedor que não está
-    em GATEWAYS. Toda tentativa de pagamento quebraria ao buscar o gateway.
-    Vazio é permitido: o pagamento pelo site fica indisponível e a view
-    avisa o usuário.
+    """E002: gateway registrado sem as capacidades obrigatórias (split com
+    vários recebedores e repasse controlado pela plataforma) ou com a chave
+    do registro diferente de `provedor`. O rateio e a garantia dependem
+    disso, então o boot recusa.
+
+    E003: GatewayFalso registrado com DEBUG=False. Ele aprova pagamentos
+    sem cobrar ninguém.
 
     W003: PAGAMENTOS_IDEMPOTENCY_PREFIX ainda no valor default fora de DEBUG,
     sinal de que o ambiente esqueceu de configurar um prefixo próprio. Se
@@ -33,13 +40,32 @@ def verificar_configuracao_pagamentos(app_configs, **kwargs):
     de idempotência quando apontarem para a mesma conta do gateway.
     """
     erros = []
-    gateway_padrao = getattr(settings, "PAGAMENTOS_GATEWAY_PADRAO", "")
-    if gateway_padrao and gateway_padrao not in GATEWAYS:
+    for provedor in GATEWAYS:
+        classe = classe_gateway(provedor)
+        faltas = classe.capacidades.faltas_obrigatorias()
+        if faltas:
+            erros.append(
+                Error(
+                    f"O gateway {provedor!r} não tem capacidades obrigatórias: "
+                    f"{', '.join(faltas)}.",
+                    id="pagamentos.E002",
+                )
+            )
+        if classe.provedor != provedor:
+            erros.append(
+                Error(
+                    f"O gateway registrado como {provedor!r} declara provedor "
+                    f"{classe.provedor!r}.",
+                    id="pagamentos.E002",
+                )
+            )
+
+    if PROVEDOR_FALSO in GATEWAYS and not settings.DEBUG:
         erros.append(
             Error(
-                f"PAGAMENTOS_GATEWAY_PADRAO é {gateway_padrao!r}, que não está "
-                "registrado em omiva.pagamentos.gateways.GATEWAYS.",
-                id="pagamentos.E001",
+                "O GatewayFalso está registrado com DEBUG=False: ele aprova "
+                "pagamentos sem cobrar. Desligue PAGAMENTOS_GATEWAY_FALSO.",
+                id="pagamentos.E003",
             )
         )
 

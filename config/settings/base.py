@@ -96,6 +96,7 @@ LOCAL_APPS = [
     "omiva.conteudos",
     "omiva.vendas",
     "omiva.pagamentos",
+    "omiva.financeiro",
     "omiva.paginas",
 ]
 # https://docs.djangoproject.com/en/dev/ref/settings/#installed-apps
@@ -449,10 +450,14 @@ STAFF_MFA_OBRIGATORIO = env.bool("DJANGO_STAFF_MFA_OBRIGATORIO", default=True)
 
 # Pagamentos
 # ------------------------------------------------------------------------------
-# Provedor usado para criar novas cobranças. Precisa ser uma chave registrada
-# em omiva.pagamentos.gateways.GATEWAYS; vazio enquanto nenhum adaptador
-# estiver registrado (#6/#8), e aí "Pagar agora" avisa que não há gateway.
-PAGAMENTOS_GATEWAY_PADRAO = env("PAGAMENTOS_GATEWAY_PADRAO", default="")
+# O gateway das vendas novas é escolhido pela equipe no painel de
+# configurações (ConfiguracaoPagamentos.gateway_padrao), não aqui. Os segredos
+# de cada provedor ficam no .envs, com o prefixo do provedor.
+#
+# Registra o GatewayFalso (omiva.pagamentos.gateways.falso), que simula um
+# provedor sem rede. Só o ambiente local e os testes ligam; pagamentos.E003
+# recusa o boot com ele registrado e DEBUG=False.
+PAGAMENTOS_GATEWAY_FALSO = False
 # Prefixo somado ao pk do Pagamento nas chaves de idempotência enviadas ao
 # gateway (ver omiva.pagamentos.services.chave_idempotencia): evita que dois
 # ambientes apontando para a mesma conta do gateway colidam nas mesmas chaves

@@ -6,6 +6,8 @@ from django.contrib.postgres.lookups import Unaccent
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Case
+from django.db.models import Exists
+from django.db.models import OuterRef
 from django.db.models import Q
 from django.db.models import Value
 from django.db.models import When
@@ -44,7 +46,20 @@ def gerar_caminho_midia_protegida_video(instance, filename):
 class ProdutoQuerySet(models.QuerySet):
     def a_venda(self):
         """Só o que pode ser vendido (regra em Produto.a_venda)."""
+        from omiva.financeiro.models import ContaRecebimento
+        from omiva.financeiro.services import SITUACOES_QUE_VENDEM
+        from omiva.pagamentos.gateways import provedor_padrao
+
+        provedor = provedor_padrao()
+        if not provedor:
+            return self.none()
+        conta = ContaRecebimento.objects.filter(
+            usuario=OuterRef("produtor__usuario"),
+            provedor=provedor,
+            situacao__in=SITUACOES_QUE_VENDEM,
+        )
         return self.filter(
+            Exists(conta),
             publicado=True,
             suspenso=False,
             preco__gt=0,
@@ -180,16 +195,24 @@ class Produto(models.Model):
     @property
     def a_venda(self):
         """Regra única de "à venda": publicado, não suspenso, preço maior
-        que zero e dono ativo. Preço 0 nunca é vendido: um produto de graça
+        que zero, dono ativo e com conta de recebimento (em verificação ou
+        ativa) no gateway padrão escolhido no painel — sem gateway padrão,
+        nada está à venda. Preço 0 nunca é vendido: um produto de graça
         ou ainda sem preço entraria num pedido e liberaria conteúdo pago
         junto com o resto dele. Vale na vitrine, no checkout e no
         pagamento; a versão em consulta é ProdutoQuerySet.a_venda()."""
-        return (
+        from omiva.financeiro.services import conta_que_vende
+        from omiva.pagamentos.gateways import provedor_padrao
+
+        if not (
             self.publicado
             and not self.suspenso
             and self.preco > 0
             and self.produtor.usuario.is_active
-        )
+        ):
+            return False
+        provedor = provedor_padrao()
+        return bool(provedor) and conta_que_vende(self.produtor.usuario_id, provedor)
 
     @property
     def eh_curso(self):
