@@ -1,5 +1,8 @@
+import re
+
 from django import forms
 
+from omiva.usuarios.validadores import cpf_valido
 from omiva.vendas.models import Cupom
 
 _DATA_WIDGETS = {
@@ -62,3 +65,70 @@ class CupomForm(forms.ModelForm):
         cleaned_data = super().clean()
         _validar_periodo_e_valor(cleaned_data, self.add_error)
         return cleaned_data
+
+
+class CheckoutForm(forms.Form):
+    """Dados do comprador no checkout por produto (#7). Para quem está
+    logado, o e-mail é o da conta (não muda aqui) e nome, CPF e celular vêm
+    preenchidos da conta. Meio, parcelas e token do cartão também chegam no
+    POST e são lidos pelo pagamento (pagamentos.views.IniciarPagamentoMixin).
+    """
+
+    nome = forms.CharField(label="Nome completo", max_length=255)
+    email = forms.EmailField(label="E-mail")
+    cpf = forms.CharField(
+        label="CPF",
+        max_length=14,
+        widget=forms.TextInput(
+            attrs={"data-mascara": "cpf", "inputmode": "numeric"},
+        ),
+    )
+    telefone = forms.CharField(
+        label="Celular",
+        max_length=15,
+        help_text="Com DDD.",
+        widget=forms.TextInput(
+            attrs={
+                "data-mascara": "telefone",
+                "inputmode": "tel",
+                "autocomplete": "tel",
+            }
+        ),
+    )
+    cupom = forms.CharField(label="Cupom de desconto", max_length=50, required=False)
+    chave = forms.UUIDField(widget=forms.HiddenInput)
+
+    def __init__(self, *args, usuario=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["nome"].widget.attrs["autocomplete"] = "name"
+        self.fields["email"].widget.attrs["autocomplete"] = "email"
+        if usuario is not None and usuario.is_authenticated:
+            self.fields["email"].disabled = True
+            self.fields["email"].help_text = "O e-mail da sua conta."
+            self.initial.setdefault("email", usuario.email)
+            self.initial.setdefault("nome", usuario.nome)
+            self.initial.setdefault("cpf", usuario.cpf)
+            self.initial.setdefault("telefone", usuario.telefone)
+
+    def clean_nome(self):
+        return " ".join(self.cleaned_data["nome"].split())
+
+    def clean_email(self):
+        return self.cleaned_data["email"].strip().lower()
+
+    def clean_cpf(self):
+        cpf = re.sub(r"\D", "", self.cleaned_data["cpf"])
+        if not cpf_valido(cpf):
+            msg = "CPF inválido."
+            raise forms.ValidationError(msg)
+        return cpf
+
+    def clean_telefone(self):
+        telefone = re.sub(r"\D", "", self.cleaned_data["telefone"])
+        if len(telefone) not in (10, 11):
+            msg = "Informe o celular com DDD."
+            raise forms.ValidationError(msg)
+        return telefone
+
+    def clean_cupom(self):
+        return self.cleaned_data["cupom"].strip().upper()

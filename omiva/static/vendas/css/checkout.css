@@ -1,0 +1,18 @@
+/* Checkout por produto (vendas/checkout.html). */
+
+.checkout-capa {
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+}
+
+@media (min-width: 992px) {
+  .checkout-resumo {
+    position: sticky;
+    top: 1.5rem;
+  }
+}
+
+/* O aviso do Pix só aparece com o Pix escolhido. */
+form[data-meio='cartao'] .checkout-pix-aviso {
+  display: none;
+}

@@ -55,8 +55,7 @@
         <div class="d-none" data-status-pagamento="aprovado">
           <i class="bi bi-check-circle-fill text-success display-4"></i>
           <h2 class="h3 mt-3">{% translate "Pagamento aprovado!" %}</h2>
-          <a class="btn btn-success mt-3"
-             href="{% url 'conteudos:meus_conteudos' %}">{% translate "Ver meus conteúdos" %}</a>
+          {% include "pagamentos/partials/_acesso_liberado.html" with email=pedido.email_contato %}
         </div>
         <div class="d-none" data-status-pagamento="recusado">
           <i class="bi bi-x-circle-fill text-danger display-4"></i>

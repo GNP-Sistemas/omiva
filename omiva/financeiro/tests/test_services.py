@@ -478,3 +478,80 @@ class TestConferirSaldos:
         assert agenda.task == conferir_saldos.name
         assert agenda.enabled
         assert agenda.interval.schedule.run_every == timedelta(days=1)
+
+
+class TestOpcoesDeParcelamento:
+    def test_com_juros_ate_o_maximo(self):
+        opcoes = services.opcoes_de_parcelamento(
+            Decimal("100.00"), parcelas_sem_juros=1, parcelas_max=12
+        )
+
+        assert [o.parcelas for o in opcoes] == list(range(1, 13))
+        assert not opcoes[0].com_juros
+        assert opcoes[-1].com_juros
+        assert opcoes[-1].total == Decimal("120.48")
+
+    def test_sem_juros_ate_o_numero_do_produtor(self):
+        opcoes = services.opcoes_de_parcelamento(
+            Decimal("100.00"), parcelas_sem_juros=3, parcelas_max=12
+        )
+
+        assert [o.com_juros for o in opcoes[:4]] == [False, False, False, True]
+        assert opcoes[2].total == Decimal("100.00")
+        assert opcoes[2].valor_parcela == Decimal("33.33")
+
+    def test_parcela_abaixo_do_minimo_do_painel_fica_de_fora(self):
+        configuracao = ConfiguracaoPagamentos.carregar()
+        configuracao.valor_minimo_parcela = Decimal("30.00")
+        configuracao.save()
+
+        opcoes = services.opcoes_de_parcelamento(
+            Decimal("100.00"), parcelas_sem_juros=1, parcelas_max=12
+        )
+
+        assert [o.parcelas for o in opcoes] == [1, 2, 3]
+
+    def test_a_vista_entra_mesmo_abaixo_do_minimo_da_parcela(self):
+        opcoes = services.opcoes_de_parcelamento(
+            Decimal("5.00"), parcelas_sem_juros=1, parcelas_max=12
+        )
+
+        assert [o.parcelas for o in opcoes] == [1]
+
+    def test_sem_juros_que_nao_fecha_fica_de_fora(self):
+        # R$ 10: a parte do produtor não cobre os juros de 12x sem juros.
+        opcoes = services.opcoes_de_parcelamento(
+            Decimal("10.00"), parcelas_sem_juros=12, parcelas_max=2
+        )
+
+        assert [(o.parcelas, o.com_juros) for o in opcoes] == [(1, False), (2, False)]
+
+    def test_pedido_usa_as_parcelas_sem_juros_gravadas(self):
+        pedido = PedidoComItemFactory(preco=Decimal("100.00"), parcelas_sem_juros=12)
+
+        calculo = services.calcular_para_pedido(pedido, parcelas=12)
+
+        assert calculo.sem_juros
+        assert calculo.total_centavos == 100_00
+        assert calculo.produtor_centavos == 67_63
+
+
+class TestSimularSemJuros:
+    def test_quanto_o_produtor_recebe(self):
+        simulacao = services.simular_sem_juros(Decimal("100.00"), 12)
+
+        assert simulacao[-1] == services.SimulacaoSemJuros(
+            12, Decimal("67.63"), Decimal("20.48")
+        )
+
+    def test_preco_que_nao_cobre_os_juros(self):
+        # R$ 2,25: a parte do produtor à vista (3 centavos) não cobre os juros.
+        simulacao = services.simular_sem_juros(Decimal("2.25"), 3)
+
+        assert simulacao == [
+            services.SimulacaoSemJuros(2, None, None),
+            services.SimulacaoSemJuros(3, None, None),
+        ]
+
+    def test_sem_preco(self):
+        assert services.simular_sem_juros(Decimal("0"), 12) == []

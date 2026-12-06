@@ -106,6 +106,13 @@ djLint reformata o template inteiro de forma errada se um comentário
   storage do Django. Caminho absoluto (ffmpeg), remoção de diretório e
   X-Accel-Redirect ficam ali, para trocar o disco por S3/R2 sem mexer nas
   views.
+- **Compra sem conta**: o checkout grava o comprador no `Pedido`
+  (`comprador_*`) e a conta só nasce na aprovação
+  (`vendas.compradores.vincular_conta`, chamada por `aplicar_status`). Quem
+  pode ver e pagar um pedido sai de `vendas.acesso` (conta logada ou pedido na
+  sessão/link assinado); nunca libere um pedido pelo e-mail digitado. Dados
+  do comprador para o gateway vêm de `comprador_do_pedido`, não de
+  `pedido.usuario`.
 - `em_alta` do `Produto` é só da staff: nenhum formulário do produtor expõe
   esse campo.
 - **Área do produtor** (`/produtor/`): toda view usa `ProdutorRequeridoMixin`

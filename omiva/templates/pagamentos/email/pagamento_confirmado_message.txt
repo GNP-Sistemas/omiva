@@ -4,4 +4,8 @@
 {% block content %}{% autoescape off %}{% blocktranslate with numero=pedido.pk %}O pagamento do seu pedido #{{ numero }} foi confirmado e o conteúdo já está liberado.{% endblocktranslate %}
 
 {% comment %}O include termina com a quebra de linha do arquivo.{% endcomment %}{% include "vendas/email/_resumo_pedido.txt" %}
-{% translate "Ver meus conteúdos" %}: {{ url_meus_conteudos }}{% endautoescape %}{% endblock content %}
+{% if url_primeiro_acesso %}{% blocktranslate with email=pedido.usuario.email %}Criamos a sua conta na Omiva com o e-mail {{ email }}. Defina uma senha para acessar o conteúdo:{% endblocktranslate %}
+
+{% translate "Criar minha senha" %}: {{ url_primeiro_acesso }}
+
+{% blocktranslate count dias=dias_primeiro_acesso %}O link vale por {{ dias }} dia. Depois disso, use o “Esqueci minha senha” com este e-mail.{% plural %}O link vale por {{ dias }} dias. Depois disso, use o “Esqueci minha senha” com este e-mail.{% endblocktranslate %}{% else %}{% translate "Ver meus conteúdos" %}: {{ url_meus_conteudos }}{% endif %}{% endautoescape %}{% endblock content %}

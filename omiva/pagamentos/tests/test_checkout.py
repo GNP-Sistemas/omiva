@@ -13,6 +13,7 @@ from django.contrib.messages import get_messages
 from django.urls import reverse
 
 from omiva.core.models import ConfiguracaoPagamentos
+from omiva.financeiro.services import OpcaoParcelamento
 from omiva.pagamentos.gateways import Capacidades
 from omiva.pagamentos.gateways import ConfigCheckout
 from omiva.pagamentos.gateways import Meio
@@ -101,15 +102,15 @@ class TestCartao:
             t.name for t in response.templates
         ]
         opcoes = response.context["opcoes_parcelas"]
-        assert [o["parcelas"] for o in opcoes] == list(range(1, 13))
-        assert opcoes[0] == {
-            "parcelas": 1,
-            "valor_parcela": Decimal("100.00"),
-            "total": Decimal("100.00"),
-            "com_juros": False,
-        }
-        assert opcoes[11]["total"] == Decimal("120.48")
-        assert opcoes[11]["valor_parcela"] == Decimal("10.04")
+        assert [o.parcelas for o in opcoes] == list(range(1, 13))
+        assert opcoes[0] == OpcaoParcelamento(
+            parcelas=1,
+            valor_parcela=Decimal("100.00"),
+            total=Decimal("100.00"),
+            com_juros=False,
+        )
+        assert opcoes[11].total == Decimal("120.48")
+        assert opcoes[11].valor_parcela == Decimal("10.04")
         html = response.content.decode()
         assert "tokenizacao_falsa" in html
         # Os campos do cartão nunca têm name: não chegam ao servidor.

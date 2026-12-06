@@ -57,6 +57,7 @@ def _dados(**alteracoes):
         "taxa_percentual": "9.90",
         "taxa_fixa": "1.99",
         "juros_mensal": "2.99",
+        "valor_minimo_parcela": "5.00",
         "garantia_dias": 7,
     }
     dados.update(alteracoes)

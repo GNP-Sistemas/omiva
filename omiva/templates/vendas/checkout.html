@@ -1,0 +1,193 @@
+{% extends "base/base.html" %}
+
+{% load i18n static crispy_forms_tags %}
+
+{% block title %}
+  {% blocktranslate with nome=produto.nome %}Comprar {{ nome }}{% endblocktranslate %}
+{% endblock title %}
+{% block css %}
+  {{ block.super }}
+  <link href="{% static 'vendas/css/checkout.css' %}" rel="stylesheet" />
+{% endblock css %}
+{% block javascript %}
+  {{ block.super }}
+  <script defer src="{% static 'vendas/js/checkout.js' %}"></script>
+  {% for script in scripts %}
+    <script defer src="{{ script }}"></script>
+  {% endfor %}
+{% endblock javascript %}
+{% block content %}
+  <div class="row g-4 justify-content-center">
+    <div class="col-lg-4 order-lg-2">
+      <div class="card shadow-sm checkout-resumo">
+        {% if produto.foto %}
+          <img class="card-img-top checkout-capa"
+               src="{{ produto.foto.url }}"
+               alt="" />
+        {% endif %}
+        <div class="card-body">
+          <p class="text-muted small mb-1">{{ produto.get_tipo_display }}</p>
+          <h1 class="h5">{{ produto.nome }}</h1>
+          <p class="text-muted small">
+            {% blocktranslate with nome=produto.produtor.usuario.nome %}Por {{ nome }}{% endblocktranslate %}
+          </p>
+          <p class="h4 mb-0">
+            <span class="text-brand-preco fw-bold" data-checkout-preco>R$ {{ produto.preco|floatformat:"2g" }}</span>
+          </p>
+        </div>
+      </div>
+    </div>
+    <div class="col-lg-7 order-lg-1">
+      {% comment %}
+        Os campos do cartão não têm name: nunca chegam ao servidor. O JS de
+        tokenização do gateway lê os campos data-cartao e grava o token em
+        token_cartao antes do envio. O checkout.js mantém data-meio no form
+        com o meio escolhido: com Pix, a tokenização não roda e os campos do
+        cartão ficam desabilitados (docs/gateways.rst).
+      {% endcomment %}
+      <form method="post"
+            data-checkout
+            {% if checkout %}data-checkout-cartao data-chave-publica="{{ checkout.chave_publica }}"{% endif %}
+            data-meio="{{ meio_escolhido }}"
+            data-desabilitar-ao-enviar>
+        {% csrf_token %}
+        {{ form.chave }}
+        {% if form.non_field_errors %}
+          <div class="alert alert-danger" role="alert">{% for erro in form.non_field_errors %}{{ erro }}{% endfor %}</div>
+        {% endif %}
+        <div class="card shadow-sm mb-4">
+          <div class="card-body">
+            <h2 class="h5 mb-3">{% translate "Seus dados" %}</h2>
+            {{ form.nome|as_crispy_field }}
+            {{ form.email|as_crispy_field }}
+            <div class="row">
+              <div class="col-sm-6">{{ form.cpf|as_crispy_field }}</div>
+              <div class="col-sm-6">{{ form.telefone|as_crispy_field }}</div>
+            </div>
+            {% if not user.is_authenticated %}
+              <p class="text-muted small mb-0">
+                {% translate "Não precisa criar conta: o acesso chega no seu e-mail assim que o pagamento for confirmado." %}
+              </p>
+            {% endif %}
+          </div>
+        </div>
+        <div class="card shadow-sm mb-4">
+          <div class="card-body">
+            <label class="form-label" for="{{ form.cupom.id_for_label }}">{{ form.cupom.label }}</label>
+            <div class="input-group">
+              <input type="text"
+                     name="{{ form.cupom.html_name }}"
+                     id="{{ form.cupom.id_for_label }}"
+                     value="{{ form.cupom.value|default_if_none:'' }}"
+                     maxlength="50"
+                     class="form-control text-uppercase{% if form.cupom.errors %} is-invalid{% endif %}" />
+              <button type="button"
+                      class="btn btn-outline-secondary"
+                      data-aplicar-cupom
+                      data-url="{{ url_cupom }}">{% translate "Aplicar" %}</button>
+            </div>
+            <p class="small mt-2 mb-0{% if form.cupom.errors %} text-danger{% endif %}"
+               role="status"
+               data-cupom-aviso>{% for erro in form.cupom.errors %}{{ erro }}{% endfor %}</p>
+          </div>
+        </div>
+        <div class="card shadow-sm mb-4">
+          <div class="card-body">
+            <h2 class="h5 mb-3">{% translate "Pagamento" %}</h2>
+            <div class="d-flex flex-wrap gap-3 mb-3">
+              {% for meio in meios %}
+                <div class="form-check">
+                  <input class="form-check-input"
+                         type="radio"
+                         name="meio"
+                         id="meio-{{ meio }}"
+                         value="{{ meio }}"
+                         {% if meio == meio_escolhido %}checked{% endif %} />
+                  <label class="form-check-label" for="meio-{{ meio }}">
+                    {% if meio == "pix" %}
+                      <i class="bi bi-qr-code me-1"></i>{% translate "Pix" %}
+                    {% else %}
+                      <i class="bi bi-credit-card me-1"></i>{% translate "Cartão de crédito" %}
+                    {% endif %}
+                  </label>
+                </div>
+              {% endfor %}
+            </div>
+            {% if checkout %}
+              <fieldset data-cartao-campos
+                        {% if meio_escolhido != "cartao" %}disabled class="d-none"{% endif %}>
+                <input type="hidden" name="token_cartao" value="" />
+                <div class="mb-3">
+                  <label class="form-label" for="cartao-numero">{% translate "Número do cartão" %}</label>
+                  <input id="cartao-numero"
+                         class="form-control"
+                         type="text"
+                         inputmode="numeric"
+                         autocomplete="cc-number"
+                         data-cartao="numero"
+                         required />
+                </div>
+                <div class="mb-3">
+                  <label class="form-label" for="cartao-nome">{% translate "Nome impresso no cartão" %}</label>
+                  <input id="cartao-nome"
+                         class="form-control"
+                         type="text"
+                         autocomplete="cc-name"
+                         data-cartao="nome"
+                         required />
+                </div>
+                <div class="row">
+                  <div class="col-6 mb-3">
+                    <label class="form-label" for="cartao-validade">{% translate "Validade (MM/AA)" %}</label>
+                    <input id="cartao-validade"
+                           class="form-control"
+                           type="text"
+                           inputmode="numeric"
+                           autocomplete="cc-exp"
+                           data-cartao="validade"
+                           required />
+                  </div>
+                  <div class="col-6 mb-3">
+                    <label class="form-label" for="cartao-cvv">{% translate "Código de segurança" %}</label>
+                    <input id="cartao-cvv"
+                           class="form-control"
+                           type="text"
+                           inputmode="numeric"
+                           autocomplete="cc-csc"
+                           data-cartao="cvv"
+                           required />
+                  </div>
+                </div>
+                <div class="mb-3">
+                  <label class="form-label" for="cartao-parcelas">{% translate "Parcelas" %}</label>
+                  <select id="cartao-parcelas" class="form-select" name="parcelas">
+                    {% for opcao in opcoes_parcelas %}
+                      <option value="{{ opcao.parcelas }}"
+                              {% if opcao.parcelas|stringformat:"d" == parcelas_escolhidas %}selected{% endif %}>
+                        {{ opcao.rotulo }}
+                      </option>
+                    {% endfor %}
+                  </select>
+                </div>
+                <div class="alert alert-danger d-none" role="alert" data-cartao-erro>
+                  {% translate "Confira os dados do cartão." %}
+                </div>
+              </fieldset>
+            {% endif %}
+            <p class="text-muted small checkout-pix-aviso">
+              {% translate "No Pix, o código para pagar aparece na próxima tela e o acesso é liberado assim que o pagamento for confirmado." %}
+            </p>
+          </div>
+        </div>
+        <p class="text-muted small">
+          {% translate "Ao comprar, você concorda com os Termos de Uso e a Política de Privacidade da Omiva." %}
+        </p>
+        <div class="d-grid">
+          <button type="submit" class="btn btn-brand btn-lg">
+            <i class="bi bi-lock-fill me-1"></i>{% translate "Comprar agora" %}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+{% endblock content %}

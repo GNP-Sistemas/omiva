@@ -37,6 +37,7 @@ from omiva.pagamentos.gateways import StatusRepasse
 from omiva.pagamentos.gateways import TipoCheckout
 from omiva.pagamentos.gateways import WebhookInvalido
 from omiva.pagamentos.models import Pagamento
+from omiva.pagamentos.services import comprador_do_pedido
 from omiva.pagamentos.tests.factories import PagamentoFactory
 from omiva.usuarios.tests.factories import DadosCadastraisFactory
 from omiva.vendas.tests.factories import PedidoComItemFactory
@@ -110,6 +111,7 @@ class ContratoGateway:
             "https://omiva.test/retorno/",
             expira_em=timezone.now() + timedelta(hours=24),
             rateio=financeiro.partes_para_gateway(rateio),
+            comprador=comprador_do_pedido(pagamento.pedido),
         )
 
         assert isinstance(cobranca, CobrancaCriada)
@@ -145,6 +147,7 @@ class ContratoGateway:
             "https://omiva.test/retorno/",
             expira_em=timezone.now() + timedelta(hours=24),
             rateio=financeiro.partes_para_gateway(rateio),
+            comprador=comprador_do_pedido(pagamento.pedido),
             token_cartao=self.token_cartao_aprovado(),
         )
 

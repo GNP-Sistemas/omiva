@@ -193,6 +193,25 @@ class ParteRateio:
 
 
 @dataclass(frozen=True)
+class Comprador:
+    """Quem paga a cobrança, com os dados que o checkout coletou e gravou
+    no Pedido. O adaptador os traduz para o cliente do provedor (que os
+    exige para o Pix, o antifraude do cartão e a nota do pagamento).
+
+    Attributes:
+        nome (str): Nome completo.
+        email (str): E-mail, em minúsculas.
+        documento (str): CPF, só dígitos.
+        telefone (str): Celular com DDD, só dígitos (10 ou 11).
+    """
+
+    nome: str
+    email: str
+    documento: str
+    telefone: str
+
+
+@dataclass(frozen=True)
 class ConfigCheckout:
     """Como a página de pagamento de um meio é montada (ver `TipoCheckout`).
 
@@ -441,6 +460,7 @@ class PagamentoGateway(ABC):
         *,
         expira_em: "datetime",
         rateio: list[ParteRateio],
+        comprador: Comprador,
         token_cartao: str = "",
     ) -> CobrancaCriada:
         """Cria a cobrança no provedor para o Pagamento informado, com o
@@ -457,6 +477,7 @@ class PagamentoGateway(ABC):
                 próprios limites de validade, documentando a tolerância.
             rateio: Partes da cobrança, somando `pagamento.valor` em
                 centavos. O adaptador as traduz para o split do provedor.
+            comprador: Quem paga (dados do checkout, gravados no Pedido).
             token_cartao: Token gerado pelo JS de tokenização (só cartão).
                 Os dados do cartão nunca passam pelo servidor.
 

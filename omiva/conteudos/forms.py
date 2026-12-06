@@ -20,8 +20,16 @@ from omiva.conteudos.models import gerar_caminho_midia_protegida_video
 from omiva.conteudos.ordenacao import proxima_ordem
 from omiva.core.models import ConfiguracaoConteudos
 from omiva.core.models import ConfiguracaoVendas
+from omiva.pagamentos.gateways import classe_gateway
+from omiva.pagamentos.gateways import provedor_padrao
 
 FORMATOS_CAPA = {"JPEG", "PNG", "WEBP"}
+
+
+def parcelas_max_do_gateway() -> int:
+    """Máximo de parcelas no cartão do gateway padrão (1 sem gateway)."""
+    provedor = provedor_padrao()
+    return classe_gateway(provedor).capacidades.parcelas_max if provedor else 1
 
 
 class ProdutoForm(forms.ModelForm):
@@ -30,7 +38,7 @@ class ProdutoForm(forms.ModelForm):
 
     class Meta:
         model = Produto
-        fields = ["tipo", "nome", "descricao", "foto", "preco"]
+        fields = ["tipo", "nome", "descricao", "foto", "preco", "parcelas_sem_juros"]
         labels = {"foto": "Imagem de capa", "preco": "Preço (R$)"}
         help_texts = {
             "tipo": "Curso tem módulos e aulas; e-book tem arquivos. Não muda depois.",
@@ -50,6 +58,29 @@ class ProdutoForm(forms.ModelForm):
         self.preco_minimo = ConfiguracaoVendas.carregar().preco_minimo_produto
         valor = f"{self.preco_minimo:.2f}".replace(".", ",")
         self.fields["preco"].help_text = f"Mínimo de R$ {valor}."
+        self._campo_parcelas_sem_juros()
+
+    def _campo_parcelas_sem_juros(self):
+        """Opções de 1 (nenhuma) até o máximo de parcelas do gateway padrão.
+        Um valor já salvo acima do máximo continua na lista: o checkout só
+        oferece até o máximo do gateway."""
+        maximo = parcelas_max_do_gateway()
+        atual = self.instance.parcelas_sem_juros or 1
+        escolhas = [(1, "Nenhuma: o comprador paga os juros do parcelamento")]
+        escolhas += [
+            (n, f"Até {n}x sem juros") for n in range(2, max(maximo, atual) + 1)
+        ]
+        self.fields["parcelas_sem_juros"] = forms.TypedChoiceField(
+            label="Parcelas sem juros no cartão",
+            choices=escolhas,
+            coerce=int,
+            initial=atual,
+            help_text=(
+                "Nas parcelas sem juros, o comprador paga o preço dividido e os "
+                "juros do parcelamento saem da sua parte. Acima delas, o "
+                "comprador paga os juros."
+            ),
+        )
 
     def clean_preco(self):
         preco = self.cleaned_data["preco"]

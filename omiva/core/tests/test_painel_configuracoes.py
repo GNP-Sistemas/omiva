@@ -49,6 +49,7 @@ def dados_vendas(**alteracoes):
         "vendas-cupom_reserva_pendente_horas": 24,
         "vendas-pedido_prazo_pagamento_horas": 24,
         "vendas-preco_minimo_produto": "5.00",
+        "vendas-primeiro_acesso_validade_dias": 7,
     }
     dados.update({f"vendas-{campo}": valor for campo, valor in alteracoes.items()})
     return dados

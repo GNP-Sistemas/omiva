@@ -4,8 +4,8 @@ app, cancelamento no checkout).
 
 A peça central é `aplicar_status`: a única função que deve mudar o status
 de um Pagamento depois de criado. Ela concentra a tabela de transições
-permitidas e os efeitos colaterais (histórico do pedido, concessão/revogação
-de acesso, e-mail de pagamento confirmado, lançamentos no livro-razão do app
+permitidas e os efeitos colaterais (histórico do pedido, conta de quem comprou
+sem login, concessão/revogação de acesso, e-mail de pagamento confirmado, lançamentos no livro-razão do app
 `financeiro`), para que nenhum caminho consiga,
 por exemplo, voltar um pagamento ESTORNADO (ou CHARGEBACK) para APROVADO e
 liberar o conteúdo de novo.
@@ -27,6 +27,7 @@ from omiva.financeiro import services as financeiro
 from omiva.financeiro.rateio import para_centavos
 from omiva.pagamentos.gateways import GATEWAYS
 from omiva.pagamentos.gateways import Assunto
+from omiva.pagamentos.gateways import Comprador
 from omiva.pagamentos.gateways import ConsultaFalhou
 from omiva.pagamentos.gateways import EventoWebhook
 from omiva.pagamentos.gateways import PagamentoGateway
@@ -35,6 +36,7 @@ from omiva.pagamentos.gateways import ValorCobrado
 from omiva.pagamentos.gateways import obter_gateway
 from omiva.pagamentos.models import Pagamento
 from omiva.pagamentos.models import PagamentoEvento
+from omiva.vendas.compradores import vincular_conta
 from omiva.vendas.models import Pedido
 from omiva.vendas.models import PedidoHistorico
 
@@ -61,6 +63,16 @@ def metadata_da_cobranca(pagamento: Pagamento) -> dict[str, str]:
         "pedido_id": str(pagamento.pedido_id),
         CHAVE_AMBIENTE: settings.PAGAMENTOS_IDEMPOTENCY_PREFIX,
     }
+
+
+def comprador_do_pedido(pedido: Pedido) -> Comprador:
+    """Os dados do comprador gravados no checkout, no formato do gateway."""
+    return Comprador(
+        nome=pedido.comprador_nome,
+        email=pedido.comprador_email,
+        documento=pedido.comprador_cpf,
+        telefone=pedido.comprador_telefone,
+    )
 
 
 def de_outro_ambiente(metadata: dict) -> bool:
@@ -344,6 +356,8 @@ def aplicar_status(
             )
             pedido.cancelado_em = None
             pedido.save(update_fields=["cancelado_em", "data_atualizacao"])
+        # Compra sem login: a conta (nova ou a do e-mail) só agora é ligada.
+        vincular_conta(pedido)
         # Idempotente: também cobre EM_DISPUTA -> APROVADO (disputa ganha),
         # caso em que o acesso nunca chegou a ser revogado.
         pedido.conceder_acesso()

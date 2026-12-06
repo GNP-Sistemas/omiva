@@ -2,6 +2,7 @@ from datetime import timedelta
 from decimal import ROUND_HALF_UP
 from decimal import Decimal
 
+from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models import Q
 from django.utils import timezone
@@ -185,10 +186,25 @@ class Cupom(models.Model):
 
 
 class Pedido(models.Model):
-    """Pedido de venda.
+    """Pedido de venda, fechado no checkout por produto (#7).
+
+    Quem compra sem conta fica só com os dados `comprador_*`: a conta é
+    criada (ou a existente, achada pelo e-mail) e ligada em `usuario` quando
+    o pagamento é aprovado (ver vendas.compradores).
 
     Attributes:
-        usuario (Usuario): Comprador
+        usuario (Usuario): Comprador. Vazio até a aprovação, na compra sem
+            login
+        comprador_nome (str): Nome informado no checkout
+        comprador_email (str): E-mail informado no checkout, em minúsculas
+        comprador_cpf (str): CPF informado no checkout, só dígitos
+        comprador_telefone (str): Celular com DDD, só dígitos
+        chave_checkout (UUID): Chave de idempotência do formulário de
+            checkout: o mesmo envio (duplo clique, refresh) devolve o mesmo
+            pedido
+        parcelas_sem_juros (int): Até quantas parcelas o produtor oferecia
+            sem juros no checkout (1 = nenhuma). Vale para todo o prazo de
+            pagamento, como o preço
         preco (Decimal): Soma dos itens menos os descontos (denormalizado)
         cancelado_em (datetime): Quando o pedido foi cancelado por vencer o
             prazo de pagamento sem ser pago (ver
@@ -205,6 +221,18 @@ class Pedido(models.Model):
         blank=True,
         related_name="pedidos",
     )
+    comprador_nome = models.CharField("Nome do comprador", max_length=255, blank=True)
+    comprador_email = models.EmailField("E-mail do comprador", blank=True)
+    comprador_cpf = models.CharField("CPF do comprador", max_length=11, blank=True)
+    comprador_telefone = models.CharField(
+        "Celular do comprador", max_length=11, blank=True
+    )
+    chave_checkout = models.UUIDField(
+        null=True, blank=True, unique=True, editable=False
+    )
+    parcelas_sem_juros = models.PositiveSmallIntegerField(
+        default=1, validators=[MinValueValidator(1)]
+    )
     preco = models.DecimalField(max_digits=10, decimal_places=2, default=0.00)
     cancelado_em = models.DateTimeField(null=True, blank=True, editable=False)
     data_criacao = models.DateTimeField(auto_now_add=True)
@@ -220,6 +248,12 @@ class Pedido(models.Model):
 
     def __str__(self):
         return f"Pedido #{self.pk}"
+
+    @property
+    def email_contato(self):
+        """Para onde vão os e-mails do pedido: a conta, se já houver, ou o
+        e-mail informado no checkout."""
+        return self.usuario.email if self.usuario_id else self.comprador_email
 
     def recalcular_preco(self):
         """Recalcula e persiste `preco` a partir dos itens e descontos

@@ -39,6 +39,7 @@ class ConfiguracaoPagamentosForm(forms.ModelForm):
             "taxa_percentual",
             "taxa_fixa",
             "juros_mensal",
+            "valor_minimo_parcela",
             "garantia_dias",
         ]
 

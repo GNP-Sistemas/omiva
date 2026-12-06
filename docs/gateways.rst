@@ -86,10 +86,14 @@ objeto do SDK do provedor sai do adaptador. Valores vão em centavos
 ``config_checkout(meio)``
   Como a página de pagamento funciona para o meio (``ConfigCheckout``, ver
   abaixo).
-``criar_cobranca(pagamento, return_url, *, expira_em, rateio, token_cartao="")``
+``criar_cobranca(pagamento, return_url, *, expira_em, rateio, comprador, token_cartao="")``
   Cria a cobrança com o split já dividido (``rateio``: lista de
   ``ParteRateio``, que soma o valor do pagamento e tem exatamente uma parte
-  com ``paga_taxas``, a da plataforma). Devolve ``CobrancaCriada``. Para Pix,
+  com ``paga_taxas``, a da plataforma). ``comprador`` (``Comprador``: nome,
+  e-mail, CPF e celular, só dígitos) traz os dados que o checkout gravou no
+  pedido; o adaptador os traduz para o cliente do provedor. A compra pode
+  ser de quem ainda não tem conta: nunca leia o comprador de
+  ``pagamento.pedido.usuario``. Devolve ``CobrancaCriada``. Para Pix,
   preencha ``pix_copia_e_cola`` (e ``pix_qr_code``, se houver). Para
   redirecionamento, preencha ``url_pagamento``. Falha levanta
   ``CobrancaFalhou``.
@@ -144,10 +148,16 @@ Checkout e tokenização do cartão
 ``chave_publica``
   Chave pública do gateway, entregue ao JS em ``data-chave-publica``.
 
-O formulário de cartão (``pagamentos/pagamento_checkout_cartao.html``) é
-genérico e o JS do adaptador segue este contrato:
+O cartão aparece em dois formulários genéricos: o do checkout por produto
+(``vendas/checkout.html``, com os dados do comprador, o cupom e o Pix na
+mesma página) e o da página do pedido
+(``pagamentos/pagamento_checkout_cartao.html``). O JS do adaptador segue
+este contrato nos dois:
 
 - O formulário tem ``data-checkout-cartao`` e ``data-chave-publica``.
+- No checkout por produto, o formulário tem ``data-meio`` com o meio
+  escolhido. Com ``data-meio`` diferente de ``cartao`` (o comprador escolheu
+  Pix), o JS não faz nada no ``submit``.
 - Os campos do cartão têm ``data-cartao="numero"``, ``"nome"``,
   ``"validade"`` e ``"cvv"`` e **não têm** ``name``: nunca chegam ao servidor
   do Omiva.

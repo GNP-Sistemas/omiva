@@ -2,8 +2,11 @@ from celery import shared_task
 
 from omiva.core.emails import enviar_email
 from omiva.core.emails import url_absoluta
+from omiva.core.models import ConfiguracaoVendas
 from omiva.pagamentos import services
 from omiva.pagamentos.models import Pagamento
+from omiva.usuarios.primeiro_acesso import link_primeiro_acesso
+from omiva.vendas.compradores import conta_nova
 
 # Agendada pelo django-celery-beat (Periodic tasks no admin; entrada criada
 # em pagamentos/migrations/0002_agendar_tarefas.py).
@@ -53,12 +56,20 @@ def enviar_email_pagamento_confirmado(self, pagamento_id):
     pedido = pagamento.pedido
     if pagamento.status != Pagamento.Status.APROVADO or pedido.usuario is None:
         return
+    contexto = {
+        "pedido": pedido,
+        "url_meus_conteudos": url_absoluta("conteudos:meus_conteudos"),
+    }
+    # Conta criada nesta compra (sem login): o e-mail leva o link para
+    # definir a senha.
+    if conta_nova(pedido.usuario):
+        contexto["url_primeiro_acesso"] = link_primeiro_acesso(pedido.usuario)
+        contexto["dias_primeiro_acesso"] = (
+            ConfiguracaoVendas.carregar().primeiro_acesso_validade_dias
+        )
     enviar_email(
         self,
         "pagamentos/email/pagamento_confirmado",
         pedido.usuario.email,
-        {
-            "pedido": pedido,
-            "url_meus_conteudos": url_absoluta("conteudos:meus_conteudos"),
-        },
+        contexto,
     )

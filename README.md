@@ -56,12 +56,15 @@ With Mailpit running, to view messages that are sent by your application, open y
 
 Além dos e-mails da conta (allauth), o comprador recebe dois e-mails (issue #245):
 
-- **Pedido recebido**, ao fechar o pedido (o checkout por produto chega na #7): itens, total, prazo para pagar e o
-  botão "Pagar agora". Templates em `templates/vendas/email/pedido_criado_*`.
+- **Pedido recebido**, ao fechar o pedido no checkout: itens, total, prazo para pagar e o botão "Ver o pedido e
+  pagar", um link assinado que abre o pedido sem login e vale pelo prazo de pagamento (`vendas.acesso`). Não sai se o
+  pedido já estiver pago quando a task rodar (cartão aprovado na hora). Templates em
+  `templates/vendas/email/pedido_criado_*`.
 - **Pagamento confirmado**, quando um pagamento passa de pendente (ou de cancelado, na reabertura) para aprovado em
   `pagamentos.services.aplicar_status`, seja qual for a origem (webhook, "Pagar agora", página do pedido ou de
   retorno, reconciliação). Webhook reentregue ou aprovação repetida
-  não reenviam; a disputa ganha também não. Templates em `templates/pagamentos/email/pagamento_confirmado_*`.
+  não reenviam; a disputa ganha também não. Para a conta criada pela compra sem login, o e-mail leva o link de
+  primeiro acesso (definir a senha). Templates em `templates/pagamentos/email/pagamento_confirmado_*`.
 
 Os dois saem pelo `AccountAdapter`, com o mesmo remetente, prefixo de assunto e layout dos e-mails da conta, em
 tasks Celery enfileiradas depois do commit (`omiva/core/emails.py`). Falha de SMTP tenta de novo 5 vezes, com
@@ -118,6 +121,27 @@ estornados. Se a aprovação chegou sem ele e a consulta ao provedor falhou, rod
 "Verificados: 0"):
 
     just manage preencher_id_transacao_externo
+
+#### Checkout por produto e compra sem conta
+
+Cada produto à venda tem o checkout em `/checkout/<slug>/` (botão "Comprar agora" da página do produto), sem
+carrinho: uma página com nome, e-mail, CPF e celular, cupom do produtor, Pix ou cartão com as parcelas. O POST fecha
+o pedido (`vendas/checkout.py`) e já inicia o pagamento.
+
+- **Sem conta**: os dados ficam no `Pedido` (`comprador_*`). A conta só nasce na aprovação do pagamento
+  (`vendas.compradores.vincular_conta`, chamada por `aplicar_status`); se o e-mail já é de uma conta, a compra vai para
+  ela, sem login e sem a tela revelar que a conta existe. A conta nova recebe no e-mail de confirmação o link de
+  primeiro acesso (`/usuarios/primeiro-acesso/...`): definir a senha verifica o e-mail e já faz o login. O link vale
+  pelos dias do painel (Configurações de vendas → "Validade do link de primeiro acesso", padrão 7) e uma vez só.
+- **Acesso ao pedido sem login**: pela sessão do navegador que fechou o checkout ou pelo link do e-mail "pedido
+  recebido" (`vendas.acesso`). Nunca pelo e-mail digitado.
+- **Logado**: o e-mail é o da conta; nome, CPF e celular vêm da conta e, se faltarem, são gravados nela na compra.
+- **Parcelas**: até o máximo do gateway, sem as de valor abaixo do mínimo do painel (Configurações de pagamentos →
+  "Valor mínimo da parcela", padrão R$ 5,00). O produtor escolhe no produto até quantas são sem juros; os juros
+  delas saem da parte dele, e o formulário do produto mostra quanto ele recebe em cada uma.
+- **Duplicidade**: o mesmo envio do formulário (duplo clique, refresh) devolve o mesmo pedido, e o pedido em aberto
+  do mesmo e-mail e produto que o navegador ou a conta já tem é reaproveitado.
+- **Rate limit**: checkout 10/min e cupom 20/min por IP; pagar, status e retorno por usuário ou IP.
 
 #### Prazo de pagamento do pedido
 

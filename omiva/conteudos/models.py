@@ -4,6 +4,7 @@ import uuid
 
 from django.contrib.postgres.lookups import Unaccent
 from django.core.exceptions import ValidationError
+from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models import Case
 from django.db.models import Exists
@@ -125,6 +126,9 @@ class Produto(models.Model):
             vendido, mas quem já comprou mantém o acesso
         motivo_suspensao (str): Por que a staff suspendeu
         suspenso_em (datetime): Quando foi suspenso. Vazio se não está
+        parcelas_sem_juros (int): Até quantas parcelas no cartão o comprador
+            paga sem juros (1 = nenhuma). Os juros dessas parcelas saem da
+            parte do produtor (financeiro.rateio)
     """
 
     class Tipo(models.TextChoices):
@@ -141,6 +145,11 @@ class Produto(models.Model):
     foto = models.ImageField(upload_to="produtos/fotos/", blank=True, null=True)
     preco = models.DecimalField(
         max_digits=10, decimal_places=2, default=0, verbose_name="Preço"
+    )
+    parcelas_sem_juros = models.PositiveSmallIntegerField(
+        default=1,
+        validators=[MinValueValidator(1)],
+        verbose_name="Parcelas sem juros",
     )
     publicado = models.BooleanField(default=False)
     em_alta = models.BooleanField(default=False, verbose_name="Em alta")
