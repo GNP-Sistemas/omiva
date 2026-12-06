@@ -8,6 +8,7 @@ from omiva.pagamentos.gateways.base import Capacidades
 from omiva.pagamentos.gateways.base import CobrancaConcluida
 from omiva.pagamentos.gateways.base import CobrancaCriada
 from omiva.pagamentos.gateways.base import CobrancaFalhou
+from omiva.pagamentos.gateways.base import Comprador
 from omiva.pagamentos.gateways.base import ConfigCheckout
 from omiva.pagamentos.gateways.base import ConsultaFalhou
 from omiva.pagamentos.gateways.base import EstornoFalhou
@@ -35,6 +36,7 @@ __all__ = [
     "CobrancaConcluida",
     "CobrancaCriada",
     "CobrancaFalhou",
+    "Comprador",
     "ConfigCheckout",
     "ConsultaFalhou",
     "EstornoFalhou",

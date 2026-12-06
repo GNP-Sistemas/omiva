@@ -167,6 +167,7 @@ class TestProduto:
             "nome": "Curso de Python",
             "descricao": "Do zero ao avançado.",
             "preco": "49.90",
+            "parcelas_sem_juros": 1,
         }
         dados.update(overrides)
         return dados
@@ -258,6 +259,39 @@ class TestProduto:
         assert curso.nome == "Novo nome"
         assert curso.tipo == Produto.Tipo.CURSO
         assert _mensagens(response) == [("success", 'Produto "Novo nome" atualizado.')]
+
+    def test_parcelas_sem_juros_ate_o_maximo_do_gateway(self, client, curso):
+        response = client.get(reverse("produtor:produto_editar", args=[curso.pk]))
+
+        campo = response.context["form"].fields["parcelas_sem_juros"]
+        assert [valor for valor, _rotulo in campo.choices] == list(range(1, 13))
+
+        client.post(
+            reverse("produtor:produto_editar", args=[curso.pk]),
+            self._dados(parcelas_sem_juros=3),
+        )
+        curso.refresh_from_db()
+        assert curso.parcelas_sem_juros == 3  # noqa: PLR2004
+
+    def test_parcelas_sem_juros_acima_do_maximo_e_recusado(self, client, curso):
+        response = client.post(
+            reverse("produtor:produto_editar", args=[curso.pk]),
+            self._dados(parcelas_sem_juros=13),
+        )
+
+        assert "parcelas_sem_juros" in response.context["form"].errors
+
+    def test_editar_mostra_quanto_recebe_sem_juros(self, client, curso):
+        curso.preco = Decimal("100.00")
+        curso.save()
+
+        response = client.get(reverse("produtor:produto_editar", args=[curso.pk]))
+
+        simulacao = response.context["simulacao_sem_juros"]
+        assert [s.parcelas for s in simulacao] == list(range(2, 13))
+        assert simulacao[-1].produtor == Decimal("67.63")
+        assert simulacao[-1].custo == Decimal("20.48")
+        assert "R$ 67,63" in response.content.decode()
 
     def test_publicar_com_pendencias_avisa_o_que_falta(self, client, curso):
         response = client.post(reverse("produtor:produto_publicar", args=[curso.pk]))

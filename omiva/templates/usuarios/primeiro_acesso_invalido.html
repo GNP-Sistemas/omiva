@@ -1,0 +1,20 @@
+{% extends "account/base_entrance.html" %}
+
+{% load i18n %}
+
+{% block head_title %}
+  {% translate "Link inválido" %}
+{% endblock head_title %}
+{% block content %}
+  <div class="mb-4">
+    <h1 class="h3">{% translate "Este link não vale mais" %}</h1>
+    <p class="fs-6 text-secondary m-0">
+      {% translate "O link de primeiro acesso venceu ou já foi usado. Peça um novo pelo “Esqueci minha senha”, com o e-mail da compra." %}
+    </p>
+  </div>
+  <div class="d-grid gap-2">
+    <a class="btn btn-brand btn-lg"
+       href="{% url 'account_reset_password' %}">{% translate "Esqueci minha senha" %}</a>
+    <a class="btn btn-outline-secondary" href="{% url 'account_login' %}">{% translate "Entrar" %}</a>
+  </div>
+{% endblock content %}

@@ -11,6 +11,7 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime
 from datetime import timedelta
+from decimal import Decimal
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -30,6 +31,7 @@ from omiva.financeiro.models import Repasse
 from omiva.financeiro.rateio import Calculo
 from omiva.financeiro.rateio import RateioInvalido
 from omiva.financeiro.rateio import calcular
+from omiva.financeiro.rateio import de_centavos
 from omiva.financeiro.rateio import dividir
 from omiva.financeiro.rateio import para_centavos
 from omiva.financeiro.rateio import ratear
@@ -87,19 +89,110 @@ def produtor_do_pedido(pedido):
     return get_user_model().objects.get(pk=ids.pop())
 
 
-def calcular_para_pedido(
-    pedido, *, parcelas: int = 1, sem_juros: bool = False
+def calcular_para_preco(
+    preco: Decimal, *, parcelas: int = 1, parcelas_sem_juros: int = 1
 ) -> Calculo:
-    """Rateio do pedido com as taxas atuais do painel."""
+    """Rateio de uma venda de `preco` com as taxas atuais do painel. O
+    parcelamento é sem juros (pagos pelo produtor) até `parcelas_sem_juros`
+    parcelas; acima disso, o comprador paga os juros."""
     configuracao = ConfiguracaoPagamentos.carregar()
     return calcular(
-        preco_centavos=para_centavos(pedido.preco),
+        preco_centavos=para_centavos(preco),
         parcelas=parcelas,
-        sem_juros=sem_juros,
+        sem_juros=1 < parcelas <= parcelas_sem_juros,
         juros_mensal=configuracao.juros_mensal,
         taxa_percentual=configuracao.taxa_percentual,
         taxa_fixa_centavos=para_centavos(configuracao.taxa_fixa),
     )
+
+
+def calcular_para_pedido(pedido, *, parcelas: int = 1) -> Calculo:
+    """Rateio do pedido, com as parcelas sem juros gravadas nele no
+    checkout."""
+    return calcular_para_preco(
+        pedido.preco,
+        parcelas=parcelas,
+        parcelas_sem_juros=pedido.parcelas_sem_juros,
+    )
+
+
+@dataclass(frozen=True)
+class OpcaoParcelamento:
+    """Um parcelamento no cartão oferecido ao comprador, em reais."""
+
+    parcelas: int
+    valor_parcela: Decimal
+    total: Decimal
+    com_juros: bool
+
+
+@dataclass(frozen=True)
+class SimulacaoSemJuros:
+    """Quanto o produtor recebe numa venda em `parcelas` sem juros (None:
+    o preço não cobre os juros e a taxa nesse parcelamento)."""
+
+    parcelas: int
+    produtor: Decimal | None
+    custo: Decimal | None
+
+
+def simular_sem_juros(preco: Decimal, parcelas_max: int) -> list[SimulacaoSemJuros]:
+    """Para o formulário do produto: em cada parcelamento de 2 até
+    `parcelas_max`, quanto o produtor recebe se oferecê-lo sem juros e quanto
+    isso custa a ele em relação à venda à vista (os juros que o comprador
+    deixa de pagar)."""
+    if preco is None or preco <= 0:
+        return []
+    try:
+        a_vista = calcular_para_preco(preco).produtor_centavos
+    except RateioInvalido:
+        return []
+    simulacoes = []
+    for parcelas in range(2, parcelas_max + 1):
+        try:
+            calculo = calcular_para_preco(
+                preco, parcelas=parcelas, parcelas_sem_juros=parcelas
+            )
+        except RateioInvalido:
+            simulacoes.append(SimulacaoSemJuros(parcelas, None, None))
+            continue
+        simulacoes.append(
+            SimulacaoSemJuros(
+                parcelas,
+                de_centavos(calculo.produtor_centavos),
+                de_centavos(a_vista - calculo.produtor_centavos),
+            )
+        )
+    return simulacoes
+
+
+def opcoes_de_parcelamento(
+    preco: Decimal, *, parcelas_sem_juros: int, parcelas_max: int
+) -> list[OpcaoParcelamento]:
+    """Parcelamentos no cartão que o checkout oferece para `preco`: de 1 até
+    `parcelas_max` (o máximo do gateway), menos os que o rateio não fecha
+    (parte do produtor zerada pelos juros do sem juros) e os de parcela
+    abaixo do mínimo do painel. O à vista entra sempre que fecha."""
+    minimo = para_centavos(ConfiguracaoPagamentos.carregar().valor_minimo_parcela)
+    opcoes = []
+    for parcelas in range(1, parcelas_max + 1):
+        try:
+            calculo = calcular_para_preco(
+                preco, parcelas=parcelas, parcelas_sem_juros=parcelas_sem_juros
+            )
+        except RateioInvalido:
+            continue
+        if parcelas > 1 and calculo.valor_parcela_centavos < minimo:
+            continue
+        opcoes.append(
+            OpcaoParcelamento(
+                parcelas=parcelas,
+                valor_parcela=de_centavos(calculo.valor_parcela_centavos),
+                total=de_centavos(calculo.total_centavos),
+                com_juros=calculo.juros_centavos > 0 and not calculo.sem_juros,
+            )
+        )
+    return opcoes
 
 
 def registrar_rateio(pagamento: Pagamento, calculo: Calculo, produtor) -> Rateio:

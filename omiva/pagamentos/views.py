@@ -2,7 +2,6 @@ import logging
 
 from django.conf import settings
 from django.contrib import messages
-from django.contrib.auth.mixins import LoginRequiredMixin
 from django.http import HttpResponse
 from django.http import HttpResponseBadRequest
 from django.http import JsonResponse
@@ -33,22 +32,23 @@ from omiva.pagamentos.gateways.base import MEIOS_DO_CHECKOUT
 from omiva.pagamentos.models import Pagamento
 from omiva.pagamentos.models import PagamentoEvento
 from omiva.pagamentos.services import aplicar_status
+from omiva.pagamentos.services import comprador_do_pedido
 from omiva.pagamentos.services import processar_evento
 from omiva.pagamentos.services import sincronizar_cobranca
 from omiva.pagamentos.services import sincronizar_cobrancas_do_pedido
+from omiva.vendas.acesso import pedidos_do_comprador
 from omiva.vendas.models import Cupom
 from omiva.vendas.models import Pedido
 
 logger = logging.getLogger(__name__)
 
 
-@method_decorator(
-    ratelimit(key="user", rate="10/m", method="POST", block=True), name="post"
-)
-class PagamentoIniciarView(LoginRequiredMixin, View):
-    """Cria um Pagamento para o Pedido informado e inicia a cobrança no
-    gateway padrão escolhido no painel (`provedor_padrao`), pelo meio
-    escolhido (`meio`: Pix ou cartão; `parcelas` no cartão).
+class IniciarPagamentoMixin:
+    """Cria um Pagamento para um Pedido e inicia a cobrança no gateway padrão
+    escolhido no painel (`provedor_padrao`), pelo meio escolhido no POST
+    (`meio`: Pix ou cartão; `parcelas` e `token_cartao` no cartão). Usado
+    pela página do pedido (`PagamentoIniciarView`) e pelo checkout por
+    produto (vendas.views_checkout), que fecha o pedido e paga no mesmo POST.
 
     A página de pagamento vem do adaptador (`config_checkout`), por tipo e
     sem nada do provedor nos templates: redirecionamento para a página do
@@ -75,12 +75,8 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
     venda não retoma nem abre cobrança (issue #198).
     """
 
-    def post(self, request, *args, **kwargs):
-        pedido = get_object_or_404(
-            Pedido.objects.select_for_update(),
-            pk=kwargs["pedido_pk"],
-            usuario=request.user,
-        )
+    def iniciar_pagamento(self, request, pedido):
+        """`pedido` precisa vir travado (select_for_update)."""
         if pedido.pagamentos.filter(status=Pagamento.Status.APROVADO).exists():
             messages.info(request, "Este pedido já está pago.")
             return redirect("vendas:pedido_detalhar", pk=pedido.pk)
@@ -154,7 +150,7 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
             )
             return redirect("vendas:pedido_detalhar", pk=pedido.pk)
 
-        escolha = self._escolha(request, gateway)
+        escolha = self._escolha(request, gateway, pedido)
         if escolha is None:
             messages.error(request, "Escolha um meio de pagamento válido.")
             return redirect("vendas:pedido_detalhar", pk=pedido.pk)
@@ -200,6 +196,7 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
                 self._return_url(request, pagamento),
                 expira_em=pedido.prazo_pagamento,
                 rateio=financeiro.partes_para_gateway(rateio),
+                comprador=comprador_do_pedido(pedido),
                 token_cartao=token_cartao,
             )
         except CobrancaFalhou, ContaAusente:
@@ -224,10 +221,10 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
         return self._responder(request, gateway, pedido, pagamento, cobranca)
 
     @staticmethod
-    def _escolha(request, gateway):
+    def _escolha(request, gateway, pedido):
         """(meio, parcelas, token do cartão) do POST, ou None se o meio não
-        é oferecido pelo checkout e pelo gateway, ou as parcelas são
-        inválidas. Sem meio no POST, Pix."""
+        é oferecido pelo checkout e pelo gateway, ou o parcelamento não está
+        entre os oferecidos (`opcoes_do_pedido`). Sem meio no POST, Pix."""
         meio = request.POST.get("meio") or Meio.PIX
         if meio not in MEIOS_DO_CHECKOUT or meio not in gateway.capacidades.meios:
             return None
@@ -235,8 +232,11 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
             parcelas = int(request.POST.get("parcelas") or 1)
         except ValueError:
             return None
-        maximo = gateway.capacidades.parcelas_max if meio == Meio.CARTAO else 1
-        if not 1 <= parcelas <= maximo:
+        if meio == Meio.CARTAO:
+            oferecidas = {o.parcelas for o in opcoes_do_pedido(pedido, gateway)}
+            if parcelas not in oferecidas:
+                return None
+        elif parcelas != 1:
             return None
         return meio, parcelas, request.POST.get("token_cartao", "").strip()
 
@@ -334,10 +334,10 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
             "pagamentos/pagamento_checkout_cartao.html",
             {
                 "pedido": pedido,
-                "opcoes_parcelas": opcoes_de_parcelas(pedido, gateway),
+                "opcoes_parcelas": opcoes_do_pedido(pedido, gateway),
                 "parcelas_escolhidas": parcelas,
                 "checkout": config,
-                "scripts": [_url_do_script(script) for script in config.scripts],
+                "scripts": [url_do_script(script) for script in config.scripts],
             },
         )
         return com_csp_do_checkout(response, config)
@@ -358,34 +358,40 @@ class PagamentoIniciarView(LoginRequiredMixin, View):
                 "pedido": pedido,
                 "pagamento": pagamento,
                 "cobranca": cobranca,
-                "scripts": [_url_do_script(script) for script in config.scripts],
+                "scripts": [url_do_script(script) for script in config.scripts],
             },
         )
         return com_csp_do_checkout(response, config)
 
 
-def opcoes_de_parcelas(pedido, gateway) -> list[dict]:
-    """Parcelamentos oferecidos no cartão, com o valor de cada parcela e o
-    total com juros. Um parcelamento cujo rateio não fecha (preço baixo para
-    os juros) fica de fora."""
-    opcoes = []
-    for parcelas in range(1, gateway.capacidades.parcelas_max + 1):
-        try:
-            calculo = financeiro.calcular_para_pedido(pedido, parcelas=parcelas)
-        except RateioInvalido:
-            break
-        opcoes.append(
-            {
-                "parcelas": parcelas,
-                "valor_parcela": de_centavos(calculo.valor_parcela_centavos),
-                "total": de_centavos(calculo.total_centavos),
-                "com_juros": calculo.juros_centavos > 0,
-            }
+@method_decorator(
+    ratelimit(key="user_or_ip", rate="10/m", method="POST", block=True),
+    name="post",
+)
+class PagamentoIniciarView(IniciarPagamentoMixin, View):
+    """Pagar (ou retomar o pagamento de) um pedido já fechado, pela página
+    do pedido. Vale para a conta logada e para o pedido guardado na sessão
+    (compra sem conta, vendas.acesso)."""
+
+    def post(self, request, *args, **kwargs):
+        pedido = get_object_or_404(
+            pedidos_do_comprador(request, Pedido.objects.select_for_update()),
+            pk=kwargs["pedido_pk"],
         )
-    return opcoes
+        return self.iniciar_pagamento(request, pedido)
 
 
-def _url_do_script(script: str) -> str:
+def opcoes_do_pedido(pedido, gateway) -> list[financeiro.OpcaoParcelamento]:
+    """Parcelamentos no cartão oferecidos para o pedido, com as parcelas sem
+    juros gravadas nele no checkout."""
+    return financeiro.opcoes_de_parcelamento(
+        pedido.preco,
+        parcelas_sem_juros=pedido.parcelas_sem_juros,
+        parcelas_max=gateway.capacidades.parcelas_max,
+    )
+
+
+def url_do_script(script: str) -> str:
     """Script do adaptador: URL absoluta do provedor, ou arquivo estático."""
     return script if script.startswith("https://") else static(script)
 
@@ -411,7 +417,10 @@ def com_csp_do_checkout(response, config):
     return response
 
 
-class PagamentoRetornoView(LoginRequiredMixin, View):
+@method_decorator(
+    ratelimit(key="user_or_ip", rate="30/m", method="GET", block=True), name="get"
+)
+class PagamentoRetornoView(View):
     """Página de retorno após a confirmação do pagamento no front-end
     (client-side) ou após um redirecionamento do provedor (ex.: 3D Secure).
 
@@ -425,7 +434,7 @@ class PagamentoRetornoView(LoginRequiredMixin, View):
         pagamento = get_object_or_404(
             Pagamento,
             pk=kwargs["pagamento_pk"],
-            pedido__usuario=request.user,
+            pedido__in=pedidos_do_comprador(request),
         )
         em_processamento = False
         if pagamento.status == Pagamento.Status.PENDENTE:
@@ -440,9 +449,9 @@ class PagamentoRetornoView(LoginRequiredMixin, View):
 
 @method_decorator(never_cache, name="get")
 @method_decorator(
-    ratelimit(key="user", rate="30/m", method="GET", block=True), name="get"
+    ratelimit(key="user_or_ip", rate="30/m", method="GET", block=True), name="get"
 )
-class PedidoStatusPagamentoView(LoginRequiredMixin, View):
+class PedidoStatusPagamentoView(View):
     """Situação do pagamento de um pedido, em JSON, para o JS das telas de
     "pagamento em processamento" (static/pagamentos/js/status_pagamento.js)
     trocar o estado sozinho quando o pagamento é confirmado (issue #210).
@@ -459,7 +468,9 @@ class PedidoStatusPagamentoView(LoginRequiredMixin, View):
     """
 
     def get(self, request, *args, **kwargs):
-        pedido = get_object_or_404(Pedido, pk=kwargs["pedido_pk"], usuario=request.user)
+        pedido = get_object_or_404(
+            pedidos_do_comprador(request), pk=kwargs["pedido_pk"]
+        )
         pagamentos = pedido.pagamentos.all()
         if pagamentos.filter(status=Pagamento.Status.APROVADO).exists():
             status = "aprovado"

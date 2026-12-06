@@ -11,6 +11,17 @@
     {% blocktranslate with numero=pedido.pk %}O pagamento do seu pedido #{{ numero }} foi confirmado e o conteúdo já está liberado.{% endblocktranslate %}
   </p>
   {% include "vendas/email/_resumo_pedido.html" %}
-  {% translate "Ver meus conteúdos" as texto %}
-  {% include "account/email/_botao.html" with url=url_meus_conteudos %}
+  {% if url_primeiro_acesso %}
+    <p style="margin:0 0 16px">
+      {% blocktranslate with email=pedido.usuario.email %}Criamos a sua conta na Omiva com o e-mail {{ email }}. Defina uma senha para acessar o conteúdo:{% endblocktranslate %}
+    </p>
+    {% translate "Criar minha senha" as texto %}
+    {% include "account/email/_botao.html" with url=url_primeiro_acesso %}
+    <p style="margin:0;font-size:13px;color:#6c757d">
+      {% blocktranslate count dias=dias_primeiro_acesso %}O link vale por {{ dias }} dia. Depois disso, use o “Esqueci minha senha” com este e-mail.{% plural %}O link vale por {{ dias }} dias. Depois disso, use o “Esqueci minha senha” com este e-mail.{% endblocktranslate %}
+    </p>
+  {% else %}
+    {% translate "Ver meus conteúdos" as texto %}
+    {% include "account/email/_botao.html" with url=url_meus_conteudos %}
+  {% endif %}
 {% endblock content %}

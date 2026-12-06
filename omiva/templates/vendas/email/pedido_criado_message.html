@@ -13,7 +13,7 @@
   <p style="margin:0 0 16px">
     {% blocktranslate with prazo=pedido.prazo_pagamento|date:"d/m/Y H:i" %}Para liberar o conteúdo, conclua o pagamento até {{ prazo }}. Depois disso, será preciso fazer um novo pedido.{% endblocktranslate %}
   </p>
-  {% translate "Pagar agora" as texto %}
+  {% translate "Ver o pedido e pagar" as texto %}
   {% include "account/email/_botao.html" with url=url_pedido %}
   <p style="margin:0;font-size:13px;color:#6c757d">
     {% translate "Boleto e Pix podem levar até 1 dia útil para serem confirmados. Avisaremos por e-mail quando o pagamento for aprovado." %}

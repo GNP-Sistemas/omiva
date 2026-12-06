@@ -27,6 +27,7 @@ from omiva.pagamentos.gateways.base import Capacidades
 from omiva.pagamentos.gateways.base import CobrancaConcluida
 from omiva.pagamentos.gateways.base import CobrancaCriada
 from omiva.pagamentos.gateways.base import CobrancaFalhou
+from omiva.pagamentos.gateways.base import Comprador
 from omiva.pagamentos.gateways.base import ConfigCheckout
 from omiva.pagamentos.gateways.base import EstornoFalhou
 from omiva.pagamentos.gateways.base import EstornoInformado
@@ -93,16 +94,18 @@ class GatewayFalso(PagamentoGateway):
         return ConfigCheckout(tipo=TipoCheckout.REDIRECIONAMENTO)
 
     def criar_cobranca(
-        self, pagamento, return_url, *, expira_em, rateio, token_cartao=""
+        self, pagamento, return_url, *, expira_em, rateio, comprador, token_cartao=""
     ):
         self._registrar(
             "criar_cobranca",
             pagamento=pagamento,
             expira_em=expira_em,
             rateio=rateio,
+            comprador=comprador,
             token_cartao=token_cartao,
         )
         _conferir_rateio(rateio, _centavos(pagamento.valor), CobrancaFalhou)
+        _conferir_comprador(comprador)
         if pagamento.meio == Meio.CARTAO:
             if not token_cartao:
                 msg = "Cobrança no cartão sem token."
@@ -348,6 +351,19 @@ def _conferir_rateio(
     if sum(1 for parte in rateio if parte.paga_taxas) != 1:
         msg = "Exatamente uma parte do rateio paga as taxas."
         raise erro(msg)
+
+
+def _conferir_comprador(comprador: Comprador) -> None:
+    """Um provedor de verdade recusa a cobrança sem os dados do cliente (o
+    Pix e o antifraude exigem): o falso também."""
+    faltando = [
+        campo
+        for campo in ("nome", "email", "documento", "telefone")
+        if not getattr(comprador, campo)
+    ]
+    if faltando:
+        msg = f"Comprador sem {', '.join(faltando)}."
+        raise CobrancaFalhou(msg)
 
 
 def _url_ou_none(nome: str, **kwargs) -> str | None:

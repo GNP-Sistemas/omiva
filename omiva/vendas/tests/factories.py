@@ -8,6 +8,9 @@ from factory.django import DjangoModelFactory
 from omiva.vendas.models import Cupom
 from omiva.vendas.models import Pedido
 
+# CPF que passa nos dígitos verificadores (gerado para teste).
+CPF_VALIDO = "52998224725"
+
 
 class CupomFactory(DjangoModelFactory):
     produtor = factory.SubFactory("omiva.usuarios.tests.factories.ProdutorFactory")
@@ -21,7 +24,18 @@ class CupomFactory(DjangoModelFactory):
 
 
 class PedidoFactory(DjangoModelFactory):
+    """Pedido de um usuário logado, com os dados do comprador que o checkout
+    grava (os da conta, um CPF válido e um celular)."""
+
     usuario = factory.SubFactory("omiva.usuarios.tests.factories.UsuarioFactory")
+    comprador_nome = factory.LazyAttribute(
+        lambda o: (o.usuario.nome if o.usuario else "") or "Comprador Teste"
+    )
+    comprador_email = factory.LazyAttribute(
+        lambda o: o.usuario.email if o.usuario else "comprador@example.com"
+    )
+    comprador_cpf = CPF_VALIDO
+    comprador_telefone = "11987654321"
 
     class Meta:
         model = Pedido

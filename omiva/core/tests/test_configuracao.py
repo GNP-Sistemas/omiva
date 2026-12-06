@@ -97,6 +97,7 @@ class TestConfiguracaoVendasAdmin:
                 "cupom_reserva_pendente_horas": 72,
                 "pedido_prazo_pagamento_horas": 48,
                 "preco_minimo_produto": "7.50",
+                "primeiro_acesso_validade_dias": 7,
             },
         )
 

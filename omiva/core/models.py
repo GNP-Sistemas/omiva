@@ -151,6 +151,9 @@ class ConfiguracaoVendas(ConfiguracaoSingleton):
         preco_minimo_produto (Decimal): Menor preço que o produtor pode
             dar a um produto. Mudar o valor não tira da venda o que já está
             publicado.
+        primeiro_acesso_validade_dias (int): Por quantos dias vale o link
+            de "definir senha" que quem comprou sem conta recebe na
+            aprovação do pagamento.
     """
 
     cupom_reserva_checkout_minutos = models.PositiveIntegerField(
@@ -193,6 +196,15 @@ class ConfiguracaoVendas(ConfiguracaoSingleton):
             "os próximos cadastros e edições; o que já está publicado continua."
         ),
     )
+    primeiro_acesso_validade_dias = models.PositiveSmallIntegerField(
+        default=7,
+        validators=[MinValueValidator(1)],
+        verbose_name="Validade do link de primeiro acesso (dias)",
+        help_text=(
+            "Quem compra sem conta recebe, na aprovação do pagamento, um link para "
+            'definir a senha. Vencido, a pessoa usa o "Esqueci minha senha".'
+        ),
+    )
 
     class Meta:
         verbose_name = "Configuração de vendas"
@@ -228,6 +240,8 @@ class ConfiguracaoPagamentos(ConfiguracaoSingleton):
             Tabela Price), somados ao valor cobrado e todos da plataforma.
         garantia_dias (int): Dias, a partir da aprovação, em que o comprador
             pode pedir reembolso. O saldo da venda só é liberado depois.
+        valor_minimo_parcela (Decimal): Menor valor de uma parcela no
+            cartão: o checkout não oferece parcelamentos abaixo dele.
     """
 
     gateway_padrao = models.CharField(
@@ -280,6 +294,17 @@ class ConfiguracaoPagamentos(ConfiguracaoSingleton):
             "Prazo de reembolso a partir da aprovação. O mínimo é 7 dias (direito "
             "de arrependimento do Código de Defesa do Consumidor). O saldo da venda "
             "só é liberado ao produtor e ao afiliado depois dele."
+        ),
+    )
+    valor_minimo_parcela = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal("5.00"),
+        validators=[MinValueValidator(Decimal("0.01"))],
+        verbose_name="Valor mínimo da parcela (R$)",
+        help_text=(
+            "O checkout só oferece os parcelamentos no cartão em que cada parcela "
+            "fica igual ou acima deste valor."
         ),
     )
 

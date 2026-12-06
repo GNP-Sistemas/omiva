@@ -6,6 +6,6 @@
 {% comment %}O include termina com a quebra de linha do arquivo.{% endcomment %}{% include "vendas/email/_resumo_pedido.txt" %}
 {% blocktranslate with prazo=pedido.prazo_pagamento|date:"d/m/Y H:i" %}Para liberar o conteúdo, conclua o pagamento até {{ prazo }}. Depois disso, será preciso fazer um novo pedido.{% endblocktranslate %}
 
-{% translate "Pagar agora" %}: {{ url_pedido }}
+{% translate "Ver o pedido e pagar" %}: {{ url_pedido }}
 
 {% translate "Boleto e Pix podem levar até 1 dia útil para serem confirmados. Avisaremos por e-mail quando o pagamento for aprovado." %}{% endautoescape %}{% endblock content %}

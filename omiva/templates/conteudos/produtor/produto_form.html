@@ -32,4 +32,38 @@
       </form>
     </div>
   </div>
+  {% if simulacao_sem_juros %}
+    <div class="card shadow-sm mt-4">
+      <div class="card-body">
+        <h2 class="h5">{% translate "Quanto você recebe com parcelas sem juros" %}</h2>
+        <p class="text-muted small">
+          {% blocktranslate with preco=produto.preco|floatformat:"2g" %}Com o preço salvo de R$ {{ preco }}. O custo é o juro que o comprador deixa de pagar, descontado da sua parte.{% endblocktranslate %}
+        </p>
+        <div class="table-responsive">
+          <table class="table table-sm align-middle mb-0">
+            <thead>
+              <tr>
+                <th>{% translate "Parcelas sem juros" %}</th>
+                <th>{% translate "Você recebe" %}</th>
+                <th>{% translate "Custo para você" %}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for simulacao in simulacao_sem_juros %}
+                <tr>
+                  <td>{{ simulacao.parcelas }}x</td>
+                  {% if simulacao.produtor is None %}
+                    <td colspan="2" class="text-muted">{% translate "Indisponível: o preço não cobre os juros e a taxa" %}</td>
+                  {% else %}
+                    <td>R$ {{ simulacao.produtor|floatformat:"2g" }}</td>
+                    <td>R$ {{ simulacao.custo|floatformat:"2g" }}</td>
+                  {% endif %}
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  {% endif %}
 {% endblock content %}

@@ -27,6 +27,7 @@ from omiva.conteudos.forms import ArquivoForm
 from omiva.conteudos.forms import AulaForm
 from omiva.conteudos.forms import ModuloForm
 from omiva.conteudos.forms import ProdutoForm
+from omiva.conteudos.forms import parcelas_max_do_gateway
 from omiva.conteudos.models import Arquivo
 from omiva.conteudos.models import Aula
 from omiva.conteudos.models import Envio
@@ -38,6 +39,7 @@ from omiva.conteudos.ordenacao import proxima_ordem
 from omiva.conteudos.tasks import gerar_hls_video
 from omiva.core.mixins import MensagemFormInvalidoMixin
 from omiva.core.mixins import MensagemSucessoMixin
+from omiva.financeiro.services import simular_sem_juros
 from omiva.usuarios.mixins import ProdutorRequeridoMixin
 
 
@@ -111,6 +113,13 @@ class ProdutoEditarView(
     template_name = "conteudos/produtor/produto_form.html"
     context_object_name = "produto"
     success_message = 'Produto "%(objeto)s" atualizado.'
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["simulacao_sem_juros"] = simular_sem_juros(
+            self.object.preco, parcelas_max_do_gateway()
+        )
+        return context
 
     def get_success_url(self):
         return _url_produto(self.object)

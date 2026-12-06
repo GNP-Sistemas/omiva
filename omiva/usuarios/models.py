@@ -22,6 +22,18 @@ class Usuario(AbstractUser):
     last_name = None  # type: ignore[assignment]
     email = EmailField(_("Endereço de e-mail"), unique=True)
     username = None  # type: ignore[assignment]
+    cpf = CharField(
+        _("CPF"),
+        max_length=11,
+        blank=True,
+        help_text=_("Só dígitos. Preenchido na primeira compra."),
+    )
+    telefone = CharField(
+        _("Celular"),
+        max_length=11,
+        blank=True,
+        help_text=_("Com DDD, só dígitos. Preenchido na primeira compra."),
+    )
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS = []

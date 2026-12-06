@@ -12,8 +12,9 @@ do compose de produção montam em `/app/omiva/midia` e os nomes padrão de
 banco, containers e prefixos citam o nome novo. As migrations foram zeradas
 (um banco existente precisa ser recriado), as variáveis `STRIPE_*` saíram,
 `STRIPE_IDEMPOTENCY_PREFIX` virou `PAGAMENTOS_IDEMPOTENCY_PREFIX` e
-`DJANGO_ALLOWED_HOSTS` passou a ser obrigatória em produção. Até o checkout
-por produto (#7) e o adaptador de pagamento (#8), não há compra pelo site. O
+`DJANGO_ALLOWED_HOSTS` passou a ser obrigatória em produção. Até o adaptador
+de pagamento (#8), a compra pelo site só funciona com o gateway falso, no
+ambiente local. O
 produto genérico (#4) reescreveu as migrations iniciais de `conteudos` e
 `vendas`: um banco que já rodou as anteriores precisa ser recriado. A área do
 produtor (#5) traz migrations novas em `core`, `conteudos` e `vendas`; a
@@ -21,7 +22,8 @@ produtor (#5) traz migrations novas em `core`, `conteudos` e `vendas`; a
 descontos de pedido que os usavam. A camada financeira (#6) traz o app
 `financeiro` e migrations novas em `core`, `pagamentos` e `financeiro`; o
 gateway passa a ser escolhido no painel (aba Pagamentos) e, sem ele, nada
-fica à venda.
+fica à venda. O checkout por produto (#7) traz migrations novas em `core`,
+`conteudos`, `usuarios` e `vendas`, só com campos novos.
 
 ### Adicionado
 
@@ -94,8 +96,32 @@ fica à venda.
   Pix, cartão aprovado ou recusado, verificação de identidade e webhook, e a
   suíte de contrato que todo adaptador precisa passar
   (`omiva/pagamentos/tests/contrato.py`).
+- Checkout por produto, sem carrinho e sem exigir conta (#7), em
+  `/checkout/<slug>/` (botão "Comprar agora" da página do produto). Numa página
+  só, o comprador informa nome, e-mail, CPF e celular, aplica o cupom do
+  produtor (o preço e as parcelas mudam na hora), escolhe Pix ou cartão e paga.
+  Quem compra sem conta acompanha o pedido no mesmo navegador ou pelo link do
+  e-mail "pedido recebido". A conta é criada (ou a do e-mail é usada) só na
+  aprovação do pagamento, e o e-mail de confirmação leva o link para definir a
+  senha, que também verifica o e-mail. Quem está logado não digita de novo os
+  dados da conta. O mesmo envio e o pedido em aberto da mesma pessoa não viram
+  dois pedidos. Rate limit no checkout, no cupom e nas telas de pagamento.
+- Parcelas sem juros oferecidas pelo produtor (#7): no formulário do produto,
+  até quantas parcelas o comprador paga sem juros, com a tabela de quanto o
+  produtor recebe em cada uma (os juros saem da parte dele).
+- Configurações novas no painel (#7): valor mínimo da parcela no cartão
+  (Pagamentos, padrão R$ 5,00) e validade do link de primeiro acesso (Vendas,
+  padrão 7 dias).
 
 ### Alterado
+
+- A interface do gateway passa os dados do comprador na cobrança
+  (`criar_cobranca(..., comprador=Comprador(...))`), e o gateway falso recusa a
+  cobrança sem eles (#7).
+- As páginas do pedido, de pagamento, de retorno e de status valem também
+  para o pedido guardado na sessão ou aberto pelo link do e-mail, não só para
+  a conta logada (#7). Sem acesso, a página do pedido manda para o login e as
+  de pagamento respondem 404.
 
 - O gateway padrão é escolhido no painel, não mais pela variável
   `PAGAMENTOS_GATEWAY_PADRAO`, que saiu junto com o check `pagamentos.E001`
@@ -110,7 +136,7 @@ fica à venda.
 - Cupom do produtor (#5): cada cupom tem dono e vale só para os produtos
   dele, todos ou os escolhidos (`Cupom.vale_para`,
   `Cupom.objects.aplicaveis_a`). O código fica em maiúsculas e é único por
-  produtor, não mais no sistema todo. O uso no checkout chega com a #7.
+  produtor, não mais no sistema todo. O comprador o aplica no checkout (#7).
 - O tipo do produto (curso ou e-book) não muda depois de criado (#5), nem
   pelo admin.
 

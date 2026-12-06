@@ -85,12 +85,14 @@ class GatewayFake(GatewayFalso):
         self.expiracoes = []
         self.rateios = []
         self.tokens = []
+        self.compradores = []
         self.recuperadas = []
 
     def criar_cobranca(
-        self, pagamento, return_url, *, expira_em, rateio, token_cartao=""
+        self, pagamento, return_url, *, expira_em, rateio, comprador, token_cartao=""
     ):
         self.criadas.append(pagamento)
+        self.compradores.append(comprador)
         self.expiracoes.append(expira_em)
         self.rateios.append(rateio)
         self.tokens.append(token_cartao)
@@ -138,13 +140,13 @@ def _post_iniciar(client, gateway, pedido):
 
 
 class TestPagamentoIniciarView:
-    def test_anonimo_e_redirecionado_para_login(self, client):
+    def test_anonimo_sem_o_pedido_na_sessao_recebe_404(self, client):
+        # Visitante só paga o pedido que fechou neste navegador (vendas.acesso).
         pedido = PedidoFactory(preco=Decimal("100.00"))
 
         response = client.post(_url_iniciar(pedido))
 
-        assert response.status_code == HTTPStatus.FOUND
-        assert response.url.startswith(reverse("account_login"))
+        assert response.status_code == HTTPStatus.NOT_FOUND
 
     def test_pedido_de_outro_usuario_retorna_404(self, client):
         pedido = PedidoFactory(preco=Decimal("100.00"))
@@ -1256,13 +1258,12 @@ class TestPedidoStatusPagamentoView:
         obter_services.assert_not_called()
         return response
 
-    def test_anonimo_e_redirecionado_para_login(self, client):
+    def test_anonimo_sem_o_pedido_na_sessao_recebe_404(self, client):
         pedido = PedidoFactory()
 
         response = client.get(self._url(pedido))
 
-        assert response.status_code == HTTPStatus.FOUND
-        assert response.url.startswith(reverse("account_login"))
+        assert response.status_code == HTTPStatus.NOT_FOUND
 
     def test_pedido_de_outro_usuario_retorna_404(self, client):
         pagamento = PagamentoFactory(id_externo="cs_1")

@@ -80,8 +80,10 @@
                       {% if opcao.parcelas == parcelas_escolhidas %}selected{% endif %}>
                 {% if opcao.parcelas == 1 %}
                   {% blocktranslate with total=opcao.total %}À vista: R$ {{ total }}{% endblocktranslate %}
-                {% else %}
+                {% elif opcao.com_juros %}
                   {% blocktranslate with n=opcao.parcelas parcela=opcao.valor_parcela total=opcao.total %}{{ n }}x de R$ {{ parcela }} (total R$ {{ total }}){% endblocktranslate %}
+                {% else %}
+                  {% blocktranslate with n=opcao.parcelas parcela=opcao.valor_parcela %}{{ n }}x de R$ {{ parcela }} sem juros{% endblocktranslate %}
                 {% endif %}
               </option>
             {% endfor %}

@@ -21,9 +21,10 @@ from omiva.pagamentos.gateways.falso import evento_de_payload
 from omiva.pagamentos.gateways.falso import payload_de_cobranca
 from omiva.pagamentos.models import Pagamento
 from omiva.pagamentos.services import processar_evento
+from omiva.vendas.acesso import pedidos_do_comprador
 
 
-class _SoComGatewayFalso(LoginRequiredMixin):
+class _SoComGatewayFalso:
     def dispatch(self, request, *args, **kwargs):
         if PROVEDOR_FALSO not in GATEWAYS:
             raise Http404
@@ -32,13 +33,17 @@ class _SoComGatewayFalso(LoginRequiredMixin):
 
 class GatewayFalsoCobrancaView(_SoComGatewayFalso, View):
     """Simula o provedor confirmando ou recusando a cobrança de um
-    Pagamento PENDENTE do próprio usuário."""
+    Pagamento PENDENTE de um pedido do comprador (conta logada ou pedido
+    guardado na sessão, como na compra sem conta)."""
 
     acoes = {"aprovar": Pagamento.Status.APROVADO, "recusar": Pagamento.Status.RECUSADO}
 
     def _pagamento(self, request, pk):
         return get_object_or_404(
-            Pagamento, pk=pk, provedor=PROVEDOR_FALSO, pedido__usuario=request.user
+            Pagamento,
+            pk=pk,
+            provedor=PROVEDOR_FALSO,
+            pedido__in=pedidos_do_comprador(request),
         )
 
     def get(self, request, *args, **kwargs):
@@ -59,7 +64,7 @@ class GatewayFalsoCobrancaView(_SoComGatewayFalso, View):
         return redirect("pagamentos:pagamento_retorno", pagamento_pk=pagamento.pk)
 
 
-class GatewayFalsoRecebedorView(_SoComGatewayFalso, View):
+class GatewayFalsoRecebedorView(_SoComGatewayFalso, LoginRequiredMixin, View):
     """Simula a verificação de identidade da conta de recebimento do
     próprio usuário: aprovada (conta ativa) ou recusada."""
 

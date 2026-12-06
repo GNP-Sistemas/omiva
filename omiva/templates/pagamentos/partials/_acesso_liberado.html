@@ -1,0 +1,11 @@
+{% load i18n %}
+
+{# Depois da aprovação: quem está logado vai ao conteúdo; quem comprou sem conta recebe o acesso por e-mail. Parâmetro: email (do pedido). #}
+{% if user.is_authenticated %}
+  <a class="btn btn-success mt-3"
+     href="{% url 'conteudos:meus_conteudos' %}">{% translate "Ver meus conteúdos" %}</a>
+{% else %}
+  <p class="text-muted mt-3 mb-0">
+    {% blocktranslate %}Enviamos para {{ email }} o e-mail com o acesso ao conteúdo.{% endblocktranslate %}
+  </p>
+{% endif %}

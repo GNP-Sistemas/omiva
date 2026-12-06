@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from http import HTTPStatus
 
 import pytest
@@ -23,6 +24,7 @@ from omiva.pagamentos.gateways.falso import GatewayFalso
 from omiva.pagamentos.gateways.falso import assinar
 from omiva.pagamentos.gateways.falso import payload_de_cobranca
 from omiva.pagamentos.models import Pagamento
+from omiva.pagamentos.services import comprador_do_pedido
 from omiva.pagamentos.tests.contrato import ContratoGateway
 from omiva.pagamentos.tests.factories import PagamentoFactory
 from omiva.usuarios.tests.factories import UsuarioFactory
@@ -64,6 +66,7 @@ class TestCobranca:
                 "",
                 expira_em=None,
                 rateio=partes_para_gateway(pagamento.rateio),
+                comprador=comprador_do_pedido(pagamento.pedido),
                 token_cartao=token,
             )
             pagamento.id_externo = cobranca.id_externo
@@ -79,7 +82,26 @@ class TestCobranca:
         partes = partes_para_gateway(pagamento.rateio)[:1]
 
         with pytest.raises(CobrancaFalhou):
-            GatewayFalso().criar_cobranca(pagamento, "", expira_em=None, rateio=partes)
+            GatewayFalso().criar_cobranca(
+                pagamento,
+                "",
+                expira_em=None,
+                rateio=partes,
+                comprador=comprador_do_pedido(pagamento.pedido),
+            )
+
+    def test_cobranca_sem_dados_do_comprador_e_recusada(self):
+        pagamento = self._pagamento(Meio.PIX)
+        comprador = replace(comprador_do_pedido(pagamento.pedido), documento="")
+
+        with pytest.raises(CobrancaFalhou, match="documento"):
+            GatewayFalso().criar_cobranca(
+                pagamento,
+                "",
+                expira_em=None,
+                rateio=partes_para_gateway(pagamento.rateio),
+                comprador=comprador,
+            )
 
     def test_pix_pendente_e_retomavel(self):
         pagamento = self._pagamento(Meio.PIX, id_externo="cob_falso_1_pendente")

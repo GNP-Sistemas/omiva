@@ -37,6 +37,7 @@ urlpatterns = [
         include("omiva.conteudos.urls_midia_protegida"),
     ),
     path("vendas/", include("omiva.vendas.urls")),
+    path("checkout/", include("omiva.vendas.urls_checkout")),
     path("pagamentos/", include("omiva.pagamentos.urls")),
     path("sistema/", include("omiva.core.urls")),
     path(settings.CSP_URL_RELATORIO.lstrip("/"), csp_relatorio, name="csp_relatorio"),

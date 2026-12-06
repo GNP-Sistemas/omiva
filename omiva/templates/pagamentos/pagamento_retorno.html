@@ -17,8 +17,7 @@
       {% if pagamento.status == "aprovado" %}
         <i class="bi bi-check-circle-fill text-success display-4"></i>
         <h1 class="h3 mt-3">{% translate "Pagamento aprovado!" %}</h1>
-        <a class="btn btn-success mt-3"
-           href="{% url 'conteudos:meus_conteudos' %}">{% translate "Ver meus conteúdos" %}</a>
+        {% include "pagamentos/partials/_acesso_liberado.html" with email=pagamento.pedido.email_contato %}
       {% elif pagamento.status == "recusado" %}
         <i class="bi bi-x-circle-fill text-danger display-4"></i>
         <h1 class="h3 mt-3">{% translate "Pagamento recusado" %}</h1>
@@ -43,8 +42,7 @@
           <div class="d-none" data-status-pagamento="aprovado">
             <i class="bi bi-check-circle-fill text-success display-4"></i>
             <h1 class="h3 mt-3">{% translate "Pagamento aprovado!" %}</h1>
-            <a class="btn btn-success mt-3"
-               href="{% url 'conteudos:meus_conteudos' %}">{% translate "Ver meus conteúdos" %}</a>
+            {% include "pagamentos/partials/_acesso_liberado.html" with email=pagamento.pedido.email_contato %}
           </div>
           <div class="d-none" data-status-pagamento="recusado">
             <i class="bi bi-x-circle-fill text-danger display-4"></i>

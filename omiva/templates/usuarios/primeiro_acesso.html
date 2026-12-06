@@ -1,0 +1,22 @@
+{% extends "account/base_entrance.html" %}
+
+{% load i18n crispy_forms_tags %}
+
+{% block head_title %}
+  {% translate "Crie sua senha" %}
+{% endblock head_title %}
+{% block content %}
+  <div class="mb-4">
+    <h1 class="h3">{% translate "Crie sua senha" %}</h1>
+    <p class="fs-6 text-secondary m-0">
+      {% blocktranslate %}Sua compra foi confirmada. Defina uma senha para entrar com o e-mail {{ email }}.{% endblocktranslate %}
+    </p>
+  </div>
+  <form method="post" data-desabilitar-ao-enviar>
+    {% csrf_token %}
+    {{ form|crispy }}
+    <div class="d-grid">
+      <button class="btn btn-brand btn-lg" type="submit">{% translate "Salvar e entrar" %}</button>
+    </div>
+  </form>
+{% endblock content %}
