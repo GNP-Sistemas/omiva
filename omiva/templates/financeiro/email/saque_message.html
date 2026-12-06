@@ -1,0 +1,24 @@
+{% extends "account/email/base_message.html" %}
+
+{% load i18n %}
+
+{% comment %}
+  Enviado por financeiro.tasks.enviar_email_repasse quando o produtor pede
+  um saque e quando o gateway informa o resultado.
+{% endcomment %}
+{% block content %}
+  <p style="margin:0 0 16px">
+    {% if status == "concluido" %}
+      {% blocktranslate %}O seu saque de R$ {{ valor }} foi transferido para a sua conta bancária.{% endblocktranslate %}
+    {% elif status == "falhou" %}
+      {% blocktranslate %}O seu saque de R$ {{ valor }} não foi concluído pelo gateway. O valor e a taxa voltaram para o seu saldo disponível; confira os dados bancários da sua conta de recebimento e tente de novo.{% endblocktranslate %}
+    {% else %}
+      {% blocktranslate %}Recebemos o seu pedido de saque. R$ {{ valor }} serão transferidos para a sua conta bancária.{% endblocktranslate %}
+    {% endif %}
+  </p>
+  {% if taxa %}
+    <p style="margin:0 0 16px">{% blocktranslate %}Taxa do saque: R$ {{ taxa }}{% endblocktranslate %}</p>
+  {% endif %}
+  {% translate "Ver recebimentos" as texto %}
+  {% include "account/email/_botao.html" with url=url_recebimentos %}
+{% endblock content %}

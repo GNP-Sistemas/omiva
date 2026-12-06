@@ -58,7 +58,8 @@ def _dados(**alteracoes):
         "taxa_fixa": "1.99",
         "juros_mensal": "2.99",
         "valor_minimo_parcela": "5.00",
-        "garantia_dias": 7,
+        "taxa_saque": "0.00",
+        "saque_minimo": "10.00",
     }
     dados.update(alteracoes)
     return {"aba": "pagamentos", **{f"pagamentos-{c}": v for c, v in dados.items()}}
@@ -89,19 +90,23 @@ class TestAbaPagamentos:
         }
 
     def test_salva_as_taxas(self, client, superusuario):
-        response = client.post(URL, _dados(taxa_percentual="5.50", garantia_dias=30))
+        response = client.post(
+            URL, _dados(taxa_percentual="5.50", taxa_saque="3.67", saque_minimo="20.00")
+        )
 
         assert response.status_code == HTTPStatus.FOUND
         configuracao = ConfiguracaoPagamentos.carregar()
         assert configuracao.taxa_percentual == Decimal("5.50")
-        assert configuracao.garantia_dias == 30
+        assert configuracao.taxa_saque == Decimal("3.67")
+        assert configuracao.saque_minimo == Decimal("20.00")
 
-    def test_garantia_abaixo_de_7_dias_e_recusada(self, client, superusuario):
-        response = client.post(URL, _dados(garantia_dias=6))
+    @pytest.mark.parametrize("minimo", ["3.67", "2.00"])
+    def test_saque_minimo_nao_pode_ficar_ate_a_taxa(self, client, superusuario, minimo):
+        response = client.post(URL, _dados(taxa_saque="3.67", saque_minimo=minimo))
 
         assert response.status_code == HTTPStatus.OK
-        assert "garantia_dias" in _form(response).errors
-        assert ConfiguracaoPagamentos.carregar().garantia_dias == 7
+        assert "saque_minimo" in _form(response).errors
+        assert ConfiguracaoPagamentos.carregar().saque_minimo == Decimal("10.00")
 
     def test_trocar_o_gateway_sem_confirmar_e_recusado(
         self, client, superusuario, gateway_novo

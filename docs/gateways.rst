@@ -33,8 +33,9 @@ situação pendente ou ativa). A conta pendente de verificação vende; só o
 repasse espera a conta ativa.
 
 Também ficam no painel as taxas da plataforma (percentual e fixa), os juros
-mensais do parcelamento (Tabela Price) e a garantia em dias (mínimo de 7,
-pelo CDC).
+mensais do parcelamento (Tabela Price), a taxa por saque e o saque mínimo. A
+garantia é do produto (7, 15 ou 30 dias, escolhida pelo produtor) e fica
+congelada no pedido.
 
 Escrevendo um adaptador
 ----------------------------------------------------------------------
@@ -107,11 +108,13 @@ objeto do SDK do provedor sai do adaptador. Valores vão em centavos
 ``prazos_liquidacao(meio, parcelas, aprovado_em)``
   Quando o gateway libera cada parcela: uma data por parcela, em ordem. O
   livro-razão libera o crédito no que vier depois, a liquidação ou o fim da
-  garantia.
+  garantia do pedido (``Pagamento.garantia_ate``).
 ``estornar(pagamento, *, centavos, rateio, chave)``
   Estorno total ou parcial, com a parte de cada recebedor
   (``financeiro.partes_do_estorno``). A ``chave`` é de idempotência: a mesma
-  chave devolve o mesmo estorno.
+  chave devolve o mesmo estorno. Quem chama é a staff, no admin, ou o
+  comprador, no reembolso dentro da garantia; nos dois casos o webhook de
+  estorno é que confirma.
 ``criar_recebedor(usuario, *, chave)``, ``consultar_recebedor(id)`` e ``link_verificacao(id)``
   Conta de recebimento do produtor, com os dados de ``DadosCadastrais``. A
   verificação de identidade é feita no site do gateway, pelo link.
@@ -119,8 +122,10 @@ objeto do SDK do provedor sai do adaptador. Valores vão em centavos
   Saldo do recebedor no gateway (``Saldo``), comparado todo dia com o
   livro-razão (``conferir_saldos``).
 ``criar_repasse(id, centavos, *, chave)``
-  Transferência do saldo para a conta bancária do recebedor, idempotente pela
-  chave.
+  Transferência do saldo para a conta bancária do recebedor (o saque pedido
+  por ele), idempotente pela chave. ``centavos`` já vem sem a taxa por saque
+  do painel: o domínio supõe que o gateway cobra a taxa do saldo do
+  recebedor, e o livro-razão debita as duas coisas.
 ``processar_webhook(request)``
   Confere a assinatura (``WebhookInvalido`` se não bater) e devolve um
   ``EventoWebhook``. O ``assunto`` diz se o evento é de cobrança, recebedor
@@ -183,7 +188,7 @@ O app ``financeiro`` guarda o dinheiro em centavos:
   com as taxas da época.
 - ``Lancamento`` é o livro-razão: um crédito por parte e por parcela quando
   o pagamento é aprovado, liberado depois da garantia e da liquidação, e
-  débitos no estorno, no chargeback e no repasse. Tudo é idempotente por
+  débitos no estorno, no chargeback e no saque (o repasse e a taxa dele). Tudo é idempotente por
   ``chave``. Os lançamentos de venda, estorno e chargeback só nascem pelos
   efeitos de ``pagamentos.services.aplicar_status`` e de
   ``registrar_estorno``.

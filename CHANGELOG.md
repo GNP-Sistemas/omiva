@@ -23,7 +23,10 @@ descontos de pedido que os usavam. A camada financeira (#6) traz o app
 `financeiro` e migrations novas em `core`, `pagamentos` e `financeiro`; o
 gateway passa a ser escolhido no painel (aba Pagamentos) e, sem ele, nada
 fica à venda. O checkout por produto (#7) traz migrations novas em `core`,
-`conteudos`, `usuarios` e `vendas`, só com campos novos.
+`conteudos`, `usuarios` e `vendas`, só com campos novos. A garantia e o
+reembolso (#9) trazem migrations em `conteudos`, `vendas`, `pagamentos`,
+`financeiro` e `core`; a de `core` apaga o campo de garantia do painel, que
+passou a ser do produto (7 dias nos produtos e pedidos que já existem).
 
 ### Adicionado
 
@@ -72,9 +75,10 @@ fica à venda. O checkout por produto (#7) traz migrations novas em `core`,
   parcial. Detalhes e o guia do adaptador em `docs/gateways.rst`.
 - Aba "Pagamentos" no painel de configurações (#6): gateway das cobranças
   novas (com quantos produtores já têm conta em cada um e confirmação ao
-  trocar), taxa da plataforma (9,90% + R$ 1,99), juros do parcelamento
-  (2,99% a.m., Tabela Price) e garantia (7 dias, mínimo do CDC). Ao trocar de
-  gateway, as contas que faltam são criadas em segundo plano.
+  trocar), taxa da plataforma (9,90% + R$ 1,99) e juros do parcelamento
+  (2,99% a.m., Tabela Price). Ao trocar de gateway, as contas que faltam são
+  criadas em segundo plano. A garantia, que nasceu nesta aba, passou a ser do
+  produto na #9.
 - Rateio de cada venda (#6): a plataforma fica com a taxa e, no parcelado,
   com os juros; o produtor com o resto, menos a comissão do afiliado. No
   parcelado "sem juros", o produtor paga os juros. Os valores são gravados
@@ -112,6 +116,23 @@ fica à venda. O checkout por produto (#7) traz migrations novas em `core`,
 - Configurações novas no painel (#7): valor mínimo da parcela no cartão
   (Pagamentos, padrão R$ 5,00) e validade do link de primeiro acesso (Vendas,
   padrão 7 dias).
+- Garantia por produto (#9): o produtor escolhe 7, 15 ou 30 dias no cadastro
+  do produto. A garantia aparece na página do produto e no checkout, fica
+  congelada no pedido e define quando o valor da venda é liberado para saque.
+- Reembolso pelo comprador dentro da garantia (#9): a conta dona do pedido
+  pede pela página do pedido ou por "Meus pedidos", com motivo opcional, e o
+  estorno é disparado na hora no gateway. Quando o gateway confirma, o acesso
+  é revogado e a venda sai do saldo do produtor. Sem login, em disputa ou fora
+  do prazo não dá para pedir.
+- Saque pelo produtor (#9) em "Recebimentos", do saldo disponível, com a lista
+  dos últimos saques. A taxa por saque (paga pelo produtor) e o saque mínimo
+  ficam no painel (Pagamentos, padrão R$ 0,00 e R$ 10,00). Saldo negativo
+  aparece na tela e bloqueia o saque.
+- E-mails da garantia (#9): reembolso solicitado e concluído ao comprador;
+  venda reembolsada (com o motivo), contestação aberta e perdida e saque
+  solicitado, concluído ou não concluído ao produtor.
+- Estorno parcial pelo admin (#9): a staff informa o valor, que é rateado
+  entre as partes; o pagamento continua aprovado.
 
 ### Alterado
 
@@ -122,7 +143,6 @@ fica à venda. O checkout por produto (#7) traz migrations novas em `core`,
   para o pedido guardado na sessão ou aberto pelo link do e-mail, não só para
   a conta logada (#7). Sem acesso, a página do pedido manda para o login e as
   de pagamento respondem 404.
-
 - O gateway padrão é escolhido no painel, não mais pela variável
   `PAGAMENTOS_GATEWAY_PADRAO`, que saiu junto com o check `pagamentos.E001`
   (#6). Entram os checks `pagamentos.E002` (gateway registrado sem as

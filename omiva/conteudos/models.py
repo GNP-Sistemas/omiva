@@ -108,6 +108,12 @@ def _slug_unico(nome, *, excluir_pk=None):
     return slug
 
 
+# Prazos de garantia que o produtor pode oferecer: o mínimo é o direito de
+# arrependimento do CDC (art. 49) e o máximo, o teto decidido na #9.
+GARANTIA_CHOICES = [(7, "7 dias"), (15, "15 dias"), (30, "30 dias")]
+GARANTIA_PADRAO = 7
+
+
 class Produto(models.Model):
     """O que se vende: um curso (módulos e aulas) ou um e-book (arquivos),
     sempre de um produtor (#3).
@@ -129,6 +135,9 @@ class Produto(models.Model):
         parcelas_sem_juros (int): Até quantas parcelas no cartão o comprador
             paga sem juros (1 = nenhuma). Os juros dessas parcelas saem da
             parte do produtor (financeiro.rateio)
+        garantia_dias (int): Prazo de reembolso que o produtor oferece, em
+            dias a partir da aprovação (7, 15 ou 30). O saldo de cada venda
+            só é liberado depois dele
     """
 
     class Tipo(models.TextChoices):
@@ -150,6 +159,16 @@ class Produto(models.Model):
         default=1,
         validators=[MinValueValidator(1)],
         verbose_name="Parcelas sem juros",
+    )
+    garantia_dias = models.PositiveSmallIntegerField(
+        choices=GARANTIA_CHOICES,
+        default=GARANTIA_PADRAO,
+        verbose_name="Garantia",
+        help_text=(
+            "Prazo para o comprador pedir reembolso, contado da aprovação do "
+            "pagamento. O valor de cada venda só é liberado para saque depois "
+            "dele: uma garantia maior segura o dinheiro por mais tempo."
+        ),
     )
     publicado = models.BooleanField(default=False)
     em_alta = models.BooleanField(default=False, verbose_name="Em alta")

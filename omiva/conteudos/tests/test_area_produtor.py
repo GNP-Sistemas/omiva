@@ -168,6 +168,7 @@ class TestProduto:
             "descricao": "Do zero ao avançado.",
             "preco": "49.90",
             "parcelas_sem_juros": 1,
+            "garantia_dias": 7,
         }
         dados.update(overrides)
         return dados
@@ -280,6 +281,30 @@ class TestProduto:
         )
 
         assert "parcelas_sem_juros" in response.context["form"].errors
+
+    def test_garantia_e_escolhida_entre_7_15_e_30_dias(self, client, curso):
+        response = client.get(reverse("produtor:produto_editar", args=[curso.pk]))
+
+        campo = response.context["form"].fields["garantia_dias"]
+        assert [valor for valor, _rotulo in campo.choices] == [7, 15, 30]
+
+        client.post(
+            reverse("produtor:produto_editar", args=[curso.pk]),
+            self._dados(garantia_dias=30),
+        )
+        curso.refresh_from_db()
+        assert curso.garantia_dias == 30  # noqa: PLR2004
+
+    @pytest.mark.parametrize("dias", [6, 10, 31])
+    def test_garantia_fora_das_opcoes_e_recusada(self, client, curso, dias):
+        response = client.post(
+            reverse("produtor:produto_editar", args=[curso.pk]),
+            self._dados(garantia_dias=dias),
+        )
+
+        assert "garantia_dias" in response.context["form"].errors
+        curso.refresh_from_db()
+        assert curso.garantia_dias == 7  # noqa: PLR2004
 
     def test_editar_mostra_quanto_recebe_sem_juros(self, client, curso):
         curso.preco = Decimal("100.00")

@@ -40,7 +40,8 @@ class ConfiguracaoPagamentosForm(forms.ModelForm):
             "taxa_fixa",
             "juros_mensal",
             "valor_minimo_parcela",
-            "garantia_dias",
+            "taxa_saque",
+            "saque_minimo",
         ]
 
     def __init__(self, *args, **kwargs):

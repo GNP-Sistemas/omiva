@@ -17,11 +17,18 @@
       </p>
       <form method="post" class="d-flex justify-content-center gap-2">
         {% csrf_token %}
-        <button type="submit" name="acao" value="aprovar" class="btn btn-success">{% translate "Aprovar" %}</button>
-        <button type="submit"
-                name="acao"
-                value="recusar"
-                class="btn btn-outline-danger">{% translate "Recusar" %}</button>
+        {% if pagamento.status == "aprovado" %}
+          <button type="submit"
+                  name="acao"
+                  value="confirmar_reembolso"
+                  class="btn btn-danger">{% translate "Confirmar o reembolso" %}</button>
+        {% else %}
+          <button type="submit" name="acao" value="aprovar" class="btn btn-success">{% translate "Aprovar" %}</button>
+          <button type="submit"
+                  name="acao"
+                  value="recusar"
+                  class="btn btn-outline-danger">{% translate "Recusar" %}</button>
+        {% endif %}
       </form>
     </div>
   </div>

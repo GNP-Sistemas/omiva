@@ -1,0 +1,7 @@
+{% extends "account/email/base_message.txt" %}
+{% load i18n %}
+
+{% block content %}{% autoescape off %}{% if perdida %}{% blocktranslate with numero=pedido.pk %}O banco do cartão decidiu a contestação do pedido #{{ numero }} a favor do comprador. A sua parte da venda foi debitada do saldo e o acesso do comprador foi encerrado. Se o saldo ficar negativo, as próximas vendas o cobrem antes de um novo saque.{% endblocktranslate %}{% else %}{% blocktranslate with numero=pedido.pk %}O comprador do pedido #{{ numero }} contestou a compra junto ao banco do cartão (chargeback). Enquanto o banco analisa, o acesso dele continua. Se a contestação for aceita, a sua parte da venda é debitada do saldo.{% endblocktranslate %}{% endif %}
+
+{% comment %}O include termina com a quebra de linha do arquivo.{% endcomment %}{% include "vendas/email/_resumo_pedido.txt" %}
+{% translate "Ver recebimentos" %}: {{ url_recebimentos }}{% endautoescape %}{% endblock content %}

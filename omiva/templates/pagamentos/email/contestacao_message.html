@@ -1,0 +1,20 @@
+{% extends "account/email/base_message.html" %}
+
+{% load i18n %}
+
+{% comment %}
+  Enviado ao produtor por pagamentos.tasks.enviar_email_contestacao quando
+  o pagamento passa a em disputa ou contestado (services.aplicar_status).
+{% endcomment %}
+{% block content %}
+  <p style="margin:0 0 16px">
+    {% if perdida %}
+      {% blocktranslate with numero=pedido.pk %}O banco do cartão decidiu a contestação do pedido #{{ numero }} a favor do comprador. A sua parte da venda foi debitada do saldo e o acesso do comprador foi encerrado. Se o saldo ficar negativo, as próximas vendas o cobrem antes de um novo saque.{% endblocktranslate %}
+    {% else %}
+      {% blocktranslate with numero=pedido.pk %}O comprador do pedido #{{ numero }} contestou a compra junto ao banco do cartão (chargeback). Enquanto o banco analisa, o acesso dele continua. Se a contestação for aceita, a sua parte da venda é debitada do saldo.{% endblocktranslate %}
+    {% endif %}
+  </p>
+  {% include "vendas/email/_resumo_pedido.html" %}
+  {% translate "Ver recebimentos" as texto %}
+  {% include "account/email/_botao.html" with url=url_recebimentos %}
+{% endblock content %}

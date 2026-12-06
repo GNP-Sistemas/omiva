@@ -38,7 +38,15 @@ class ProdutoForm(forms.ModelForm):
 
     class Meta:
         model = Produto
-        fields = ["tipo", "nome", "descricao", "foto", "preco", "parcelas_sem_juros"]
+        fields = [
+            "tipo",
+            "nome",
+            "descricao",
+            "foto",
+            "preco",
+            "parcelas_sem_juros",
+            "garantia_dias",
+        ]
         labels = {"foto": "Imagem de capa", "preco": "Preço (R$)"}
         help_texts = {
             "tipo": "Curso tem módulos e aulas; e-book tem arquivos. Não muda depois.",

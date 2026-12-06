@@ -36,6 +36,7 @@ from omiva.pagamentos.gateways import ValorCobrado
 from omiva.pagamentos.gateways import obter_gateway
 from omiva.pagamentos.models import Pagamento
 from omiva.pagamentos.models import PagamentoEvento
+from omiva.pagamentos.models import Reembolso
 from omiva.vendas.compradores import vincular_conta
 from omiva.vendas.models import Pedido
 from omiva.vendas.models import PedidoHistorico
@@ -376,9 +377,21 @@ def aplicar_status(
     elif novo_status == Status.ESTORNADO:
         financeiro.registrar_estorno_total(pagamento)
         pagamento.pedido.revogar_acesso()
+        from omiva.pagamentos.tasks import enviar_email_reembolso_concluido
+        from omiva.pagamentos.tasks import enviar_email_venda_reembolsada
+
+        agendar_email(enviar_email_reembolso_concluido, pagamento.pk)
+        agendar_email(enviar_email_venda_reembolsada, pagamento.pk)
+    elif novo_status == Status.EM_DISPUTA:
+        from omiva.pagamentos.tasks import enviar_email_contestacao
+
+        agendar_email(enviar_email_contestacao, pagamento.pk, novo_status)
     elif novo_status == Status.CHARGEBACK:
         financeiro.lancar_chargeback(pagamento)
         pagamento.pedido.revogar_acesso()
+        from omiva.pagamentos.tasks import enviar_email_contestacao
+
+        agendar_email(enviar_email_contestacao, pagamento.pk, novo_status)
 
     return True
 
@@ -907,7 +920,11 @@ class EstornoNaoPermitido(Exception):
 
 
 def solicitar_estorno(
-    pagamento_id: int, *, usuario_id: int, centavos: int | None = None
+    pagamento_id: int,
+    *,
+    usuario_id: int,
+    centavos: int | None = None,
+    origem: str = PagamentoEvento.Origem.ADMIN,
 ) -> str:
     """Dispara no provedor o estorno de um Pagamento APROVADO, total
     (`centavos` None: o que falta estornar) ou parcial, e registra a
@@ -971,7 +988,7 @@ def solicitar_estorno(
 
         PagamentoEvento.objects.create(
             pagamento=pagamento,
-            origem=PagamentoEvento.Origem.ADMIN,
+            origem=origem,
             tipo_evento="app.estorno_solicitado",
             payload={
                 "refund_id": refund_id,
@@ -992,6 +1009,78 @@ def solicitar_estorno(
 def solicitar_estorno_total(pagamento_id: int, *, usuario_id: int) -> str:
     """Estorno de tudo o que falta estornar (ver `solicitar_estorno`)."""
     return solicitar_estorno(pagamento_id, usuario_id=usuario_id)
+
+
+# Reembolso pelo comprador (issue #9)
+# ------------------------------------------------------------------------------
+
+
+class ReembolsoNaoPermitido(Exception):
+    """O comprador não pode pedir o reembolso deste pedido (não é o dono,
+    não está pago, está fora da garantia, em disputa ou já pedido)."""
+
+
+def pagamento_aprovado(pedido: Pedido) -> Pagamento | None:
+    return pedido.pagamentos.filter(status=Status.APROVADO).order_by("-pk").first()
+
+
+def pagamentos_reembolsaveis(agora=None):
+    """Pagamentos que o comprador ainda pode reembolsar: aprovados, dentro
+    da garantia e sem reembolso pedido. Em disputa o pagamento não está
+    APROVADO, então não entra."""
+    return Pagamento.objects.filter(
+        status=Status.APROVADO,
+        garantia_ate__gte=agora or timezone.now(),
+        reembolso__isnull=True,
+    )
+
+
+def pode_pedir_reembolso(pedido: Pedido, usuario, agora=None) -> bool:
+    """Só a conta dona do pedido pede o reembolso (#9): a sessão do
+    navegador e o link do e-mail não bastam."""
+    if not usuario.is_authenticated or pedido.usuario_id != usuario.pk:
+        return False
+    return pagamentos_reembolsaveis(agora).filter(pedido=pedido).exists()
+
+
+def solicitar_reembolso(
+    pedido: Pedido, usuario, *, motivo: str = "", comentario: str = ""
+) -> Reembolso:
+    """Reembolso automático pedido pelo comprador dentro da garantia (#9):
+    dispara no gateway o estorno do que falta (`solicitar_estorno`) e
+    guarda o pedido com o motivo. O webhook de estorno continua sendo a
+    fonte da verdade: ele leva o Pagamento a ESTORNADO, debita as partes e
+    revoga o acesso.
+
+    Raises:
+        ReembolsoNaoPermitido: conferido sob lock (`pode_pedir_reembolso`).
+        EstornoNaoPermitido, EstornoFalhou: o estorno não pôde ser pedido.
+    """
+    with transaction.atomic():
+        Pedido.objects.select_for_update().get(pk=pedido.pk)
+        if not pode_pedir_reembolso(pedido, usuario):
+            msg = f"Pedido #{pedido.pk}: reembolso não permitido."
+            raise ReembolsoNaoPermitido(msg)
+        pagamento = pagamento_aprovado(pedido)
+        centavos = para_centavos(pagamento.valor) - financeiro.estornado_centavos(
+            pagamento
+        )
+        id_externo = solicitar_estorno(
+            pagamento.pk, usuario_id=usuario.pk, origem=PagamentoEvento.Origem.COMPRADOR
+        )
+        reembolso = Reembolso.objects.create(
+            pagamento=pagamento,
+            usuario=usuario,
+            motivo=motivo,
+            comentario=comentario,
+            centavos=centavos,
+            id_externo=id_externo,
+        )
+    # Import tardio: pagamentos.tasks importa este módulo.
+    from omiva.pagamentos.tasks import enviar_email_reembolso_solicitado
+
+    agendar_email(enviar_email_reembolso_solicitado, reembolso.pk)
+    return reembolso
 
 
 # Eventos do provedor (webhook e simulação)

@@ -3,6 +3,8 @@ from __future__ import annotations
 from datetime import timedelta
 from decimal import Decimal
 
+from unittest.mock import patch
+
 import pytest
 from django.core import mail
 from django.db import transaction
@@ -125,23 +127,38 @@ class TestLancarVenda:
         assert credito.usuario == pagamento.rateio.produtor
         assert credito.provedor == "falso"
 
-    def test_garantia_vem_do_painel(self):
-        configuracao = ConfiguracaoPagamentos.carregar()
-        configuracao.garantia_dias = 30
-        configuracao.save()
+    @pytest.mark.parametrize("dias", [7, 15, 30])
+    def test_garantia_vem_do_pedido(self, dias):
         pagamento = _venda()
+        pagamento.pedido.garantia_dias = dias
+        pagamento.pedido.save()
         aprovado_em = timezone.now()
+        pagamento.registrar_aprovacao(aprovado_em)
 
-        services.lancar_venda(pagamento, GatewayFalso(), aprovado_em=aprovado_em)
+        services.lancar_venda(pagamento, GatewayFalso())
 
         credito = pagamento.lancamentos.get(papel=Papel.PRODUTOR)
-        assert credito.liberado_em == aprovado_em + timedelta(days=30)
+        assert pagamento.garantia_ate == aprovado_em + timedelta(days=dias)
+        assert credito.liberado_em == pagamento.garantia_ate
+
+    def test_aprovacao_grava_o_fim_da_garantia_e_a_disputa_ganha_nao_recomeca(self):
+        pagamento = _aplicar(_venda(), Status.APROVADO)
+        pagamento.refresh_from_db()
+        aprovado_em = pagamento.aprovado_em
+        assert pagamento.garantia_ate == aprovado_em + timedelta(days=7)
+
+        pagamento = _aplicar(pagamento, Status.EM_DISPUTA)
+        pagamento = _aplicar(pagamento, Status.APROVADO)
+
+        pagamento.refresh_from_db()
+        assert pagamento.aprovado_em == aprovado_em
 
     def test_cartao_credita_uma_vez_por_parcela_na_liquidacao(self):
         pagamento = _venda(parcelas=3, meio="cartao")
         aprovado_em = timezone.now()
+        pagamento.registrar_aprovacao(aprovado_em)
 
-        services.lancar_venda(pagamento, GatewayFalso(), aprovado_em=aprovado_em)
+        services.lancar_venda(pagamento, GatewayFalso())
 
         creditos = list(
             pagamento.lancamentos.filter(papel=Papel.PRODUTOR).order_by("parcela")
@@ -253,9 +270,8 @@ class TestChargeback:
 
     def test_credito_ja_liberado_deixa_o_saldo_negativo(self):
         pagamento = _venda()
-        services.lancar_venda(
-            pagamento, GatewayFalso(), aprovado_em=timezone.now() - timedelta(days=60)
-        )
+        pagamento.registrar_aprovacao(timezone.now() - timedelta(days=60))
+        services.lancar_venda(pagamento, GatewayFalso())
         produtor = pagamento.rateio.produtor
         Repasse.objects.create(
             usuario=produtor, provedor="falso", centavos=8811, chave="r1"
@@ -425,6 +441,82 @@ class TestRepasse:
         repasse.refresh_from_db()
         assert repasse.status == StatusRepasse.CONCLUIDO
         assert services.saldo(usuario, "falso").disponivel_centavos == 4000
+
+
+class TestSaque:
+    """Taxa, mínimo e e-mails do saque (#9)."""
+
+    def _com_saldo(self, centavos=10000):
+        conta = ContaRecebimentoFactory()
+        Lancamento.objects.create(
+            provedor="falso",
+            usuario=conta.usuario,
+            papel=Papel.PRODUTOR,
+            tipo=Lancamento.Tipo.VENDA,
+            centavos=centavos,
+            liberado_em=timezone.now() - timedelta(days=1),
+            chave=f"venda-saque-{conta.pk}",
+        )
+        return conta.usuario
+
+    @pytest.fixture
+    def taxa(self):
+        configuracao = ConfiguracaoPagamentos.carregar()
+        configuracao.taxa_saque = Decimal("3.67")
+        configuracao.save()
+
+    @pytest.mark.usefixtures("taxa")
+    def test_taxa_sai_do_valor_sacado(self):
+        usuario = self._com_saldo()
+        gateway = GatewayFalso()
+
+        with patch("omiva.financeiro.services.obter_gateway", return_value=gateway):
+            repasse = services.solicitar_repasse(usuario, "falso", 6000, chave="s1")
+
+        assert (repasse.centavos, repasse.taxa_centavos) == (5633, 367)
+        assert [a["centavos"] for c, a in gateway.chamadas if c == "criar_repasse"] == [
+            5633
+        ]
+        assert sorted(
+            repasse.lancamentos.values_list("tipo", "centavos"), key=lambda t: t[0]
+        ) == [
+            (Lancamento.Tipo.REPASSE, -5633),
+            (Lancamento.Tipo.TAXA_REPASSE, -367),
+        ]
+        assert services.saldo(usuario, "falso").disponivel_centavos == 4000
+
+    @pytest.mark.usefixtures("taxa")
+    def test_falha_devolve_o_valor_e_a_taxa(self):
+        usuario = self._com_saldo()
+        repasse = services.solicitar_repasse(usuario, "falso", 6000, chave="s1")
+
+        services.atualizar_repasse("falso", repasse.id_externo, StatusRepasse.FALHOU)
+
+        assert services.saldo(usuario, "falso").disponivel_centavos == 10000
+
+    def test_abaixo_do_minimo_e_recusado(self):
+        usuario = self._com_saldo()
+
+        with pytest.raises(services.RepasseNaoPermitido, match="saque mínimo"):
+            services.solicitar_repasse(usuario, "falso", 999, chave="s1")
+        assert not Repasse.objects.exists()
+
+    def test_e_mails_do_saque(self, mailoutbox, django_capture_on_commit_callbacks):
+        usuario = self._com_saldo()
+
+        with django_capture_on_commit_callbacks(execute=True):
+            repasse = services.solicitar_repasse(usuario, "falso", 6000, chave="s1")
+        with django_capture_on_commit_callbacks(execute=True):
+            services.atualizar_repasse(
+                "falso", repasse.id_externo, StatusRepasse.CONCLUIDO
+            )
+
+        assert [m.to for m in mailoutbox] == [[usuario.email], [usuario.email]]
+        assert [m.subject.split("] ")[-1] for m in mailoutbox] == [
+            "Saque solicitado",
+            "Saque concluído",
+        ]
+        assert "R$ 60,00 serão transferidos" in mailoutbox[0].body
 
 
 class TestConferirSaldos:

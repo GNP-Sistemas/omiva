@@ -1,0 +1,9 @@
+{% extends "account/email/base_message.txt" %}
+{% load i18n %}
+
+{% block content %}{% autoescape off %}{% blocktranslate with numero=pedido.pk %}Recebemos o seu pedido de reembolso do pedido #{{ numero }}.{% endblocktranslate %}
+
+{% comment %}O include termina com a quebra de linha do arquivo.{% endcomment %}{% include "vendas/email/_resumo_pedido.txt" %}
+{% blocktranslate %}Valor a devolver: R$ {{ valor }}{% endblocktranslate %}
+
+{% blocktranslate %}O valor volta pelo mesmo meio de pagamento: no Pix, para a conta que pagou; no cartão, como crédito na fatura, no prazo do banco emissor. Avisaremos por e-mail quando o reembolso for concluído. A partir daí, o acesso ao conteúdo é encerrado.{% endblocktranslate %}{% endautoescape %}{% endblock content %}

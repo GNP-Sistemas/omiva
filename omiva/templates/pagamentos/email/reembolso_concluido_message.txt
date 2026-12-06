@@ -1,0 +1,6 @@
+{% extends "account/email/base_message.txt" %}
+{% load i18n %}
+
+{% block content %}{% autoescape off %}{% blocktranslate with numero=pedido.pk %}O reembolso do seu pedido #{{ numero }} foi concluído e o valor foi devolvido pelo mesmo meio de pagamento. O acesso ao conteúdo deste pedido foi encerrado.{% endblocktranslate %}
+
+{% comment %}O include termina com a quebra de linha do arquivo.{% endcomment %}{% include "vendas/email/_resumo_pedido.txt" %}{% endautoescape %}{% endblock content %}

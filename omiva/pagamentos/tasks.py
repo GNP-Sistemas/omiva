@@ -4,7 +4,9 @@ from omiva.core.emails import enviar_email
 from omiva.core.emails import url_absoluta
 from omiva.core.models import ConfiguracaoVendas
 from omiva.pagamentos import services
+from omiva.financeiro.rateio import de_centavos
 from omiva.pagamentos.models import Pagamento
+from omiva.pagamentos.models import Reembolso
 from omiva.usuarios.primeiro_acesso import link_primeiro_acesso
 from omiva.vendas.compradores import conta_nova
 
@@ -72,4 +74,86 @@ def enviar_email_pagamento_confirmado(self, pagamento_id):
         "pagamentos/email/pagamento_confirmado",
         pedido.usuario.email,
         contexto,
+    )
+
+
+# E-mails da garantia (issue #9), enfileirados depois do commit por
+# services.solicitar_reembolso e pelos efeitos de services.aplicar_status.
+
+
+@shared_task(bind=True, max_retries=5)
+def enviar_email_reembolso_solicitado(self, reembolso_id):
+    reembolso = Reembolso.objects.select_related("pagamento__pedido", "usuario").get(
+        pk=reembolso_id
+    )
+    enviar_email(
+        self,
+        "pagamentos/email/reembolso_solicitado",
+        reembolso.usuario.email,
+        {
+            "pedido": reembolso.pagamento.pedido,
+            "pagamento": reembolso.pagamento,
+            "valor": de_centavos(reembolso.centavos),
+        },
+    )
+
+
+@shared_task(bind=True, max_retries=5)
+def enviar_email_reembolso_concluido(self, pagamento_id):
+    pagamento = Pagamento.objects.select_related("pedido__usuario").get(pk=pagamento_id)
+    pedido = pagamento.pedido
+    if pagamento.status != Pagamento.Status.ESTORNADO or not pedido.email_contato:
+        return
+    enviar_email(
+        self,
+        "pagamentos/email/reembolso_concluido",
+        pedido.email_contato,
+        {"pedido": pedido, "pagamento": pagamento},
+    )
+
+
+def _produtor(pagamento):
+    """Dono da venda (o do rateio); None num pagamento sem rateio."""
+    rateio = getattr(pagamento, "rateio", None)
+    return rateio.produtor if rateio is not None else None
+
+
+@shared_task(bind=True, max_retries=5)
+def enviar_email_venda_reembolsada(self, pagamento_id):
+    pagamento = Pagamento.objects.select_related("pedido").get(pk=pagamento_id)
+    produtor = _produtor(pagamento)
+    if pagamento.status != Pagamento.Status.ESTORNADO or produtor is None:
+        return
+    enviar_email(
+        self,
+        "pagamentos/email/venda_reembolsada",
+        produtor.email,
+        {
+            "pedido": pagamento.pedido,
+            "pagamento": pagamento,
+            "reembolso": Reembolso.objects.filter(pagamento=pagamento).first(),
+            "url_recebimentos": url_absoluta("produtor_recebimentos:recebimentos"),
+        },
+    )
+
+
+@shared_task(bind=True, max_retries=5)
+def enviar_email_contestacao(self, pagamento_id, status):
+    """Ao produtor, quando a contestação abre (EM_DISPUTA) e quando o
+    comprador ganha (CHARGEBACK). `status` é o da transição: o e-mail sai
+    mesmo que o pagamento já tenha mudado de novo."""
+    pagamento = Pagamento.objects.select_related("pedido").get(pk=pagamento_id)
+    produtor = _produtor(pagamento)
+    if produtor is None:
+        return
+    enviar_email(
+        self,
+        "pagamentos/email/contestacao",
+        produtor.email,
+        {
+            "pedido": pagamento.pedido,
+            "pagamento": pagamento,
+            "perdida": status == Pagamento.Status.CHARGEBACK,
+            "url_recebimentos": url_absoluta("produtor_recebimentos:recebimentos"),
+        },
     )

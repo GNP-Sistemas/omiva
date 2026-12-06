@@ -238,10 +238,12 @@ class ConfiguracaoPagamentos(ConfiguracaoSingleton):
         taxa_fixa (Decimal): Parte fixa da taxa da plataforma, por venda.
         juros_mensal (Decimal): Juros do parcelamento no cartão (% ao mês,
             Tabela Price), somados ao valor cobrado e todos da plataforma.
-        garantia_dias (int): Dias, a partir da aprovação, em que o comprador
-            pode pedir reembolso. O saldo da venda só é liberado depois.
         valor_minimo_parcela (Decimal): Menor valor de uma parcela no
             cartão: o checkout não oferece parcelamentos abaixo dele.
+        taxa_saque (Decimal): Taxa de transferência de cada saque, paga
+            pelo recebedor: descontada do valor sacado.
+        saque_minimo (Decimal): Menor valor de um saque; sempre acima da
+            taxa, para o saque nunca virar só taxa.
     """
 
     gateway_padrao = models.CharField(
@@ -286,16 +288,6 @@ class ConfiguracaoPagamentos(ConfiguracaoSingleton):
             "parte dele."
         ),
     )
-    garantia_dias = models.PositiveSmallIntegerField(
-        default=7,
-        validators=[MinValueValidator(7)],
-        verbose_name="Garantia (dias)",
-        help_text=(
-            "Prazo de reembolso a partir da aprovação. O mínimo é 7 dias (direito "
-            "de arrependimento do Código de Defesa do Consumidor). O saldo da venda "
-            "só é liberado ao produtor e ao afiliado depois dele."
-        ),
-    )
     valor_minimo_parcela = models.DecimalField(
         max_digits=10,
         decimal_places=2,
@@ -307,6 +299,25 @@ class ConfiguracaoPagamentos(ConfiguracaoSingleton):
             "fica igual ou acima deste valor."
         ),
     )
+    taxa_saque = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        validators=[MinValueValidator(Decimal("0"))],
+        verbose_name="Taxa por saque (R$)",
+        help_text=(
+            "Cobrada pelo gateway em cada transferência para a conta bancária e "
+            "paga pelo produtor: sai do valor sacado."
+        ),
+    )
+    saque_minimo = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal("10.00"),
+        validators=[MinValueValidator(Decimal("0.01"))],
+        verbose_name="Saque mínimo (R$)",
+        help_text="Menor valor que o produtor pode sacar. Precisa ser maior que a taxa.",
+    )
 
     class Meta:
         verbose_name = "Configuração de pagamentos"
@@ -314,6 +325,19 @@ class ConfiguracaoPagamentos(ConfiguracaoSingleton):
 
     def __str__(self):
         return "Configurações de pagamentos"
+
+    def clean(self):
+        super().clean()
+        if (
+            self.saque_minimo is not None
+            and self.taxa_saque is not None
+            and self.saque_minimo <= self.taxa_saque
+        ):
+            raise ValidationError(
+                {
+                    "saque_minimo": "O saque mínimo precisa ser maior que a taxa por saque."
+                }
+            )
 
 
 class ConfiguracaoConteudos(ConfiguracaoSingleton):
