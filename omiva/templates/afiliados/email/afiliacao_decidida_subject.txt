@@ -1,0 +1,2 @@
+{% load i18n %}
+{% if aprovada %}{% blocktranslate with produto=afiliacao.produto.nome %}Afiliação a {{ produto }} aprovada{% endblocktranslate %}{% else %}{% blocktranslate with produto=afiliacao.produto.nome %}Afiliação a {{ produto }} recusada{% endblocktranslate %}{% endif %}

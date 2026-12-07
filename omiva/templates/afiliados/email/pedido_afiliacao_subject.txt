@@ -1,0 +1,2 @@
+{% load i18n %}
+{% blocktranslate with produto=afiliacao.produto.nome %}Pedido de afiliação a {{ produto }}{% endblocktranslate %}

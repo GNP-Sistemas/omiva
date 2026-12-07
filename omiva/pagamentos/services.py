@@ -371,9 +371,12 @@ def aplicar_status(
         if status_anterior in (Status.PENDENTE, Status.CANCELADO):
             financeiro.lancar_venda(pagamento, obter_gateway(pagamento.provedor))
             # Import tardio: pagamentos.tasks importa este módulo.
+            from omiva.afiliados.tasks import enviar_email_comissao
             from omiva.pagamentos.tasks import enviar_email_pagamento_confirmado
 
             agendar_email(enviar_email_pagamento_confirmado, pagamento.pk)
+            if pagamento.pedido.afiliacao_id:
+                agendar_email(enviar_email_comissao, pagamento.pk)
     elif novo_status == Status.ESTORNADO:
         financeiro.registrar_estorno_total(pagamento)
         pagamento.pedido.revogar_acesso()

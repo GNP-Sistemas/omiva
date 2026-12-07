@@ -1,0 +1,64 @@
+{% extends "usuarios/perfil_base.html" %}
+
+{% load i18n %}
+
+{% block title %}
+  {% translate "Minhas afiliações" %}
+{% endblock title %}
+{% block content %}
+  <h1 class="h3 mb-3">{% translate "Afiliados" %}</h1>
+  {% include "afiliados/_abas.html" with aba="minhas" %}
+  {% if afiliacoes %}
+    <div class="vstack gap-3 mb-3">
+      {% for afiliacao in afiliacoes %}
+        <section class="card shadow-sm">
+          <div class="card-body">
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+              <div>
+                <h2 class="h6 mb-1">
+                  <a href="{{ afiliacao.produto.get_absolute_url }}">{{ afiliacao.produto.nome }}</a>
+                </h2>
+                <p class="small text-muted mb-0">
+                  {% blocktranslate with comissao=afiliacao.produto.comissao_afiliado dias=afiliacao.produto.cookie_afiliado_dias cliques=afiliacao.total_cliques %}Comissão de {{ comissao }}% · cookie de {{ dias }} dias · {{ cliques }} cliques{% endblocktranslate %}
+                </p>
+              </div>
+              {% if afiliacao.status == "aprovada" %}
+                <span class="badge text-bg-success">{{ afiliacao.get_status_display }}</span>
+              {% elif afiliacao.status == "pendente" %}
+                <span class="badge text-bg-warning">{{ afiliacao.get_status_display }}</span>
+              {% else %}
+                <span class="badge text-bg-secondary">{{ afiliacao.get_status_display }}</span>
+              {% endif %}
+            </div>
+            {% if afiliacao.status == "aprovada" %}
+              <label class="form-label small mb-1" for="link-{{ afiliacao.pk }}">{% translate "Seu link de divulgação" %}</label>
+              <div class="input-group">
+                <input type="text"
+                       class="form-control"
+                       id="link-{{ afiliacao.pk }}"
+                       value="{{ afiliacao.url_divulgacao }}"
+                       readonly />
+                <button type="button"
+                        class="btn btn-outline-secondary"
+                        data-copiar="#link-{{ afiliacao.pk }}"
+                        data-copiado="{% translate 'Copiado!' %}">{% translate "Copiar" %}</button>
+              </div>
+            {% elif afiliacao.status == "pendente" %}
+              <p class="small text-muted mb-0">{% translate "O produtor ainda vai decidir. Avisaremos por e-mail." %}</p>
+            {% elif afiliacao.status == "revogada" %}
+              <p class="small text-muted mb-0">
+                {% translate "O produtor encerrou esta afiliação. As vendas feitas antes continuam suas." %}
+              </p>
+            {% endif %}
+          </div>
+        </section>
+      {% endfor %}
+    </div>
+    {% include "base/_paginacao.html" %}
+  {% else %}
+    <p class="text-muted">
+      {% translate "Você ainda não se afiliou a nenhum produto." %}
+      <a href="{% url 'afiliados:vitrine' %}">{% translate "Ver produtos para divulgar" %}</a>
+    </p>
+  {% endif %}
+{% endblock content %}

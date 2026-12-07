@@ -1,0 +1,10 @@
+{% extends "account/email/base_message.txt" %}
+{% load i18n %}
+
+{% block content %}{% autoescape off %}{% if aprovada %}{% blocktranslate with produto=afiliacao.produto.nome %}O produtor aprovou a sua afiliação a {{ produto }}. Divulgue o seu link: as compras feitas por ele rendem a sua comissão.{% endblocktranslate %}
+
+{% translate "Seu link" %}: {{ afiliacao.url_divulgacao }}
+
+{% translate "Ver minhas afiliações" %}: {{ url_afiliacoes }}{% else %}{% blocktranslate with produto=afiliacao.produto.nome %}O produtor recusou o seu pedido de afiliação a {{ produto }}.{% endblocktranslate %}
+
+{% translate "Ver outros produtos para divulgar" %}: {{ url_vitrine }}{% endif %}{% endautoescape %}{% endblock content %}

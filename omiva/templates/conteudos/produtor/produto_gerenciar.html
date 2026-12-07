@@ -31,6 +31,10 @@
          href="{% url 'produtor:produto_editar' produto.pk %}">
         <i class="bi bi-pencil me-1"></i>{% translate "Editar dados" %}
       </a>
+      <a class="btn btn-outline-secondary"
+         href="{% url 'produtor_afiliados:produto' produto.pk %}">
+        <i class="bi bi-people me-1"></i>{% translate "Afiliados" %}
+      </a>
       {% if produto.publicado %}
         <form method="post"
               action="{% url 'produtor:produto_despublicar' produto.pk %}">

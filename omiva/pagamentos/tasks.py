@@ -132,7 +132,7 @@ def enviar_email_venda_reembolsada(self, pagamento_id):
             "pedido": pagamento.pedido,
             "pagamento": pagamento,
             "reembolso": Reembolso.objects.filter(pagamento=pagamento).first(),
-            "url_recebimentos": url_absoluta("produtor_recebimentos:recebimentos"),
+            "url_recebimentos": url_absoluta("recebimentos:recebimentos"),
         },
     )
 
@@ -154,6 +154,6 @@ def enviar_email_contestacao(self, pagamento_id, status):
             "pedido": pagamento.pedido,
             "pagamento": pagamento,
             "perdida": status == Pagamento.Status.CHARGEBACK,
-            "url_recebimentos": url_absoluta("produtor_recebimentos:recebimentos"),
+            "url_recebimentos": url_absoluta("recebimentos:recebimentos"),
         },
     )

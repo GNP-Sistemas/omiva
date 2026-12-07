@@ -97,6 +97,7 @@ LOCAL_APPS = [
     "omiva.vendas",
     "omiva.pagamentos",
     "omiva.financeiro",
+    "omiva.afiliados",
     "omiva.paginas",
 ]
 # https://docs.djangoproject.com/en/dev/ref/settings/#installed-apps

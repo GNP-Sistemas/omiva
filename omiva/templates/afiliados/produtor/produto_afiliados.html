@@ -1,0 +1,60 @@
+{% extends "usuarios/produtor_base.html" %}
+
+{% load i18n crispy_forms_tags %}
+
+{% block title %}
+  {% blocktranslate with produto=produto.nome %}Afiliados de {{ produto }}{% endblocktranslate %}
+{% endblock title %}
+{% block content %}
+  <nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+      <li class="breadcrumb-item">
+        <a href="{% url 'produtor:produtos' %}">{% translate "Meus produtos" %}</a>
+      </li>
+      <li class="breadcrumb-item">
+        <a href="{% url 'produtor:produto' produto.pk %}">{{ produto.nome }}</a>
+      </li>
+      <li class="breadcrumb-item active" aria-current="page">{% translate "Afiliados" %}</li>
+    </ol>
+  </nav>
+  <h1 class="h3 mb-4">{% translate "Afiliados" %}</h1>
+  <section class="card shadow-sm mb-4" aria-labelledby="config-titulo">
+    <div class="card-header bg-white py-3">
+      <h2 id="config-titulo" class="h5 mb-0">{% translate "Configuração" %}</h2>
+    </div>
+    <div class="card-body">
+      <form method="post" data-desabilitar-ao-enviar>
+        {% csrf_token %}
+        {{ form.non_field_errors }}
+        {{ form.afiliacao|as_crispy_field }}
+        <div class="row g-3">
+          <div class="col-sm-6">{{ form.comissao_afiliado|as_crispy_field }}</div>
+          <div class="col-sm-6">{{ form.cookie_afiliado_dias|as_crispy_field }}</div>
+        </div>
+        {% if comissao_estimada %}
+          <p class="small text-muted">
+            {% blocktranslate with valor=comissao_estimada preco=produto.preco %}Com a comissão salva, uma venda à vista de R$ {{ preco }} rende cerca de R$ {{ valor }} ao afiliado. A comissão sai da sua parte.{% endblocktranslate %}
+          </p>
+        {% endif %}
+        {{ form.url_pagina_vendas|as_crispy_field }}
+        <button type="submit" class="btn btn-brand">{% translate "Salvar" %}</button>
+      </form>
+    </div>
+  </section>
+  <h2 class="h5">{% translate "Pedidos de afiliação" %}</h2>
+  {% if pendentes %}
+    {% include "afiliados/produtor/_tabela_afiliados.html" with afiliacoes=pendentes acoes=acoes_pendentes %}
+  {% else %}
+    <p class="text-muted">{% translate "Nenhum pedido aguardando." %}</p>
+  {% endif %}
+  <h2 class="h5">{% translate "Afiliados aprovados" %}</h2>
+  {% if aprovadas %}
+    {% include "afiliados/produtor/_tabela_afiliados.html" with afiliacoes=aprovadas acoes=acoes_aprovadas %}
+  {% else %}
+    <p class="text-muted">{% translate "Nenhum afiliado aprovado." %}</p>
+  {% endif %}
+  {% if encerradas %}
+    <h2 class="h5">{% translate "Recusados e revogados" %}</h2>
+    {% include "afiliados/produtor/_tabela_afiliados.html" with afiliacoes=encerradas acoes=acoes_encerradas %}
+  {% endif %}
+{% endblock content %}

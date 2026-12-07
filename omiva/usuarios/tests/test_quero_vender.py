@@ -510,3 +510,96 @@ class TestMenu:
 
         assert "Dados de produtor" in response.text
         assert "Quero vender" not in response.text
+
+    def test_mostra_recebimento_e_afiliados_conforme_o_papel(self, logado, verificado):
+        sem_dados = logado.get(reverse("meu_perfil")).text
+        assert "Afiliados" in sem_dados
+        assert "Dados de recebimento" not in sem_dados
+        assert "Recebimentos" not in sem_dados
+
+        DadosCadastraisFactory(usuario=verificado)
+        afiliado = logado.get(reverse("meu_perfil")).text
+        assert "Dados de recebimento" in afiliado
+        assert "Recebimentos" in afiliado
+        assert "Quero vender" in afiliado
+
+        ProdutorFactory(usuario=verificado)
+        produtor = logado.get(reverse("meu_perfil")).text
+        assert "Dados de recebimento" not in produtor
+        assert "Recebimentos" in produtor
+
+
+URL_RECEBIMENTO = "/meu-perfil/recebimento/"
+
+
+class TestDadosDeRecebimento:
+    """#10: o afiliado informa os dados cadastrais e ganha a conta no
+    gateway, sem virar produtor."""
+
+    def test_rota_nomeada(self):
+        assert reverse("meu_perfil_recebimento") == URL_RECEBIMENTO
+
+    def test_get_mostra_o_formulario_de_recebimento(self, logado):
+        response = logado.get(URL_RECEBIMENTO)
+
+        assert response.status_code == HTTPStatus.OK
+        assert "Dados de recebimento" in response.text
+        assert "comissões de afiliado" in response.text
+        assert f'action="{URL_RECEBIMENTO}"' in response.text
+
+    def test_salva_os_dados_e_cria_a_conta_sem_ativar_o_produtor(
+        self, logado, verificado, django_capture_on_commit_callbacks
+    ):
+        with django_capture_on_commit_callbacks(execute=True):
+            response = logado.post(URL_RECEBIMENTO, DADOS_PF)
+
+        assert response.url == URL_RECEBIMENTO
+        assert DadosCadastrais.objects.filter(usuario=verificado).exists()
+        assert not Produtor.objects.exists()
+        assert ContaRecebimento.objects.get(usuario=verificado).provedor == "falso"
+        assert mensagens(response) == [("success", "Dados de recebimento salvos.")]
+
+    def test_volta_para_o_next_do_proprio_site(self, logado):
+        response = logado.post(f"{URL_RECEBIMENTO}?next=/afiliados/", DADOS_PF)
+
+        assert response.url == "/afiliados/"
+
+    def test_ignora_next_de_outro_site(self, logado):
+        response = logado.post(
+            f"{URL_RECEBIMENTO}?next=https://golpe.example/", DADOS_PF
+        )
+
+        assert response.url == URL_RECEBIMENTO
+
+    def test_email_nao_verificado_nao_salva(self, client, user):
+        client.force_login(user)
+
+        response = client.post(URL_RECEBIMENTO, DADOS_PF)
+
+        assert not DadosCadastrais.objects.exists()
+        assert mensagens(response) == [
+            (
+                "danger",
+                "Verifique seu e-mail antes de informar os dados de recebimento.",
+            )
+        ]
+
+    def test_produtor_edita_em_quero_vender(self, logado, verificado):
+        ProdutorFactory(usuario=verificado)
+
+        response = logado.get(URL_RECEBIMENTO)
+
+        assert response.url == URL
+
+    def test_afiliado_que_vira_produtor_nao_cria_outra_conta(
+        self, logado, verificado, django_capture_on_commit_callbacks
+    ):
+        with django_capture_on_commit_callbacks(execute=True):
+            logado.post(URL_RECEBIMENTO, DADOS_PF)
+        with django_capture_on_commit_callbacks() as callbacks:
+            response = logado.post(URL, DADOS_PF)
+
+        assert callbacks == []
+        assert Produtor.objects.filter(usuario=verificado).exists()
+        assert ContaRecebimento.objects.filter(usuario=verificado).count() == 1
+        assert mensagens(response)[-1] == ("success", "Cadastro de produtor concluído.")

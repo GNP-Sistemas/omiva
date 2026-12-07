@@ -1,0 +1,8 @@
+{% extends "account/email/base_message.txt" %}
+{% load i18n %}
+
+{% block content %}{% autoescape off %}{% blocktranslate with produto=produto.nome %}Uma compra de {{ produto }} pelo seu link foi aprovada. A sua comissão é de R$ {{ comissao }}.{% endblocktranslate %}
+{% if garantia_ate %}
+{% blocktranslate with data=garantia_ate|date:"d/m/Y" %}O valor fica disponível para saque depois da garantia do comprador, a partir de {{ data }}. Se o comprador pedir reembolso dentro da garantia, a comissão é estornada.{% endblocktranslate %}
+{% endif %}
+{% translate "Ver recebimentos" %}: {{ url_recebimentos }}{% endautoescape %}{% endblock content %}

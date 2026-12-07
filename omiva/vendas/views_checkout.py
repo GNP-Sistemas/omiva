@@ -16,6 +16,8 @@ from django.utils.formats import number_format
 from django.views import View
 from django_ratelimit.decorators import ratelimit
 
+from omiva.afiliados.services import afiliacao_do_checkout
+from omiva.afiliados.services import afiliacao_do_cookie
 from omiva.conteudos.acesso import eh_dono
 from omiva.conteudos.acesso import pode_ver_produto
 from omiva.conteudos.acesso import possui_produto
@@ -82,15 +84,19 @@ class _ProdutoDoCheckoutMixin:
         return super().dispatch(request, *args, **kwargs)
 
     def opcoes(self, preco):
-        """Opções de parcelamento no cartão, para o seletor."""
+        """Opções de parcelamento no cartão, para o seletor. Com afiliado no
+        cookie, saem as que a comissão não deixaria fechar (parte do
+        produtor zerada no sem juros)."""
         if Meio.CARTAO not in self.gateway.capacidades.meios:
             return []
+        afiliacao = afiliacao_do_cookie(self.request, self.produto)
         return [
             {"parcelas": opcao.parcelas, "rotulo": rotulo_parcelamento(opcao)}
             for opcao in financeiro.opcoes_de_parcelamento(
                 preco,
                 parcelas_sem_juros=self.produto.parcelas_sem_juros,
                 parcelas_max=self.gateway.capacidades.parcelas_max,
+                comissao_afiliado=self.produto.comissao_afiliado if afiliacao else 0,
             )
         ]
 
@@ -123,6 +129,9 @@ class CheckoutView(_ProdutoDoCheckoutMixin, IniciarPagamentoMixin, View):
                 ),
                 codigo_cupom=dados["cupom"],
                 chave=dados["chave"],
+                afiliacao=afiliacao_do_checkout(
+                    request, self.produto, email=dados["email"], cpf=dados["cpf"]
+                ),
             )
         except CheckoutInvalido as erro:
             form.add_error(erro.campo, erro.mensagem)

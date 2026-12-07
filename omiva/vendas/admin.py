@@ -83,9 +83,10 @@ class PedidoAdmin(admin.ModelAdmin):
         "data_atualizacao",
         "cancelado_em",
     ]
-    search_fields = ["usuario__nome", "usuario__email"]
+    search_fields = ["usuario__nome", "usuario__email", "afiliacao__codigo"]
     ordering = ["-data_criacao"]
-    readonly_fields = ["preco", "cancelado_em"]
+    # A afiliação é congelada no checkout (#10): o admin só mostra.
+    readonly_fields = ["preco", "cancelado_em", "afiliacao", "comissao_afiliado"]
     inlines = [PedidoItemInline, PedidoDescontoInline, PedidoHistoricoInline]
 
 

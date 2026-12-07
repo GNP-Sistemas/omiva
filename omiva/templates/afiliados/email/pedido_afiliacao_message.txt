@@ -1,0 +1,6 @@
+{% extends "account/email/base_message.txt" %}
+{% load i18n %}
+
+{% block content %}{% autoescape off %}{% blocktranslate with afiliado=afiliacao.usuario.nome|default:afiliacao.usuario.email produto=afiliacao.produto.nome %}{{ afiliado }} pediu para se afiliar a {{ produto }}. Aprove ou recuse o pedido na aba Afiliados do produto.{% endblocktranslate %}
+
+{% translate "Ver afiliados" %}: {{ url_afiliados }}{% endautoescape %}{% endblock content %}

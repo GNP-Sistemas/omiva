@@ -9,8 +9,8 @@ Bootstrap 5, PostgreSQL, Celery + Redis, pagamentos por um gateway
 intercambiável (`omiva/pagamentos/gateways/`; o primeiro adaptador, Pagar.me,
 chega na #8; `GatewayFalso` simula tudo no local e nos testes). Apps em
 `omiva/`: `core`, `usuarios`, `conteudos`, `vendas`, `pagamentos`,
-`financeiro`, `paginas`. Código, nomes, mensagens, commits, PRs, issues e
-changelog em português do Brasil.
+`financeiro`, `afiliados`, `paginas`. Código, nomes, mensagens, commits, PRs,
+issues e changelog em português do Brasil.
 
 ## Regras que não se quebram
 
@@ -120,6 +120,14 @@ djLint reformata o template inteiro de forma errada se um comentário
   sessão/link assinado); nunca libere um pedido pelo e-mail digitado. Dados
   do comprador para o gateway vêm de `comprador_do_pedido`, não de
   `pedido.usuario`.
+- **Afiliação** (#10): regras em `omiva/afiliados/services.py`. A comissão é
+  um % do preço à vista menos a taxa (`financeiro.rateio.calcular`), e a
+  afiliação fica congelada no `Pedido` no checkout
+  (`afiliacao_do_checkout`); revogar depois não tira a venda do afiliado. Na
+  cobrança, o afiliado só entra no rateio por `afiliado_da_cobranca` (conta
+  que recebe no gateway); sem ela, a venda segue sem afiliado. Quem recebe
+  (produtor ou afiliado) tem `DadosCadastrais`; views de recebimento usam
+  `RecebedorRequeridoMixin`.
 - `em_alta` do `Produto` é só da staff: nenhum formulário do produtor expõe
   esse campo.
 - **Área do produtor** (`/produtor/`): toda view usa `ProdutorRequeridoMixin`

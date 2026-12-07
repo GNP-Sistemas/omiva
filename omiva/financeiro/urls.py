@@ -2,7 +2,7 @@ from django.urls import path
 
 from omiva.financeiro import views
 
-app_name = "produtor_recebimentos"
+app_name = "recebimentos"
 urlpatterns = [
     path("", views.RecebimentosView.as_view(), name="recebimentos"),
     path(

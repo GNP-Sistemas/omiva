@@ -57,14 +57,56 @@ class TestCalcular:
         assert calculo.produtor_centavos == 6763
         assert calculo.plataforma_centavos == 3237
 
-    def test_comissao_do_afiliado_sai_do_produtor_e_nao_paga_juros(self):
+    def test_comissao_do_afiliado_e_sobre_o_liquido_depois_da_taxa(self):
+        """Decisão 3 da #10: 50% de (R$ 100 - R$ 11,89) = R$ 44,055, para
+        baixo; o centavo de sobra fica com o produtor."""
+        calculo = calcular(preco_centavos=10000, comissao_afiliado=50, **TAXAS)
+
+        assert calculo.afiliado_centavos == 4405
+        assert calculo.produtor_centavos == 4406
+        assert calculo.plataforma_centavos == 1189
+
+    def test_cupom_divide_o_desconto_na_proporcao_das_partes(self):
+        """Decisão 4 da #10: com 10% de cupom (R$ 90), a taxa cai para
+        R$ 10,90 e a comissão sai do preço com desconto."""
+        calculo = calcular(preco_centavos=9000, comissao_afiliado=50, **TAXAS)
+
+        assert calculo.plataforma_centavos == 1090
+        assert calculo.afiliado_centavos == 3955
+        assert calculo.produtor_centavos == 3955
+
+    def test_comissao_nao_paga_juros_com_juros(self):
         calculo = calcular(
-            preco_centavos=10000, parcelas=12, comissao_afiliado_centavos=3000, **TAXAS
+            preco_centavos=10000, parcelas=12, comissao_afiliado=50, **TAXAS
         )
 
-        assert calculo.afiliado_centavos == 3000
-        assert calculo.produtor_centavos == 5811
+        assert calculo.afiliado_centavos == 4405
+        assert calculo.produtor_centavos == 4406
         assert calculo.plataforma_centavos == 3237
+
+    def test_sem_juros_sai_so_do_produtor(self):
+        calculo = calcular(
+            preco_centavos=10000,
+            parcelas=12,
+            sem_juros=True,
+            comissao_afiliado=50,
+            **TAXAS,
+        )
+
+        assert calculo.total_centavos == 10000
+        assert calculo.afiliado_centavos == 4405
+        assert calculo.produtor_centavos == 2358
+        assert calculo.plataforma_centavos == 3237
+
+    def test_comissao_que_zera_o_produtor_e_recusada(self):
+        with pytest.raises(RateioInvalido):
+            calcular(
+                preco_centavos=10000,
+                parcelas=12,
+                sem_juros=True,
+                comissao_afiliado=80,
+                **TAXAS,
+            )
 
     def test_o_centavo_de_sobra_fica_com_a_plataforma(self):
         # Taxa exata de R$ 33,33: 9,9% (R$ 3,29967) + R$ 1,99 = R$ 5,28967. O
@@ -77,15 +119,21 @@ class TestCalcular:
     @pytest.mark.parametrize("preco", [500, 999, 1990, 4999, 10000, 123457, 999999])
     @pytest.mark.parametrize("parcelas", [1, 2, 3, 6, 10, 12])
     @pytest.mark.parametrize("sem_juros", [False, True])
-    def test_partes_fecham_no_centavo(self, preco, parcelas, sem_juros):
+    @pytest.mark.parametrize("comissao", [0, 1, 33, 80])
+    def test_partes_fecham_no_centavo(self, preco, parcelas, sem_juros, comissao):
         try:
             calculo = calcular(
-                preco_centavos=preco, parcelas=parcelas, sem_juros=sem_juros, **TAXAS
+                preco_centavos=preco,
+                parcelas=parcelas,
+                sem_juros=sem_juros,
+                comissao_afiliado=comissao,
+                **TAXAS,
             )
         except RateioInvalido:
-            # Só parcelamentos sem juros de valores baixos não fecham.
+            # Só parcelamentos sem juros (pagos pelo produtor) não fecham, e
+            # só quando os juros comem a parte dele.
             assert sem_juros
-            assert preco < 2000
+            assert comissao or preco < 2000
             return
 
         assert (
@@ -95,6 +143,9 @@ class TestCalcular:
             == calculo.total_centavos
         )
         assert calculo.produtor_centavos > 0
+        liquido = preco - calculo.taxa_centavos
+        assert calculo.afiliado_centavos <= liquido * comissao / 100
+        assert calculo.afiliado_centavos > liquido * comissao / 100 - 1
         # A plataforma nunca fica com menos do que a taxa exata.
         juros = calculo.juros_centavos
         assert calculo.plataforma_centavos >= calculo.taxa_centavos + juros - 1
@@ -109,7 +160,8 @@ class TestCalcular:
         [
             {"preco_centavos": 0},
             {"preco_centavos": 1000, "parcelas": 0},
-            {"preco_centavos": 1000, "comissao_afiliado_centavos": -1},
+            {"preco_centavos": 1000, "comissao_afiliado": -1},
+            {"preco_centavos": 1000, "comissao_afiliado": 100},
         ],
     )
     def test_entradas_invalidas_sao_recusadas(self, erro):

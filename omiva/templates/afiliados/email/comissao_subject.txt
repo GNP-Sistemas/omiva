@@ -1,0 +1,2 @@
+{% load i18n %}
+{% blocktranslate with produto=produto.nome %}Você ganhou uma comissão: {{ produto }}{% endblocktranslate %}
