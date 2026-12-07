@@ -9,6 +9,7 @@ from omiva.conteudos.tests.factories import ProdutoFactory
 from omiva.pagamentos.models import Pagamento
 from omiva.usuarios.tests.factories import UsuarioFactory
 from omiva.vendas.models import Pedido
+from omiva.vendas.models import PedidoHistorico
 from omiva.vendas.models import PedidoItem
 
 pytestmark = pytest.mark.django_db
@@ -154,3 +155,28 @@ class TestPedidoItem:
         pedido = _pedido_com(UsuarioFactory(), curso)
 
         assert str(pedido.itens.get()) == f"Pedido #{pedido.pk} - Curso X"
+
+
+class TestPedidoHistorico:
+    def test_historico_vem_em_ordem_cronologica_sem_order_by(self):
+        """Regressão da #25: um UPDATE de coluna indexada grava a linha numa
+        posição física nova no PostgreSQL. Sem `Meta.ordering`, a transição
+        mais antiga passava a vir depois das outras."""
+        pedido = Pedido.objects.create(usuario=UsuarioFactory())
+        outro = Pedido.objects.create(usuario=UsuarioFactory())
+        primeira = PedidoHistorico.objects.create(pedido=pedido, status_novo="pago")
+        PedidoHistorico.objects.create(
+            pedido=pedido, status_anterior="pago", status_novo="em_disputa"
+        )
+        PedidoHistorico.objects.create(
+            pedido=pedido, status_anterior="em_disputa", status_novo="pago"
+        )
+        PedidoHistorico.objects.filter(pk=primeira.pk).update(pedido=outro)
+        PedidoHistorico.objects.filter(pk=primeira.pk).update(pedido=pedido)
+
+        assert list(pedido.historico.values_list("status_novo", flat=True)) == [
+            "pago",
+            "em_disputa",
+            "pago",
+        ]
+        assert pedido.historico.all()[0].pk == primeira.pk
