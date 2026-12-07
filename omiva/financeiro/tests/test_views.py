@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from decimal import Decimal
 from http import HTTPStatus
 
 import pytest
@@ -11,6 +12,7 @@ from django.utils import timezone
 from omiva.core.models import ConfiguracaoPagamentos
 from omiva.financeiro.models import ContaRecebimento
 from omiva.financeiro.models import Lancamento
+from omiva.financeiro.models import Repasse
 from omiva.financeiro.tests.factories import ContaRecebimentoFactory
 from omiva.pagamentos.gateways import Papel
 from omiva.pagamentos.gateways import RecebedorFalhou
@@ -198,3 +200,140 @@ class TestCriarConta:
 
         assert _mensagens(response) == ["Os recebimentos ainda não estão disponíveis."]
         assert not ContaRecebimento.objects.exists()
+
+
+URL_SAQUE = reverse("produtor_recebimentos:saque")
+
+
+def _com_disponivel(usuario, centavos, chave="venda"):
+    Lancamento.objects.create(
+        provedor="falso",
+        usuario=usuario,
+        papel=Papel.PRODUTOR,
+        tipo=Lancamento.Tipo.VENDA,
+        centavos=centavos,
+        liberado_em=timezone.now() - timedelta(days=1),
+        chave=chave,
+    )
+
+
+def _sacar(client, valor, chave="2b7c3c5e-0b7a-4c1e-9d8f-1a2b3c4d5e6f"):
+    return client.post(URL_SAQUE, {"provedor": "falso", "chave": chave, "valor": valor})
+
+
+class TestSaque:
+    def test_formulario_vem_com_o_disponivel(self, client):
+        usuario = _logar(client, ProdutorFactory())
+        _com_disponivel(usuario, 12345)
+
+        response = client.get(URL)
+
+        (item,) = response.context["contas"]
+        assert item["saque"].initial["valor"] == Decimal("123.45")
+        assert URL_SAQUE in response.content.decode()
+
+    @pytest.mark.parametrize(
+        ("situacao", "centavos"),
+        [(SituacaoRecebedor.PENDENTE, 5000), (SituacaoRecebedor.ATIVA, 999)],
+    )
+    def test_sem_conta_ativa_ou_abaixo_do_minimo_nao_oferece(
+        self, client, situacao, centavos
+    ):
+        usuario = _logar(client, ProdutorFactory())
+        ContaRecebimento.objects.filter(usuario=usuario).update(situacao=situacao)
+        _com_disponivel(usuario, centavos)
+
+        response = client.get(URL)
+
+        assert response.context["contas"][0]["saque"] is None
+        assert URL_SAQUE not in response.content.decode()
+
+    def test_saca_e_lista(self, client):
+        usuario = _logar(client, ProdutorFactory())
+        _com_disponivel(usuario, 10000)
+
+        response = _sacar(client, "60,00")
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert _mensagens(response) == [
+            "Saque solicitado. Avisaremos por e-mail quando ele for concluído."
+        ]
+        repasse = Repasse.objects.get()
+        assert repasse.usuario == usuario
+        assert repasse.centavos == 6000
+        assert (
+            repasse.chave == f"saque-{usuario.pk}-2b7c3c5e-0b7a-4c1e-9d8f-1a2b3c4d5e6f"
+        )
+        pagina = client.get(URL)
+        assert list(pagina.context["saques"]) == [repasse]
+        assert "R$ 60,00" in pagina.content.decode()
+
+    def test_mesmo_envio_nao_saca_duas_vezes(self, client):
+        usuario = _logar(client, ProdutorFactory())
+        _com_disponivel(usuario, 10000)
+
+        _sacar(client, "60,00")
+        _sacar(client, "60,00")
+
+        assert Repasse.objects.count() == 1
+
+    @pytest.mark.parametrize(
+        ("valor", "mensagem"),
+        [
+            ("100,01", "O valor passa do saldo disponível para saque."),
+            ("9,99", "O saque mínimo é R$ 10,00."),
+            ("abc", "Informe um valor válido para o saque."),
+        ],
+    )
+    def test_valor_recusado(self, client, valor, mensagem):
+        usuario = _logar(client, ProdutorFactory())
+        _com_disponivel(usuario, 10000)
+
+        response = _sacar(client, valor)
+
+        assert _mensagens(response) == [mensagem]
+        assert not Repasse.objects.exists()
+
+    def test_saldo_negativo_avisa_e_nao_oferece(self, client):
+        usuario = _logar(client, ProdutorFactory())
+        _com_disponivel(usuario, -500)
+
+        response = client.get(URL)
+
+        assert response.context["contas"][0]["saque"] is None
+        assert "Seu saldo está negativo" in response.content.decode()
+        assert _mensagens(_sacar(client, "10,00")) == [
+            "O valor passa do saldo disponível para saque."
+        ]
+
+    def test_conta_de_outro_gateway_que_nao_tem(self, client):
+        usuario = _logar(client, ProdutorFactory())
+        _com_disponivel(usuario, 10000)
+
+        response = client.post(
+            URL_SAQUE,
+            {
+                "provedor": "outro",
+                "chave": "2b7c3c5e-0b7a-4c1e-9d8f-1a2b3c4d5e6f",
+                "valor": "20,00",
+            },
+        )
+
+        assert _mensagens(response) == ["A conta de recebimento não está ativa."]
+        assert not Repasse.objects.exists()
+
+    def test_quem_nao_e_produtor_nao_saca(self, client):
+        client.force_login(UsuarioFactory())
+
+        response = _sacar(client, "10,00")
+
+        assert response.status_code in {HTTPStatus.FOUND, HTTPStatus.FORBIDDEN}
+        assert not Repasse.objects.exists()
+
+    @pytest.mark.usefixtures("ratelimit_ligado")
+    def test_rate_limit(self, client):
+        _logar(client, ProdutorFactory())
+        for _ in range(5):
+            _sacar(client, "10,00")
+
+        assert _sacar(client, "10,00").status_code == HTTPStatus.TOO_MANY_REQUESTS

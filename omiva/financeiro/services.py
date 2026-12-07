@@ -10,7 +10,6 @@ porque webhooks são reentregues e a reconciliação repete consultas.
 import logging
 from dataclasses import dataclass
 from datetime import datetime
-from datetime import timedelta
 from decimal import Decimal
 
 from django.conf import settings
@@ -22,6 +21,7 @@ from django.db.models import Sum
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
+from omiva.core.emails import agendar_email
 from omiva.core.models import ConfiguracaoPagamentos
 from omiva.financeiro.models import ContaRecebimento
 from omiva.financeiro.models import DivergenciaSaldo
@@ -293,15 +293,12 @@ def partes_do_estorno(pagamento: Pagamento, centavos: int) -> list[ParteRateio]:
 # ------------------------------------------------------------------------------
 
 
-def lancar_venda(
-    pagamento: Pagamento,
-    gateway: PagamentoGateway,
-    *,
-    aprovado_em: datetime | None = None,
-) -> int:
+def lancar_venda(pagamento: Pagamento, gateway: PagamentoGateway) -> int:
     """Credita a venda aprovada: um crédito por parte e por parcela, cada um
-    liberado no mais tarde entre o fim da garantia e a liquidação da parcela
-    informada pelo gateway (decisão 8 da #6). Idempotente.
+    liberado no mais tarde entre o fim da garantia do pedido e a liquidação
+    da parcela informada pelo gateway (decisão 8 da #6; a garantia é do
+    produto desde a #9). Registra a aprovação no Pagamento, se ainda não
+    estava registrada. Idempotente.
 
     Returns:
         Quantos lançamentos foram criados (0 se já existiam ou se o
@@ -316,10 +313,11 @@ def lancar_venda(
         )
         return 0
 
-    aprovado_em = aprovado_em or timezone.now()
-    garantia = ConfiguracaoPagamentos.carregar().garantia_dias
-    fim_garantia = aprovado_em + timedelta(days=garantia)
-    prazos = gateway.prazos_liquidacao(pagamento.meio, rateio.parcelas, aprovado_em)
+    pagamento.registrar_aprovacao()
+    fim_garantia = pagamento.garantia_ate
+    prazos = gateway.prazos_liquidacao(
+        pagamento.meio, rateio.parcelas, pagamento.aprovado_em
+    )
 
     lancamentos = []
     for papel, usuario_id, centavos in rateio.partes():
@@ -642,17 +640,17 @@ def produtores_sem_conta(provedor: str):
 
 
 def solicitar_repasse(usuario, provedor: str, centavos: int, *, chave: str) -> Repasse:
-    """Transfere `centavos` do saldo disponível do usuário para a conta
-    bancária dele (decisão 10 da #6: só o serviço; repasse automático ou
-    por saque e a taxa de transferência ficam na #9).
+    """Saque pedido pelo recebedor (#9): sai `centavos` do saldo disponível
+    dele. A taxa por saque do painel é paga por ele, descontada do valor:
+    o gateway transfere `centavos` menos a taxa e cobra a taxa do saldo.
 
-    Debita o saldo na hora; se o gateway avisar depois que o repasse
-    falhou, `atualizar_repasse` devolve o valor. Idempotente por `chave`:
-    repetir o pedido devolve o mesmo Repasse.
+    Debita o saldo na hora (o repasse e a taxa); se o gateway avisar depois
+    que o repasse falhou, `atualizar_repasse` devolve os dois. Idempotente
+    por `chave`: repetir o pedido devolve o mesmo Repasse.
 
     Raises:
-        RepasseNaoPermitido: conta não ativa, valor não positivo ou acima
-            do disponível.
+        RepasseNaoPermitido: conta não ativa, valor abaixo do saque mínimo
+            ou acima do disponível.
         RepasseFalhou: o gateway recusou ou falhou (nada é gravado).
     """
     with transaction.atomic():
@@ -667,48 +665,77 @@ def solicitar_repasse(usuario, provedor: str, centavos: int, *, chave: str) -> R
         existente = Repasse.objects.filter(chave=chave).first()
         if existente is not None:
             return existente
+        configuracao = ConfiguracaoPagamentos.carregar()
+        minimo = para_centavos(configuracao.saque_minimo)
+        taxa = para_centavos(configuracao.taxa_saque)
         disponivel = saldo(usuario, provedor).disponivel_centavos
-        if centavos <= 0 or centavos > disponivel:
-            msg = f"Valor inválido para repasse: {centavos} (disponível: {disponivel})."
+        if centavos > disponivel:
+            msg = "O valor passa do saldo disponível para saque."
+            raise RepasseNaoPermitido(msg)
+        if centavos < minimo or centavos <= taxa:
+            valor = f"{configuracao.saque_minimo:.2f}".replace(".", ",")
+            msg = f"O saque mínimo é R$ {valor}."
             raise RepasseNaoPermitido(msg)
 
         repasse = Repasse.objects.create(
-            usuario=usuario, provedor=provedor, centavos=centavos, chave=chave
-        )
-        Lancamento.objects.create(
-            provedor=provedor,
             usuario=usuario,
-            tipo=Lancamento.Tipo.REPASSE,
-            centavos=-centavos,
-            liberado_em=timezone.now(),
-            repasse=repasse,
-            chave=f"repasse-{repasse.pk}",
+            provedor=provedor,
+            centavos=centavos - taxa,
+            taxa_centavos=taxa,
+            chave=chave,
+        )
+        debitos = [(Lancamento.Tipo.REPASSE, repasse.centavos, "repasse")]
+        if taxa:
+            debitos.append((Lancamento.Tipo.TAXA_REPASSE, taxa, "repasse-taxa"))
+        _gravar(
+            [
+                Lancamento(
+                    provedor=provedor,
+                    usuario=usuario,
+                    tipo=tipo,
+                    centavos=-valor,
+                    liberado_em=timezone.now(),
+                    repasse=repasse,
+                    chave=f"{prefixo}-{repasse.pk}",
+                )
+                for tipo, valor, prefixo in debitos
+            ]
         )
         criado = obter_gateway(provedor).criar_repasse(
-            conta.id_externo, centavos, chave=chave_externa("repasse", chave)
+            conta.id_externo, repasse.centavos, chave=chave_externa("repasse", chave)
         )
         repasse.id_externo = criado.id_externo
         repasse.status = criado.status
         repasse.save(update_fields=["id_externo", "status", "data_atualizacao"])
         if criado.status == StatusRepasse.FALHOU:
             _devolver_repasse(repasse)
-        return repasse
+    _avisar_repasse(repasse)
+    return repasse
 
 
 def _devolver_repasse(repasse: Repasse) -> None:
+    """Repasse que falhou: o valor e a taxa voltam ao disponível."""
     _gravar(
         [
             Lancamento(
                 provedor=repasse.provedor,
                 usuario_id=repasse.usuario_id,
                 tipo=Lancamento.Tipo.REPASSE_DEVOLVIDO,
-                centavos=repasse.centavos,
+                centavos=repasse.centavos + repasse.taxa_centavos,
                 liberado_em=timezone.now(),
                 repasse=repasse,
                 chave=f"repasse-devolvido-{repasse.pk}",
             )
         ]
     )
+
+
+def _avisar_repasse(repasse: Repasse) -> None:
+    """E-mail ao recebedor com a situação do saque, depois do commit."""
+    # Import tardio: financeiro.tasks importa este módulo.
+    from omiva.financeiro.tasks import enviar_email_repasse
+
+    agendar_email(enviar_email_repasse, repasse.pk, repasse.status)
 
 
 def atualizar_repasse(provedor: str, id_externo: str, status: str) -> bool:
@@ -735,7 +762,8 @@ def atualizar_repasse(provedor: str, id_externo: str, status: str) -> bool:
         repasse.save(update_fields=["status", "data_atualizacao"])
         if status == StatusRepasse.FALHOU:
             _devolver_repasse(repasse)
-        return True
+    _avisar_repasse(repasse)
+    return True
 
 
 # Conferência diária

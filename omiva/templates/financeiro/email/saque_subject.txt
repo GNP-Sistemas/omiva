@@ -1,0 +1,2 @@
+{% load i18n %}
+{% if status == "concluido" %}{% translate "Saque concluído" %}{% elif status == "falhou" %}{% translate "Saque não concluído" %}{% else %}{% translate "Saque solicitado" %}{% endif %}

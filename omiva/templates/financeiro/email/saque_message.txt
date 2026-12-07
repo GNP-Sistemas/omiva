@@ -1,0 +1,8 @@
+{% extends "account/email/base_message.txt" %}
+{% load i18n %}
+
+{% block content %}{% autoescape off %}{% if status == "concluido" %}{% blocktranslate %}O seu saque de R$ {{ valor }} foi transferido para a sua conta bancária.{% endblocktranslate %}{% elif status == "falhou" %}{% blocktranslate %}O seu saque de R$ {{ valor }} não foi concluído pelo gateway. O valor e a taxa voltaram para o seu saldo disponível; confira os dados bancários da sua conta de recebimento e tente de novo.{% endblocktranslate %}{% else %}{% blocktranslate %}Recebemos o seu pedido de saque. R$ {{ valor }} serão transferidos para a sua conta bancária.{% endblocktranslate %}{% endif %}
+{% if taxa %}
+{% blocktranslate %}Taxa do saque: R$ {{ taxa }}{% endblocktranslate %}{% endif %}
+
+{% translate "Ver recebimentos" %}: {{ url_recebimentos }}{% endautoescape %}{% endblock content %}

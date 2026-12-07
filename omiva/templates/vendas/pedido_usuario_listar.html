@@ -35,6 +35,10 @@
                 {% endwith %}
               </td>
               <td class="text-end">
+                {% if pedido.reembolsavel %}
+                  <a class="btn btn-outline-danger btn-sm"
+                     href="{% url 'pagamentos:pedido_reembolso' pedido.pk %}">{% translate "Pedir reembolso" %}</a>
+                {% endif %}
                 <a class="btn btn-outline-primary btn-sm"
                    href="{% url 'vendas:pedido_detalhar' pedido.pk %}">{% translate "Detalhar" %}</a>
               </td>

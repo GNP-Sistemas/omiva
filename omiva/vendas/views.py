@@ -1,6 +1,8 @@
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.views import redirect_to_login
+from django.db.models import Exists
+from django.db.models import OuterRef
 from django.shortcuts import redirect
 from django.utils.decorators import method_decorator
 from django.views import View
@@ -12,6 +14,10 @@ from omiva.pagamentos.gateways import classe_gateway
 from omiva.pagamentos.gateways import provedor_padrao
 from omiva.pagamentos.gateways.base import MEIOS_DO_CHECKOUT
 from omiva.pagamentos.models import Pagamento
+from omiva.pagamentos.models import Reembolso
+from omiva.pagamentos.services import pagamento_aprovado
+from omiva.pagamentos.services import pagamentos_reembolsaveis
+from omiva.pagamentos.services import pode_pedir_reembolso
 from omiva.pagamentos.services import sincronizar_cobrancas_do_pedido
 from omiva.vendas.acesso import lembrar_pedido
 from omiva.vendas.acesso import pedido_do_link
@@ -25,8 +31,11 @@ class PedidoUsuarioListarView(LoginRequiredMixin, ListView):
     context_object_name = "pedidos"
 
     def get_queryset(self):
-        return Pedido.objects.filter(usuario=self.request.user).order_by(
-            "-data_criacao"
+        reembolsavel = pagamentos_reembolsaveis().filter(pedido=OuterRef("pk"))
+        return (
+            Pedido.objects.filter(usuario=self.request.user)
+            .annotate(reembolsavel=Exists(reembolsavel))
+            .order_by("-data_criacao")
         )
 
 
@@ -63,6 +72,19 @@ class PedidoDetalharView(DetailView):
         ).exists()
         context["prazo_pagamento_vencido"] = self.object.prazo_pagamento_vencido
         context["meios_de_pagamento"] = _meios_de_pagamento()
+        context["pagamento_aprovado"] = pagamento_aprovado(self.object)
+        context["pode_pedir_reembolso"] = pode_pedir_reembolso(
+            self.object, self.request.user
+        )
+        context["em_garantia"] = (
+            pagamentos_reembolsaveis().filter(pedido=self.object).exists()
+        )
+        context["reembolso"] = (
+            Reembolso.objects.filter(pagamento__pedido=self.object)
+            .select_related("pagamento")
+            .order_by("-pk")
+            .first()
+        )
         return context
 
 

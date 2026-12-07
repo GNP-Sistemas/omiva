@@ -84,12 +84,34 @@ estão em [docs/gateways.rst](docs/gateways.rst).
 **O gateway é escolhido no painel**, não no `.env`: aba **Pagamentos** do painel de configurações (só superusuário),
 que lista os gateways disponíveis com quantos produtores já têm conta de recebimento em cada um. Trocar de gateway
 pede confirmação e cria em segundo plano as contas que faltam no novo. Sem gateway escolhido, nada fica à venda. Na
-mesma aba ficam a taxa da plataforma (9,90% + R$ 1,99), os juros do parcelamento (2,99% a.m., Tabela Price) e a
-garantia (7 dias, o mínimo do CDC), que valem para os pagamentos seguintes.
+mesma aba ficam a taxa da plataforma (9,90% + R$ 1,99), os juros do parcelamento (2,99% a.m., Tabela Price), o valor
+mínimo da parcela, a taxa por saque (R$ 0,00 até o contrato com o gateway definir) e o saque mínimo (R$ 10,00), que
+valem para os pagamentos e saques seguintes.
 
 Um produto só fica à venda se o produtor tiver conta de recebimento no gateway escolhido. A conta é criada quando ele
 ativa o "Quero vender"; em `/produtor/recebimentos/` ele vê a situação da conta, faz a verificação de identidade e
 acompanha o saldo (disponível e a liberar) calculado pelo livro-razão do app `financeiro`.
+
+#### Garantia, reembolso e saque (#9)
+
+- **Garantia por produto:** o produtor escolhe no cadastro do produto 7, 15 ou 30 dias (`Produto.garantia_dias`; o
+  mínimo é o direito de arrependimento do CDC). A garantia aparece na página do produto e no checkout e fica congelada
+  no pedido (`Pedido.garantia_dias`). Na aprovação, o pagamento grava `aprovado_em` e `garantia_ate`, e cada crédito
+  da venda no livro-razão só é liberado depois de `garantia_ate` (e da liquidação da parcela).
+- **Reembolso pelo comprador:** dentro da garantia, a conta dona do pedido pede o reembolso na página do pedido ou em
+  "Meus pedidos" (`/pagamentos/pedidos/<id>/reembolso/`), com motivo opcional. É automático: o estorno do que falta é
+  disparado na hora (`pagamentos.services.solicitar_reembolso`) e o webhook do gateway confirma, revoga o acesso e
+  debita as partes. A sessão do navegador e o link do e-mail não bastam para pedir: só a conta logada. Em disputa,
+  depois do prazo ou com o reembolso já pedido, o botão some e a view recusa. Nada fica bloqueado durante a garantia;
+  quem quiser liberar o conteúdo aos poucos usa a liberação por dias (#18).
+- **Saque:** o produtor saca o saldo disponível em `/produtor/recebimentos/`, com o valor que escolher (o padrão é
+  todo o disponível), a partir do saque mínimo do painel. A taxa por saque é dele: sai do valor sacado e vira um
+  lançamento próprio no livro-razão. Só com a conta de recebimento ativa; o dinheiro vai para a conta bancária
+  verificada no gateway. Saldo negativo (reembolso ou contestação depois de um saque) bloqueia o saque até as
+  próximas vendas cobrirem.
+- **E-mails:** o comprador recebe "reembolso solicitado" e "reembolso concluído"; o produtor, "venda reembolsada"
+  (com o motivo), "venda contestada" e "contestação aceita pelo banco", e "saque solicitado/concluído/não concluído".
+- **Ambiente local:** com o `GatewayFalso`, o pedido com reembolso pedido mostra "Simular a confirmação".
 
 | Variável                        | Obrigatória em produção                   | Descrição                                                                                   |
 | ------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------- |
@@ -107,10 +129,12 @@ Variáveis que saíram na #2, junto com a Stripe: `STRIPE_API_KEY`, `STRIPE_PUBL
 (apagar do `.envs`) e `STRIPE_IDEMPOTENCY_PREFIX` (renomeada para `PAGAMENTOS_IDEMPOTENCY_PREFIX`, mesmo valor).
 `DJANGO_ALLOWED_HOSTS` passou a ser obrigatória em produção (não tem mais o default `gnpsistemas.com.br`).
 
-#### Estorno total pelo admin
+#### Estorno pelo admin
 
 Um estorno total pode ser disparado pelo admin (`Pagamentos › Pagamentos`, action "Estornar totalmente os
-pagamentos selecionados"), com página de confirmação. Só aparece para usuários com a permissão
+pagamentos selecionados"), com página de confirmação. A action "Estornar parte do valor do pagamento selecionado"
+pede o valor e estorna só ele, rateado entre as partes; o pagamento continua aprovado e o acesso continua. É também
+o caminho da staff depois do fim da garantia. As duas ações só aparecem para usuários com a permissão
 `pagamentos | pagamento | Pode estornar pagamento` (`pagamentos.estornar_pagamento`) — conceda-a a poucos
 operadores; superusuários já a têm. A action apenas solicita o estorno ao provedor (idempotente por pagamento) e
 grava um `PagamentoEvento` `app.estorno_solicitado`; o status do pagamento (e a revogação do acesso) continua

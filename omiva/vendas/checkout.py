@@ -162,6 +162,7 @@ def fechar_pedido(
                 comprador_telefone=dados.telefone,
                 chave_checkout=chave,
                 parcelas_sem_juros=produto.parcelas_sem_juros,
+                garantia_dias=produto.garantia_dias,
             )
     except IntegrityError:
         # Outro envio com a mesma chave (duplo clique) gravou primeiro.
@@ -197,7 +198,7 @@ def _pedido_da_chave(chave, produto, dados: DadosComprador) -> Pedido | None:
 def _pedido_em_aberto(request, produto, dados, preco, cupom) -> Pedido | None:
     """Pedido deste comprador (sessão ou conta) para o mesmo produto e
     e-mail, no prazo de pagamento, ainda não pago e com as mesmas condições
-    (preço, cupom e parcelas sem juros). Condições diferentes pedem um
+    (preço, cupom, parcelas sem juros e garantia). Condições diferentes pedem um
     pedido novo, com os valores de agora."""
     horas = ConfiguracaoVendas.carregar().pedido_prazo_pagamento_horas
     candidatos = (
@@ -209,6 +210,7 @@ def _pedido_em_aberto(request, produto, dados, preco, cupom) -> Pedido | None:
             data_criacao__gt=timezone.now() - timedelta(hours=horas),
             preco=preco,
             parcelas_sem_juros=produto.parcelas_sem_juros,
+            garantia_dias=produto.garantia_dias,
         )
         .exclude(pagamentos__status__in=_STATUS_FECHADOS)
         .order_by("-pk")

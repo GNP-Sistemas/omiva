@@ -5,6 +5,7 @@ from omiva.pagamentos.views import PagamentoIniciarView
 from omiva.pagamentos.views import PagamentoRetornoView
 from omiva.pagamentos.views import PagamentoWebhookView
 from omiva.pagamentos.views import PedidoStatusPagamentoView
+from omiva.pagamentos.views_reembolso import PedidoReembolsoView
 
 app_name = "pagamentos"
 urlpatterns = [
@@ -17,6 +18,11 @@ urlpatterns = [
         "pedidos/<int:pedido_pk>/status/",
         PedidoStatusPagamentoView.as_view(),
         name="pedido_status",
+    ),
+    path(
+        "pedidos/<int:pedido_pk>/reembolso/",
+        PedidoReembolsoView.as_view(),
+        name="pedido_reembolso",
     ),
     path(
         "<int:pagamento_pk>/retorno/",

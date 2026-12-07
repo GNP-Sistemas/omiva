@@ -1,0 +1,2 @@
+{% load i18n %}
+{% if perdida %}{% blocktranslate with numero=pedido.pk %}Contestação do pedido #{{ numero }} aceita pelo banco{% endblocktranslate %}{% else %}{% blocktranslate with numero=pedido.pk %}Venda do pedido #{{ numero }} contestada{% endblocktranslate %}{% endif %}

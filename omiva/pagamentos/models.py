@@ -1,5 +1,9 @@
+from datetime import timedelta
+
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.utils import timezone
 
 from omiva.pagamentos.gateways import GATEWAYS
 from omiva.pagamentos.gateways import Meio
@@ -37,6 +41,10 @@ class Pagamento(models.Model):
             cobrada no provedor. Só é
             conhecido depois que a cobrança é concluída — preenchido pelo
             webhook/reconciliação — e é o que a API de estorno exige.
+        aprovado_em (datetime): Primeira aprovação (vazio se nunca aprovado)
+        garantia_ate (datetime): Fim do prazo de reembolso: a aprovação mais
+            a garantia do pedido. O comprador pede o reembolso até lá, e os
+            créditos da venda só são liberados depois
         data_criacao (datetime): Data de criação
         data_atualizacao (datetime): Data da última atualização de status
     """
@@ -62,6 +70,8 @@ class Pagamento(models.Model):
     parcelas = models.PositiveSmallIntegerField(default=1)
     id_externo = models.CharField(max_length=255, blank=True)
     id_transacao_externo = models.CharField(max_length=255, blank=True)
+    aprovado_em = models.DateTimeField(null=True, blank=True, editable=False)
+    garantia_ate = models.DateTimeField(null=True, blank=True, editable=False)
     data_criacao = models.DateTimeField(auto_now_add=True)
     data_atualizacao = models.DateTimeField(auto_now=True)
 
@@ -87,6 +97,16 @@ class Pagamento(models.Model):
         """Só um pagamento APROVADO com a transação do provedor conhecida
         pode ter o estorno disparado pelo app."""
         return self.status == self.Status.APROVADO and bool(self.id_transacao_externo)
+
+    def registrar_aprovacao(self, agora=None) -> None:
+        """Grava a primeira aprovação e o fim da garantia do pedido.
+        Idempotente: a disputa ganha (EM_DISPUTA -> APROVADO) não recomeça
+        a garantia."""
+        if self.aprovado_em is not None:
+            return
+        self.aprovado_em = agora or timezone.now()
+        self.garantia_ate = self.aprovado_em + timedelta(days=self.pedido.garantia_dias)
+        self.save(update_fields=["aprovado_em", "garantia_ate", "data_atualizacao"])
 
 
 class Estorno(models.Model):
@@ -136,6 +156,55 @@ class Estorno(models.Model):
         return f"Estorno de {self.centavos} centavos do pagamento #{self.pagamento_id}"
 
 
+class Reembolso(models.Model):
+    """Pedido de reembolso feito pelo comprador dentro da garantia (ver
+    pagamentos.services.solicitar_reembolso). O estorno do que faltava é
+    disparado no gateway na hora; quem o confirma é o webhook, que leva o
+    Pagamento a ESTORNADO. Um por pagamento.
+
+    Attributes:
+        pagamento (Pagamento): Pagamento reembolsado.
+        usuario (Usuario): Comprador que pediu.
+        motivo (str): Motivo escolhido na lista (opcional).
+        comentario (str): Texto livre do comprador (opcional).
+        centavos (int): Valor pedido de volta (o que faltava estornar).
+        id_externo (str): Identificador do estorno no gateway.
+    """
+
+    class Motivo(models.TextChoices):
+        NAO_ERA_O_ESPERADO = (
+            "nao_era_o_esperado",
+            "O conteúdo não era o que eu esperava",
+        )
+        QUALIDADE = "qualidade", "Não gostei da qualidade"
+        SEM_TEMPO = "sem_tempo", "Não vou ter tempo de usar"
+        COMPRA_ENGANO = "compra_engano", "Comprei por engano"
+        OUTRO = "outro", "Outro motivo"
+
+    pagamento = models.OneToOneField(
+        Pagamento, on_delete=models.PROTECT, related_name="reembolso"
+    )
+    usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="reembolsos"
+    )
+    motivo = models.CharField(max_length=30, choices=Motivo.choices, blank=True)
+    comentario = models.TextField(max_length=1000, blank=True)
+    centavos = models.PositiveIntegerField()
+    id_externo = models.CharField(max_length=255, blank=True)
+    data_criacao = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(centavos__gt=0),
+                name="pagamentos_reembolso_positivo",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Reembolso do pagamento #{self.pagamento_id}"
+
+
 class PagamentoEvento(models.Model):
     """Registro de um evento que tentou (ou conseguiu) mudar o status de um
     Pagamento, para auditoria/reconciliação: webhook do provedor, consulta
@@ -161,6 +230,7 @@ class PagamentoEvento(models.Model):
         RECONCILIACAO = "reconciliacao", "Reconciliação periódica"
         CHECKOUT = "checkout", "Fluxo de checkout"
         ADMIN = "admin", "Ação administrativa"
+        COMPRADOR = "comprador", "Pedido do comprador"
 
     pagamento = models.ForeignKey(
         Pagamento, on_delete=models.CASCADE, related_name="eventos"

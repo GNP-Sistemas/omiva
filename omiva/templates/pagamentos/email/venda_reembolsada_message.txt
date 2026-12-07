@@ -1,0 +1,11 @@
+{% extends "account/email/base_message.txt" %}
+{% load i18n %}
+
+{% block content %}{% autoescape off %}{% blocktranslate with numero=pedido.pk %}A venda do pedido #{{ numero }} foi reembolsada ao comprador. A sua parte da venda saiu do saldo.{% endblocktranslate %}
+
+{% comment %}O include termina com a quebra de linha do arquivo.{% endcomment %}{% include "vendas/email/_resumo_pedido.txt" %}
+{% if reembolso %}{% translate "O comprador pediu o reembolso dentro da garantia." %}
+{% if reembolso.motivo %}{% translate "Motivo" %}: {{ reembolso.get_motivo_display }}
+{% endif %}{% if reembolso.comentario %}{% translate "Comentário" %}: {{ reembolso.comentario }}
+{% endif %}
+{% endif %}{% translate "Ver recebimentos" %}: {{ url_recebimentos }}{% endautoescape %}{% endblock content %}

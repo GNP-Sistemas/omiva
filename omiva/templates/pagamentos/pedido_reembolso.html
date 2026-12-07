@@ -1,0 +1,41 @@
+{% extends "base/base.html" %}
+
+{% load i18n crispy_forms_tags %}
+
+{% block title %}
+  {% blocktranslate with numero=pedido.pk %}Reembolso do pedido #{{ numero }}{% endblocktranslate %}
+{% endblock title %}
+{% block content %}
+  <div class="row justify-content-center">
+    <div class="col-lg-7">
+      <h1 class="h3 mb-3">
+        {% blocktranslate with numero=pedido.pk %}Pedir reembolso do pedido #{{ numero }}{% endblocktranslate %}
+      </h1>
+      <div class="card shadow-sm mb-4">
+        <div class="card-body">
+          <ul class="list-unstyled mb-3">
+            {% for item in pedido.itens.all %}<li>{{ item.produto }}</li>{% endfor %}
+          </ul>
+          <p class="mb-1">
+            {% blocktranslate with valor=valor|floatformat:"2g" %}Valor a devolver: R$ {{ valor }}{% endblocktranslate %}
+          </p>
+          <p class="text-muted small mb-0">
+            {% blocktranslate with prazo=pagamento.garantia_ate %}Garantia até {{ prazo }}{% endblocktranslate %}
+          </p>
+        </div>
+      </div>
+      <div class="alert alert-warning" role="alert">
+        {% translate "O valor volta pelo mesmo meio de pagamento. Quando o reembolso for concluído, o acesso ao conteúdo deste pedido é encerrado. Não dá para desfazer." %}
+      </div>
+      <form method="post" data-desabilitar-ao-enviar>
+        {% csrf_token %}
+        {{ form|crispy }}
+        <div class="d-flex gap-2">
+          <button type="submit" class="btn btn-danger">{% translate "Confirmar reembolso" %}</button>
+          <a class="btn btn-outline-secondary"
+             href="{% url 'vendas:pedido_detalhar' pedido.pk %}">{% translate "Voltar" %}</a>
+        </div>
+      </form>
+    </div>
+  </div>
+{% endblock content %}

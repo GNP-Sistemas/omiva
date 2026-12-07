@@ -304,3 +304,86 @@ class TestEndurecimentoAdmin:
         )
 
         assert response.status_code == HTTPStatus.FORBIDDEN
+
+
+class GatewayEstornoParcialFake(GatewayEstornoFake):
+    def __init__(self):
+        super().__init__()
+        self.valores = []
+
+    def estornar(self, pagamento, *, centavos, rateio, chave):
+        self.valores.append(centavos)
+        return super().estornar(
+            pagamento, centavos=centavos, rateio=rateio, chave=chave
+        )
+
+
+def _post_parcial(client, gateway, *pagamentos, valor=None):
+    data = {
+        "action": "estornar_parcial",
+        "_selected_action": [p.pk for p in pagamentos],
+    }
+    if valor is not None:
+        data.update({"confirmar": "sim", "valor": valor})
+    with patch("omiva.pagamentos.services.obter_gateway", return_value=gateway):
+        return client.post(URL_CHANGELIST, data=data)
+
+
+class TestEstornarParcial:
+    def test_sem_a_permissao_a_action_nao_aparece(self, client, visualizador):
+        response = client.get(URL_CHANGELIST)
+
+        assert "estornar_parcial" not in _acoes_disponiveis(response)
+
+    def test_primeiro_post_pede_o_valor(self, client, operador):
+        pagamento = _aprovado()
+        gateway = GatewayEstornoParcialFake()
+
+        response = _post_parcial(client, gateway, pagamento)
+
+        assert response.status_code == HTTPStatus.OK
+        assert "Ainda pode ser estornado: R$ 100" in response.content.decode()
+        assert gateway.valores == []
+
+    def test_confirmado_estorna_so_o_valor(self, client, operador):
+        pagamento = _aprovado()
+        gateway = GatewayEstornoParcialFake()
+
+        response = _post_parcial(client, gateway, pagamento, valor="30.00")
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert gateway.valores == [3000]
+        assert any("Estorno de R$ 30.00 solicitado" in m for m in _mensagens(response))
+        assert LogEntry.objects.filter(object_id=str(pagamento.pk)).exists()
+        pagamento.refresh_from_db()
+        assert pagamento.status == Status.APROVADO
+
+    def test_valor_acima_do_que_resta_e_recusado(self, client, operador):
+        pagamento = _aprovado()
+        gateway = GatewayEstornoParcialFake()
+
+        response = _post_parcial(client, gateway, pagamento, valor="100.01")
+
+        assert gateway.valores == []
+        assert any("Valor de estorno inválido" in m for m in _mensagens(response))
+
+    def test_um_pagamento_por_vez(self, client, operador):
+        gateway = GatewayEstornoParcialFake()
+
+        response = _post_parcial(client, gateway, _aprovado(), _aprovado())
+
+        assert gateway.valores == []
+        assert _mensagens(response) == [
+            "Selecione um pagamento só para o estorno parcial."
+        ]
+
+    def test_pendente_e_recusado(self, client, operador):
+        pagamento = PagamentoFactory(
+            status=Status.PENDENTE, id_transacao_externo="pi_1"
+        )
+        gateway = GatewayEstornoParcialFake()
+
+        response = _post_parcial(client, gateway, pagamento, valor="10.00")
+
+        assert gateway.valores == []
+        assert any("não pode ser estornado" in m for m in _mensagens(response))

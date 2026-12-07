@@ -20,6 +20,7 @@ from omiva.pagamentos.gateways.falso import GatewayFalso
 from omiva.pagamentos.gateways.falso import evento_de_payload
 from omiva.pagamentos.gateways.falso import payload_de_cobranca
 from omiva.pagamentos.models import Pagamento
+from omiva.pagamentos.models import Reembolso
 from omiva.pagamentos.services import processar_evento
 from omiva.vendas.acesso import pedidos_do_comprador
 
@@ -34,7 +35,8 @@ class _SoComGatewayFalso:
 class GatewayFalsoCobrancaView(_SoComGatewayFalso, View):
     """Simula o provedor confirmando ou recusando a cobrança de um
     Pagamento PENDENTE de um pedido do comprador (conta logada ou pedido
-    guardado na sessão, como na compra sem conta)."""
+    guardado na sessão, como na compra sem conta), e confirmando o estorno
+    de um reembolso pedido pelo comprador (#9)."""
 
     acoes = {"aprovar": Pagamento.Status.APROVADO, "recusar": Pagamento.Status.RECUSADO}
 
@@ -54,6 +56,8 @@ class GatewayFalsoCobrancaView(_SoComGatewayFalso, View):
 
     def post(self, request, *args, **kwargs):
         pagamento = self._pagamento(request, kwargs["pagamento_pk"])
+        if request.POST.get("acao") == "confirmar_reembolso":
+            return self._confirmar_reembolso(request, pagamento)
         status = self.acoes.get(request.POST.get("acao", ""))
         if status is None or pagamento.status != Pagamento.Status.PENDENTE:
             messages.error(request, "Nada a simular para este pagamento.")
@@ -62,6 +66,22 @@ class GatewayFalsoCobrancaView(_SoComGatewayFalso, View):
         processar_evento(GatewayFalso(), evento)
         messages.success(request, "Pagamento simulado.")
         return redirect("pagamentos:pagamento_retorno", pagamento_pk=pagamento.pk)
+
+    def _confirmar_reembolso(self, request, pagamento):
+        reembolso = Reembolso.objects.filter(pagamento=pagamento).first()
+        if reembolso is None or pagamento.status != Pagamento.Status.APROVADO:
+            messages.error(request, "Nada a simular para este pagamento.")
+            return redirect("vendas:pedido_detalhar", pk=pagamento.pedido_id)
+        evento = evento_de_payload(
+            payload_de_cobranca(
+                pagamento,
+                Pagamento.Status.ESTORNADO,
+                estorno=(reembolso.id_externo, reembolso.centavos),
+            )
+        )
+        processar_evento(GatewayFalso(), evento)
+        messages.success(request, "Reembolso simulado.")
+        return redirect("vendas:pedido_detalhar", pk=pagamento.pedido_id)
 
 
 class GatewayFalsoRecebedorView(_SoComGatewayFalso, LoginRequiredMixin, View):

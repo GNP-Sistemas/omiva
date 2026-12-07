@@ -1,0 +1,20 @@
+{% extends "account/email/base_message.html" %}
+
+{% load i18n %}
+
+{% comment %}
+  Enviado por pagamentos.tasks.enviar_email_reembolso_solicitado quando o
+  comprador pede o reembolso (services.solicitar_reembolso).
+{% endcomment %}
+{% block content %}
+  <p style="margin:0 0 16px">
+    {% blocktranslate with numero=pedido.pk %}Recebemos o seu pedido de reembolso do pedido #{{ numero }}.{% endblocktranslate %}
+  </p>
+  {% include "vendas/email/_resumo_pedido.html" %}
+  <p style="margin:0 0 16px">
+    <strong>{% blocktranslate %}Valor a devolver: R$ {{ valor }}{% endblocktranslate %}</strong>
+  </p>
+  <p style="margin:0">
+    {% blocktranslate %}O valor volta pelo mesmo meio de pagamento: no Pix, para a conta que pagou; no cartão, como crédito na fatura, no prazo do banco emissor. Avisaremos por e-mail quando o reembolso for concluído. A partir daí, o acesso ao conteúdo é encerrado.{% endblocktranslate %}
+  </p>
+{% endblock content %}

@@ -1,7 +1,11 @@
 from celery import shared_task
 from django.contrib.auth import get_user_model
 
+from omiva.core.emails import enviar_email
+from omiva.core.emails import url_absoluta
 from omiva.financeiro import services
+from omiva.financeiro.models import Repasse
+from omiva.financeiro.rateio import de_centavos
 from omiva.pagamentos.gateways import RecebedorFalhou
 
 # Enfileirada quando o usuário vira produtor (usuarios.views.QueroVenderView)
@@ -37,3 +41,24 @@ def criar_contas_do_gateway(provedor):
 @shared_task(acks_late=True, soft_time_limit=9 * 60, time_limit=10 * 60)
 def conferir_saldos():
     return services.conferir_saldos()
+
+
+# Enfileirada por services.solicitar_repasse e services.atualizar_repasse,
+# depois do commit. `status` é o da mudança que gerou o e-mail.
+
+
+@shared_task(bind=True, max_retries=5)
+def enviar_email_repasse(self, repasse_id, status):
+    repasse = Repasse.objects.select_related("usuario").get(pk=repasse_id)
+    enviar_email(
+        self,
+        "financeiro/email/saque",
+        repasse.usuario.email,
+        {
+            "repasse": repasse,
+            "status": status,
+            "valor": de_centavos(repasse.centavos),
+            "taxa": de_centavos(repasse.taxa_centavos),
+            "url_recebimentos": url_absoluta("produtor_recebimentos:recebimentos"),
+        },
+    )

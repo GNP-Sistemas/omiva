@@ -13,4 +13,5 @@ urlpatterns = [
     path(
         "criar-conta/", views.RecebimentosCriarContaView.as_view(), name="criar_conta"
     ),
+    path("saque/", views.RecebimentosSaqueView.as_view(), name="saque"),
 ]

@@ -431,6 +431,48 @@ class TestDuplicidade:
         assert Pedido.objects.count() == 1
 
 
+class TestGarantia:
+    """Garantia do produto (#9): aparece na compra e fica congelada no
+    pedido."""
+
+    def test_aparece_no_checkout_e_na_pagina_do_produto(self, client, produto):
+        produto.garantia_dias = 30
+        produto.save()
+
+        checkout = client.get(_url(produto)).content.decode()
+        pagina = client.get(
+            reverse("produtos:detalhar", kwargs={"pk": produto.pk})
+        ).content.decode()
+
+        assert "Garantia de 30 dias" in checkout
+        assert "Garantia de 30 dias" in pagina
+
+    def test_vale_a_do_momento_da_compra(self, client, produto):
+        produto.garantia_dias = 30
+        produto.save()
+        _comprar(client, produto)
+        produto.garantia_dias = 7
+        produto.save()
+
+        pedido = Pedido.objects.get()
+        _aprovar_pix(client, pedido)
+
+        pagamento = pedido.pagamentos.get()
+        assert pedido.garantia_dias == 30  # noqa: PLR2004
+        assert pagamento.garantia_ate == pagamento.aprovado_em + timedelta(days=30)
+
+    def test_garantia_mudada_abre_outro_pedido(self, client, produto):
+        _comprar(client, produto)
+        produto.garantia_dias = 15
+        produto.save()
+
+        _comprar(client, produto)
+
+        assert list(
+            Pedido.objects.order_by("pk").values_list("garantia_dias", flat=True)
+        ) == [7, 15]
+
+
 class TestCupom:
     def test_cupom_valido_da_desconto(self, client, produto):
         CupomFactory(produtor=produto.produtor, codigo="PROMO10", valor=Decimal("10"))

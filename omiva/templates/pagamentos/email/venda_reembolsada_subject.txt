@@ -1,0 +1,2 @@
+{% load i18n %}
+{% blocktranslate with numero=pedido.pk %}Venda do pedido #{{ numero }} reembolsada{% endblocktranslate %}

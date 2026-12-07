@@ -1,0 +1,29 @@
+{% extends "account/email/base_message.html" %}
+
+{% load i18n %}
+
+{% comment %}
+  Enviado ao produtor por pagamentos.tasks.enviar_email_venda_reembolsada
+  quando o pagamento passa a estornado (services.aplicar_status).
+{% endcomment %}
+{% block content %}
+  <p style="margin:0 0 16px">
+    {% blocktranslate with numero=pedido.pk %}A venda do pedido #{{ numero }} foi reembolsada ao comprador. A sua parte da venda saiu do saldo.{% endblocktranslate %}
+  </p>
+  {% include "vendas/email/_resumo_pedido.html" %}
+  {% if reembolso %}
+    <p style="margin:0 0 16px">
+      {% translate "O comprador pediu o reembolso dentro da garantia." %}
+      {% if reembolso.motivo %}
+        <br />
+        <strong>{% translate "Motivo" %}:</strong> {{ reembolso.get_motivo_display }}
+      {% endif %}
+      {% if reembolso.comentario %}
+        <br />
+        <strong>{% translate "Comentário" %}:</strong> {{ reembolso.comentario }}
+      {% endif %}
+    </p>
+  {% endif %}
+  {% translate "Ver recebimentos" as texto %}
+  {% include "account/email/_botao.html" with url=url_recebimentos %}
+{% endblock content %}

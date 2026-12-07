@@ -7,6 +7,8 @@ from django.db import models
 from django.db.models import Q
 from django.utils import timezone
 
+from omiva.conteudos.models import GARANTIA_CHOICES
+from omiva.conteudos.models import GARANTIA_PADRAO
 from omiva.conteudos.models import Produto
 from omiva.conteudos.models import ProdutoUsuario
 from omiva.core.models import ConfiguracaoVendas
@@ -205,6 +207,8 @@ class Pedido(models.Model):
         parcelas_sem_juros (int): Até quantas parcelas o produtor oferecia
             sem juros no checkout (1 = nenhuma). Vale para todo o prazo de
             pagamento, como o preço
+        garantia_dias (int): Garantia do produto no checkout. O fim dela é
+            gravado no Pagamento na aprovação (Pagamento.garantia_ate)
         preco (Decimal): Soma dos itens menos os descontos (denormalizado)
         cancelado_em (datetime): Quando o pedido foi cancelado por vencer o
             prazo de pagamento sem ser pago (ver
@@ -232,6 +236,9 @@ class Pedido(models.Model):
     )
     parcelas_sem_juros = models.PositiveSmallIntegerField(
         default=1, validators=[MinValueValidator(1)]
+    )
+    garantia_dias = models.PositiveSmallIntegerField(
+        choices=GARANTIA_CHOICES, default=GARANTIA_PADRAO
     )
     preco = models.DecimalField(max_digits=10, decimal_places=2, default=0.00)
     cancelado_em = models.DateTimeField(null=True, blank=True, editable=False)

@@ -5,11 +5,14 @@ afiliado veem é a soma dos `Lancamento`s deles (o livro-razão), conferida
 todo dia com o saldo no gateway (ver services.conferir_saldos).
 """
 
+from decimal import Decimal
+
 from django.conf import settings
 from django.db import models
 from django.db.models import F
 from django.db.models import Q
 
+from omiva.financeiro.rateio import de_centavos
 from omiva.pagamentos.gateways import Papel
 from omiva.pagamentos.gateways import SituacaoRecebedor
 from omiva.pagamentos.gateways import StatusRepasse
@@ -153,13 +156,14 @@ class Rateio(models.Model):
 
 
 class Repasse(models.Model):
-    """Transferência do saldo de um recebedor para a conta bancária dele,
-    pedida pela plataforma (ver services.solicitar_repasse).
+    """Saque: transferência do saldo de um recebedor para a conta bancária
+    dele, pedida por ele (ver services.solicitar_repasse).
 
     Attributes:
         usuario (Usuario): Quem recebe.
         provedor (str): Gateway da conta de recebimento.
-        centavos (int): Valor transferido.
+        centavos (int): Valor transferido (o sacado menos a taxa).
+        taxa_centavos (int): Taxa do saque, paga pelo recebedor (#9).
         status (str): Status normalizado no gateway.
         id_externo (str): Identificador do repasse no gateway.
         chave (str): Chave de idempotência: o mesmo pedido nunca vira dois
@@ -171,6 +175,7 @@ class Repasse(models.Model):
     )
     provedor = models.CharField(max_length=20)
     centavos = models.PositiveIntegerField()
+    taxa_centavos = models.PositiveIntegerField(default=0)
     status = models.CharField(
         max_length=20, choices=StatusRepasse.choices, default=StatusRepasse.PENDENTE
     )
@@ -188,6 +193,14 @@ class Repasse(models.Model):
 
     def __str__(self):
         return f"Repasse #{self.pk} - {self.usuario} ({self.get_status_display()})"
+
+    @property
+    def valor(self) -> Decimal:
+        return de_centavos(self.centavos)
+
+    @property
+    def taxa(self) -> Decimal:
+        return de_centavos(self.taxa_centavos)
 
 
 class Lancamento(models.Model):
@@ -211,7 +224,8 @@ class Lancamento(models.Model):
         parcela (int | None): Parcela do cartão do crédito de venda.
         pagamento (Pagamento | None): Venda de origem.
         estorno (Estorno | None): Estorno de origem.
-        repasse (Repasse | None): Repasse de origem.
+        repasse (Repasse | None): Repasse de origem (o débito do repasse,
+            a taxa dele e a devolução quando ele falha).
         credito (Lancamento | None): Crédito de venda que este débito
             reverte (estorno e contestação).
         chave (str): Identifica o efeito, para não lançá-lo duas vezes.
@@ -223,6 +237,7 @@ class Lancamento(models.Model):
         CHARGEBACK = "chargeback", "Contestação"
         REPASSE = "repasse", "Repasse"
         REPASSE_DEVOLVIDO = "repasse_devolvido", "Repasse devolvido"
+        TAXA_REPASSE = "taxa_repasse", "Taxa de saque"
 
     provedor = models.CharField(max_length=20)
     usuario = models.ForeignKey(

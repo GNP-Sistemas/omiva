@@ -1,0 +1,14 @@
+{% extends "account/email/base_message.html" %}
+
+{% load i18n %}
+
+{% comment %}
+  Enviado por pagamentos.tasks.enviar_email_reembolso_concluido quando o
+  pagamento passa a estornado (services.aplicar_status).
+{% endcomment %}
+{% block content %}
+  <p style="margin:0 0 16px">
+    {% blocktranslate with numero=pedido.pk %}O reembolso do seu pedido #{{ numero }} foi concluído e o valor foi devolvido pelo mesmo meio de pagamento. O acesso ao conteúdo deste pedido foi encerrado.{% endblocktranslate %}
+  </p>
+  {% include "vendas/email/_resumo_pedido.html" %}
+{% endblock content %}

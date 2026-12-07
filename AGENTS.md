@@ -95,9 +95,16 @@ djLint reformata o template inteiro de forma errada se um comentário
   funções puras) e livro-razão (`Lancamento`) usam `int` em centavos;
   converta com `para_centavos`/`de_centavos`. Lançamento de venda, estorno e
   chargeback só nasce pelos efeitos de `aplicar_status`/`registrar_estorno`;
-  repasse só por `financeiro.services.solicitar_repasse`. Todo lançamento
-  tem `chave` única (idempotente) e nunca é editado ou apagado: correção é
-  outro lançamento. Saldo sai de `financeiro.services.saldo`.
+  repasse (o saque, com a taxa dele) só por
+  `financeiro.services.solicitar_repasse`. Todo lançamento tem `chave` única
+  (idempotente) e nunca é editado ou apagado: correção é outro lançamento.
+  Saldo sai de `financeiro.services.saldo`.
+- **Garantia e reembolso**: a garantia é do produto (7, 15 ou 30 dias),
+  congelada no `Pedido` e gravada no `Pagamento` na aprovação
+  (`garantia_ate`), que é o que vale. O reembolso do comprador só sai por
+  `pagamentos.services.solicitar_reembolso`, e quem pode pedir está em
+  `pagamentos_reembolsaveis`/`pode_pedir_reembolso` (só a conta dona do
+  pedido; sessão e link não bastam).
 - **Visibilidade e posse** dos produtos ficam em `omiva/conteudos/acesso.py`;
   download em `conteudos/midia_protegida.py`. A posse é uma só
   (`ProdutoUsuario`, usuário + produto) e dá acesso a tudo do produto. O

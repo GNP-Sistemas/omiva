@@ -124,6 +124,31 @@
       {% endfor %}
     </div>
   {% endif %}
+  {% if reembolso and reembolso.pagamento.status == "aprovado" %}
+    <div class="alert alert-info mb-4" role="status">
+      <i class="bi bi-arrow-counterclockwise me-1"></i>
+      {% blocktranslate with data=reembolso.data_criacao %}Reembolso solicitado em {{ data }}. Avisaremos por e-mail quando ele for concluído.{% endblocktranslate %}
+      {% if reembolso.pagamento.provedor == "falso" %}
+        <a class="btn btn-outline-secondary btn-sm ms-2"
+           href="{% url 'pagamentos:gateway_falso_cobranca' reembolso.pagamento_id %}">{% translate "Simular a confirmação" %}</a>
+      {% endif %}
+    </div>
+  {% elif pode_pedir_reembolso %}
+    <div class="card shadow-sm mb-4">
+      <div class="card-body d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <span>
+          <i class="bi bi-shield-check text-success me-1"></i>
+          {% blocktranslate with prazo=pagamento_aprovado.garantia_ate %}Garantia até {{ prazo }}{% endblocktranslate %}
+        </span>
+        <a class="btn btn-outline-danger btn-sm"
+           href="{% url 'pagamentos:pedido_reembolso' pedido.pk %}">{% translate "Pedir reembolso" %}</a>
+      </div>
+    </div>
+  {% elif em_garantia and not user.is_authenticated %}
+    <p class="text-muted small mb-4">
+      {% blocktranslate with prazo=pagamento_aprovado.garantia_ate %}Garantia até {{ prazo }}. Para pedir o reembolso, entre na sua conta.{% endblocktranslate %}
+    </p>
+  {% endif %}
   {% if pedido.pagamentos.all %}
     <h2 class="h5 mb-3">{% translate "Tentativas de pagamento" %}</h2>
     <ul class="list-group mb-4">
