@@ -219,6 +219,12 @@ passou a ser do produto (7 dias nos produtos e pedidos que já existem).
 - Telas de cupons da equipe e o item "Cadastros › Cupons" (#5): os cupons
   são dos produtores, e a equipe os consulta pelo Django admin.
 
+### Corrigido
+
+- O histórico do pedido (tela do pedido e admin) aparece em ordem
+  cronológica. Antes, vinha na ordem física das linhas no banco, que muda
+  depois de uma atualização (#25).
+
 ## [1.2.0] - 2026-10-14
 
 Catálogo público com busca, páginas de arquivo e de pacote, e-mails ao

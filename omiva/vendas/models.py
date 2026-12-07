@@ -420,5 +420,10 @@ class PedidoHistorico(models.Model):
     status_novo = models.CharField(max_length=30)
     data_criacao = models.DateTimeField(auto_now_add=True)
 
+    class Meta:
+        # Sem ordem, o PostgreSQL devolve as linhas na ordem física, que não
+        # é a de criação (#25). O pk desempata transições no mesmo instante.
+        ordering = ["data_criacao", "pk"]
+
     def __str__(self):
         return f"{self.pedido} - {self.status_anterior} -> {self.status_novo}"
