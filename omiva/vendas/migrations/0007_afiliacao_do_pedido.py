@@ -9,7 +9,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('afiliados', '0001_initial'),
-        ('vendas', '0005_pedido_garantia_dias'),
+        ('vendas', '0006_ordem_do_historico'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
