@@ -4,6 +4,8 @@ from django import template
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 
+from omiva.usuarios.models import DadosCadastrais
+
 register = template.Library()
 
 
@@ -16,6 +18,10 @@ class ItemMenu:
     destaca_em: frozenset[str] = frozenset()
     # Rótulo para quem já é produtor, quando muda.
     rotulo_produtor: str | None = None
+    # Para quem o item aparece: "todos", "recebedor_nao_produtor" (com os
+    # dados de recebimento e sem o papel de produtor) ou "recebedor"
+    # (produtor ou com os dados de recebimento).
+    para: str = "todos"
 
 
 MENU_PERFIL = (
@@ -50,6 +56,24 @@ MENU_PERFIL = (
         _("Quero vender"),
         rotulo_produtor=_("Dados de produtor"),
     ),
+    ItemMenu(
+        "meu_perfil_recebimento",
+        "bi-person-vcard",
+        _("Dados de recebimento"),
+        para="recebedor_nao_produtor",
+    ),
+    ItemMenu(
+        "afiliados:vitrine",
+        "bi-megaphone",
+        _("Afiliados"),
+        frozenset({"afiliados:vitrine", "afiliados:minhas"}),
+    ),
+    ItemMenu(
+        "recebimentos:recebimentos",
+        "bi-wallet2",
+        _("Recebimentos"),
+        para="recebedor",
+    ),
 )
 
 
@@ -60,6 +84,12 @@ def menu_perfil(context):
     match = request.resolver_match
     atual = match.view_name if match else None
     produtor = request.user.eh_produtor
+    tem_dados = DadosCadastrais.objects.filter(usuario=request.user).exists()
+    visivel = {
+        "todos": True,
+        "recebedor_nao_produtor": tem_dados and not produtor,
+        "recebedor": tem_dados or produtor,
+    }
     return {
         "itens": [
             {
@@ -69,5 +99,6 @@ def menu_perfil(context):
                 "ativo": atual in (item.destaca_em or {item.rota}),
             }
             for item in MENU_PERFIL
+            if visivel[item.para]
         ]
     }

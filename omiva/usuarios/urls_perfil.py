@@ -13,6 +13,7 @@ from allauth.mfa.recovery_codes import views as recovery_codes_views
 from allauth.mfa.totp import views as totp_views
 from django.urls import path
 
+from omiva.usuarios.views import dados_recebimento_view
 from omiva.usuarios.views import quero_vender_view
 from omiva.usuarios.views import senha_view
 from omiva.usuarios.views import usuario_perfil_view
@@ -22,6 +23,7 @@ urlpatterns = [
     path("", usuario_perfil_view, name="meu_perfil"),
     path("editar/", usuario_update_view, name="meu_perfil_editar"),
     path("vender/", quero_vender_view, name="meu_perfil_vender"),
+    path("recebimento/", dados_recebimento_view, name="meu_perfil_recebimento"),
     path("email/", account_views.email, name="account_email"),
     path("senha/", senha_view, name="account_change_password"),
     path("senha/", senha_view, name="account_set_password"),

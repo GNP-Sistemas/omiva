@@ -1,0 +1,20 @@
+{% extends "account/email/base_message.html" %}
+
+{% load i18n %}
+
+{% comment %}
+  Enviado ao afiliado por afiliados.tasks.enviar_email_comissao quando uma
+  venda com a comissão dele é aprovada (pagamentos.services.aplicar_status).
+{% endcomment %}
+{% block content %}
+  <p style="margin:0 0 16px">
+    {% blocktranslate with produto=produto.nome %}Uma compra de {{ produto }} pelo seu link foi aprovada. A sua comissão é de R$ {{ comissao }}.{% endblocktranslate %}
+  </p>
+  {% if garantia_ate %}
+    <p style="margin:0 0 16px">
+      {% blocktranslate with data=garantia_ate|date:"d/m/Y" %}O valor fica disponível para saque depois da garantia do comprador, a partir de {{ data }}. Se o comprador pedir reembolso dentro da garantia, a comissão é estornada.{% endblocktranslate %}
+    </p>
+  {% endif %}
+  {% translate "Ver recebimentos" as texto %}
+  {% include "account/email/_botao.html" with url=url_recebimentos %}
+{% endblock content %}

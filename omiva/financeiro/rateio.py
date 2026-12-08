@@ -9,7 +9,10 @@ Regras (decisões da issue #6):
   os juros. Sem juros (oferecido pelo produtor), o comprador paga o preço à
   vista e os juros saem da parte do produtor: a plataforma recebe o mesmo
   que numa venda com juros.
-- A comissão do afiliado é sobre o preço à vista e nunca paga juros.
+- A comissão do afiliado (#10) é um percentual do preço à vista menos a
+  taxa da plataforma, arredondada para baixo. Nunca paga juros, e o custo
+  do "sem juros" fica só com o produtor. Com cupom, o preço é o já com
+  desconto: o desconto se divide entre todos na proporção das partes.
 - O centavo que sobra dos arredondamentos fica com a plataforma: a parte do
   produtor é arredondada para baixo e a plataforma fica com o resto.
 """
@@ -96,14 +99,17 @@ def calcular(
     juros_mensal: Decimal,
     taxa_percentual: Decimal,
     taxa_fixa_centavos: int,
-    comissao_afiliado_centavos: int = 0,
+    comissao_afiliado: int = 0,
 ) -> Calculo:
     """Divide uma venda entre plataforma, produtor e afiliado.
+    `comissao_afiliado` é o percentual do afiliado (0 sem afiliado).
 
     Exemplo (R$ 100 em 12x a 2,99% a.m., taxa de 9,9% + R$ 1,99): com juros
     o comprador paga R$ 120,48, o produtor recebe R$ 88,11 e a plataforma
     R$ 32,37; sem juros o comprador paga R$ 100, o produtor recebe R$ 67,63
-    e a plataforma os mesmos R$ 32,37.
+    e a plataforma os mesmos R$ 32,37. Com 50% de comissão, à vista: o
+    afiliado recebe R$ 44,05 (metade de R$ 100 - R$ 11,89), o produtor
+    R$ 44,06 e a plataforma R$ 11,89.
 
     Raises:
         RateioInvalido: parcelas < 1, valores negativos ou parte do produtor
@@ -112,8 +118,8 @@ def calcular(
     if parcelas < 1 or preco_centavos <= 0:
         msg = "O preço precisa ser positivo e haver ao menos uma parcela."
         raise RateioInvalido(msg)
-    if comissao_afiliado_centavos < 0 or taxa_fixa_centavos < 0:
-        msg = "Comissão e taxa fixa não podem ser negativas."
+    if not 0 <= comissao_afiliado < 100 or taxa_fixa_centavos < 0:
+        msg = "A comissão vai de 0 a 99% e a taxa fixa não pode ser negativa."
         raise RateioInvalido(msg)
 
     juros = juros_price(preco_centavos, parcelas, juros_mensal)
@@ -121,12 +127,14 @@ def calcular(
     taxa = (
         Decimal(preco_centavos) * Decimal(taxa_percentual) / _CEM + taxa_fixa_centavos
     )
-    produtor_exato = (
-        Decimal(preco_centavos)
-        - taxa
-        - comissao_afiliado_centavos
-        - (juros if sem_juros else 0)
+    liquido = Decimal(preco_centavos) - taxa
+    afiliado = max(
+        0,
+        int(
+            (liquido * comissao_afiliado / _CEM).to_integral_value(rounding=ROUND_FLOOR)
+        ),
     )
+    produtor_exato = liquido - afiliado - (juros if sem_juros else 0)
     produtor = int(produtor_exato.to_integral_value(rounding=ROUND_FLOOR))
     if produtor <= 0:
         msg = (
@@ -142,9 +150,9 @@ def calcular(
         juros_centavos=juros,
         total_centavos=total,
         taxa_centavos=taxa,
-        plataforma_centavos=total - produtor - comissao_afiliado_centavos,
+        plataforma_centavos=total - produtor - afiliado,
         produtor_centavos=produtor,
-        afiliado_centavos=comissao_afiliado_centavos,
+        afiliado_centavos=afiliado,
     )
 
 

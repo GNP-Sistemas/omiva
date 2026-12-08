@@ -19,6 +19,7 @@ from django_ratelimit.decorators import ratelimit
 from omiva.financeiro import services as financeiro
 from omiva.financeiro.rateio import RateioInvalido
 from omiva.financeiro.rateio import de_centavos
+from omiva.afiliados.services import afiliado_da_cobranca
 from omiva.financeiro.services import ContaAusente
 from omiva.pagamentos.gateways import CobrancaConcluida
 from omiva.pagamentos.gateways import CobrancaFalhou
@@ -156,9 +157,12 @@ class IniciarPagamentoMixin:
             return redirect("vendas:pedido_detalhar", pk=pedido.pk)
         meio, parcelas, token_cartao = escolha
 
+        afiliado = afiliado_da_cobranca(pedido, gateway.provedor)
         try:
             produtor = financeiro.produtor_do_pedido(pedido)
-            calculo = financeiro.calcular_para_pedido(pedido, parcelas=parcelas)
+            calculo = financeiro.calcular_para_pedido(
+                pedido, parcelas=parcelas, com_afiliado=afiliado is not None
+            )
         except RateioInvalido as erro:
             logger.error("Pedido #%s sem rateio possível: %s", pedido.pk, erro)
             messages.error(
@@ -189,7 +193,7 @@ class IniciarPagamentoMixin:
         # centavos no provedor, nunca como erro aqui.
         pagamento.full_clean()
         pagamento.save()
-        rateio = financeiro.registrar_rateio(pagamento, calculo, produtor)
+        rateio = financeiro.registrar_rateio(pagamento, calculo, produtor, afiliado)
         try:
             cobranca = gateway.criar_cobranca(
                 pagamento,
@@ -383,11 +387,12 @@ class PagamentoIniciarView(IniciarPagamentoMixin, View):
 
 def opcoes_do_pedido(pedido, gateway) -> list[financeiro.OpcaoParcelamento]:
     """Parcelamentos no cartão oferecidos para o pedido, com as parcelas sem
-    juros gravadas nele no checkout."""
+    juros e a comissão do afiliado gravadas nele no checkout."""
     return financeiro.opcoes_de_parcelamento(
         pedido.preco,
         parcelas_sem_juros=pedido.parcelas_sem_juros,
         parcelas_max=gateway.capacidades.parcelas_max,
+        comissao_afiliado=pedido.comissao_afiliado,
     )
 
 

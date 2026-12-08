@@ -1,0 +1,26 @@
+{% extends "account/email/base_message.html" %}
+
+{% load i18n %}
+
+{% comment %}
+  Enviado ao afiliado por afiliados.tasks.enviar_email_afiliacao_decidida
+  quando o produtor aprova ou recusa o pedido de afiliação.
+{% endcomment %}
+{% block content %}
+  {% if aprovada %}
+    <p style="margin:0 0 16px">
+      {% blocktranslate with produto=afiliacao.produto.nome %}O produtor aprovou a sua afiliação a {{ produto }}. Divulgue o seu link: as compras feitas por ele rendem a sua comissão.{% endblocktranslate %}
+    </p>
+    <p style="margin:0 0 16px">
+      <strong>{% translate "Seu link" %}:</strong> {{ afiliacao.url_divulgacao }}
+    </p>
+    {% translate "Ver minhas afiliações" as texto %}
+    {% include "account/email/_botao.html" with url=url_afiliacoes %}
+  {% else %}
+    <p style="margin:0 0 16px">
+      {% blocktranslate with produto=afiliacao.produto.nome %}O produtor recusou o seu pedido de afiliação a {{ produto }}.{% endblocktranslate %}
+    </p>
+    {% translate "Ver outros produtos para divulgar" as texto %}
+    {% include "account/email/_botao.html" with url=url_vitrine %}
+  {% endif %}
+{% endblock content %}

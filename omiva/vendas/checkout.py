@@ -115,12 +115,21 @@ def preco_com_cupom(produto, cupom: Cupom | None) -> tuple[Decimal, Decimal]:
 
 
 def fechar_pedido(
-    request, produto, dados: DadosComprador, *, codigo_cupom: str, chave
+    request,
+    produto,
+    dados: DadosComprador,
+    *,
+    codigo_cupom: str,
+    chave,
+    afiliacao=None,
 ) -> Pedido:
     """O pedido deste checkout: o mesmo da `chave`, um em aberto que este
     comprador já tem, ou um novo. Guarda o comprador na conta logada (CPF,
     celular e nome que ela ainda não tem) e agenda o e-mail "pedido
     recebido" quando cria um pedido.
+
+    `afiliacao` (já conferida por afiliados.services.afiliacao_do_checkout)
+    fica congelada no pedido novo, com a comissão do produto (#10).
 
     Precisa rodar dentro de uma transação (ATOMIC_REQUESTS).
 
@@ -141,7 +150,7 @@ def fechar_pedido(
     if usuario is not None:
         _completar_cadastro(usuario, dados)
 
-    aberto = _pedido_em_aberto(request, produto, dados, preco, cupom)
+    aberto = _pedido_em_aberto(request, produto, dados, preco, cupom, afiliacao)
     if aberto is None and cupom is not None and cupom.esgotado:
         raise CheckoutInvalido(_CUPOM_ESGOTADO, "cupom")
     if aberto is not None:
@@ -163,6 +172,8 @@ def fechar_pedido(
                 chave_checkout=chave,
                 parcelas_sem_juros=produto.parcelas_sem_juros,
                 garantia_dias=produto.garantia_dias,
+                afiliacao=afiliacao,
+                comissao_afiliado=produto.comissao_afiliado if afiliacao else 0,
             )
     except IntegrityError:
         # Outro envio com a mesma chave (duplo clique) gravou primeiro.
@@ -195,11 +206,13 @@ def _pedido_da_chave(chave, produto, dados: DadosComprador) -> Pedido | None:
     return pedido
 
 
-def _pedido_em_aberto(request, produto, dados, preco, cupom) -> Pedido | None:
+def _pedido_em_aberto(
+    request, produto, dados, preco, cupom, afiliacao
+) -> Pedido | None:
     """Pedido deste comprador (sessão ou conta) para o mesmo produto e
     e-mail, no prazo de pagamento, ainda não pago e com as mesmas condições
-    (preço, cupom, parcelas sem juros e garantia). Condições diferentes pedem um
-    pedido novo, com os valores de agora."""
+    (preço, cupom, parcelas sem juros, garantia, afiliado e comissão).
+    Condições diferentes pedem um pedido novo, com os valores de agora."""
     horas = ConfiguracaoVendas.carregar().pedido_prazo_pagamento_horas
     candidatos = (
         pedidos_do_comprador(request)
@@ -211,6 +224,8 @@ def _pedido_em_aberto(request, produto, dados, preco, cupom) -> Pedido | None:
             preco=preco,
             parcelas_sem_juros=produto.parcelas_sem_juros,
             garantia_dias=produto.garantia_dias,
+            afiliacao=afiliacao,
+            comissao_afiliado=produto.comissao_afiliado if afiliacao else 0,
         )
         .exclude(pagamentos__status__in=_STATUS_FECHADOS)
         .order_by("-pk")

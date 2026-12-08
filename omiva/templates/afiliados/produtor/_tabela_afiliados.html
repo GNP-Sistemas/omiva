@@ -1,0 +1,39 @@
+{% load i18n %}
+
+<div class="table-responsive card shadow-sm mb-4">
+  <table class="table mb-0 align-middle">
+    <thead>
+      <tr>
+        <th>{% translate "Afiliado" %}</th>
+        <th>{% translate "Desde" %}</th>
+        <th class="text-end">{% translate "Cliques" %}</th>
+        <th class="text-end">{% translate "Vendas" %}</th>
+        <th class="text-end">{% translate "Ações" %}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for afiliacao in afiliacoes %}
+        <tr>
+          <td>
+            <div class="fw-semibold">{{ afiliacao.usuario.nome|default:afiliacao.usuario.email }}</div>
+            <div class="small text-muted">{{ afiliacao.usuario.email }}</div>
+          </td>
+          <td class="small">{{ afiliacao.data_criacao|date:"d/m/Y" }}</td>
+          <td class="text-end">{{ afiliacao.total_cliques }}</td>
+          <td class="text-end">{{ afiliacao.total_vendas }}</td>
+          <td class="text-end text-nowrap">
+            {% for acao in acoes %}
+              <form method="post"
+                    class="d-inline"
+                    action="{% url acao.rota afiliacao.pk %}"
+                    data-desabilitar-ao-enviar>
+                {% csrf_token %}
+                <button type="submit" class="btn btn-sm {{ acao.classe }}">{{ acao.rotulo }}</button>
+              </form>
+            {% endfor %}
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

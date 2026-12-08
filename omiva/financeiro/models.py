@@ -99,7 +99,8 @@ class Rateio(models.Model):
         produtor (Usuario): Dono dos produtos do pedido.
         produtor_centavos (int): Parte do produtor.
         afiliado (Usuario | None): Afiliado da venda (#10).
-        afiliado_centavos (int): Comissão do afiliado, sobre o preço à vista.
+        afiliado_centavos (int): Comissão do afiliado, sobre o preço à vista
+            menos a taxa da plataforma.
     """
 
     pagamento = models.OneToOneField(

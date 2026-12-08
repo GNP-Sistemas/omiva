@@ -4,6 +4,7 @@ import uuid
 
 from django.contrib.postgres.lookups import Unaccent
 from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator
 from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models import Case
@@ -113,6 +114,23 @@ def _slug_unico(nome, *, excluir_pk=None):
 GARANTIA_CHOICES = [(7, "7 dias"), (15, "15 dias"), (30, "30 dias")]
 GARANTIA_PADRAO = 7
 
+# Afiliação (#10): faixa da comissão e do prazo do cookie que o produtor
+# escolhe por produto.
+COMISSAO_AFILIADO_MIN = 1
+COMISSAO_AFILIADO_MAX = 80
+COMISSAO_AFILIADO_PADRAO = 50
+COOKIE_AFILIADO_DIAS_MIN = 1
+COOKIE_AFILIADO_DIAS_MAX = 180
+COOKIE_AFILIADO_DIAS_PADRAO = 60
+
+
+def validar_https(valor):
+    """Página de vendas externa: só https, para o link de afiliado nunca
+    mandar o visitante a uma página sem criptografia."""
+    if not valor.lower().startswith("https://"):
+        msg = "Use um endereço que comece com https://."
+        raise ValidationError(msg)
+
 
 class Produto(models.Model):
     """O que se vende: um curso (módulos e aulas) ou um e-book (arquivos),
@@ -138,11 +156,25 @@ class Produto(models.Model):
         garantia_dias (int): Prazo de reembolso que o produtor oferece, em
             dias a partir da aprovação (7, 15 ou 30). O saldo de cada venda
             só é liberado depois dele
+        afiliacao (str): Fechada, com aprovação ou aberta (#10). Fechar não
+            desfaz as afiliações já aprovadas: só barra pedidos novos
+        comissao_afiliado (int): Comissão do afiliado, em % (1 a 80) sobre
+            o preço pago à vista menos a taxa da plataforma
+            (financeiro.rateio). Congelada no pedido
+        cookie_afiliado_dias (int): Por quantos dias depois do clique no
+            link a venda é atribuída ao afiliado (1 a 180)
+        url_pagina_vendas (str): Página de vendas fora do Omiva (https),
+            para onde o link de afiliado leva. Vazio: a página do produto
     """
 
     class Tipo(models.TextChoices):
         CURSO = "curso", "Curso"
         EBOOK = "ebook", "E-book"
+
+    class Afiliacao(models.TextChoices):
+        FECHADA = "fechada", "Fechada"
+        APROVACAO = "aprovacao", "Com aprovação"
+        ABERTA = "aberta", "Aberta"
 
     produtor = models.ForeignKey(
         Produtor, on_delete=models.PROTECT, related_name="produtos"
@@ -168,6 +200,52 @@ class Produto(models.Model):
             "Prazo para o comprador pedir reembolso, contado da aprovação do "
             "pagamento. O valor de cada venda só é liberado para saque depois "
             "dele: uma garantia maior segura o dinheiro por mais tempo."
+        ),
+    )
+    afiliacao = models.CharField(
+        max_length=10,
+        choices=Afiliacao.choices,
+        default=Afiliacao.FECHADA,
+        verbose_name="Afiliação",
+        help_text=(
+            "Aberta: qualquer pessoa com cadastro de recebimento se afilia na "
+            "hora. Com aprovação: você aprova cada pedido. Fechada: ninguém "
+            "novo se afilia, e os afiliados aprovados continuam."
+        ),
+    )
+    comissao_afiliado = models.PositiveSmallIntegerField(
+        default=COMISSAO_AFILIADO_PADRAO,
+        validators=[
+            MinValueValidator(COMISSAO_AFILIADO_MIN),
+            MaxValueValidator(COMISSAO_AFILIADO_MAX),
+        ],
+        verbose_name="Comissão do afiliado (%)",
+        help_text=(
+            f"De {COMISSAO_AFILIADO_MIN}% a {COMISSAO_AFILIADO_MAX}% do valor "
+            "pago à vista, depois da taxa da plataforma. Vale para os pedidos "
+            "novos."
+        ),
+    )
+    cookie_afiliado_dias = models.PositiveSmallIntegerField(
+        default=COOKIE_AFILIADO_DIAS_PADRAO,
+        validators=[
+            MinValueValidator(COOKIE_AFILIADO_DIAS_MIN),
+            MaxValueValidator(COOKIE_AFILIADO_DIAS_MAX),
+        ],
+        verbose_name="Prazo do cookie (dias)",
+        help_text=(
+            "Por quantos dias depois do clique no link a compra conta para o "
+            "afiliado. Vale o último link clicado."
+        ),
+    )
+    url_pagina_vendas = models.URLField(
+        blank=True,
+        validators=[validar_https],
+        verbose_name="Página de vendas externa",
+        help_text=(
+            "Opcional. Se você tem uma página de vendas fora do Omiva, o link "
+            "do afiliado leva para ela; o botão de compra dela deve apontar "
+            "para o checkout do produto. Vazio: a página do produto no Omiva."
         ),
     )
     publicado = models.BooleanField(default=False)
@@ -196,6 +274,20 @@ class Produto(models.Model):
                 condition=Q(suspenso=False, suspenso_em__isnull=True)
                 | Q(suspenso=True, suspenso_em__isnull=False),
                 name="conteudos_produto_suspenso_com_data",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    comissao_afiliado__gte=COMISSAO_AFILIADO_MIN,
+                    comissao_afiliado__lte=COMISSAO_AFILIADO_MAX,
+                ),
+                name="conteudos_produto_comissao_afiliado_na_faixa",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    cookie_afiliado_dias__gte=COOKIE_AFILIADO_DIAS_MIN,
+                    cookie_afiliado_dias__lte=COOKIE_AFILIADO_DIAS_MAX,
+                ),
+                name="conteudos_produto_cookie_afiliado_na_faixa",
             ),
         ]
 

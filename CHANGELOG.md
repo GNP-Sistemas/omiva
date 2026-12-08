@@ -26,7 +26,11 @@ fica à venda. O checkout por produto (#7) traz migrations novas em `core`,
 `conteudos`, `usuarios` e `vendas`, só com campos novos. A garantia e o
 reembolso (#9) trazem migrations em `conteudos`, `vendas`, `pagamentos`,
 `financeiro` e `core`; a de `core` apaga o campo de garantia do painel, que
-passou a ser do produto (7 dias nos produtos e pedidos que já existem).
+passou a ser do produto (7 dias nos produtos e pedidos que já existem). A
+afiliação (#10) traz o app `afiliados` (com a `0001`) e migrations em
+`conteudos` e `vendas`, só com campos novos (os produtos que já existem ficam
+com a afiliação fechada); os recebimentos mudam de `/produtor/recebimentos/`
+para `/recebimentos/`, e o endereço antigo redireciona.
 
 ### Adicionado
 
@@ -133,6 +137,34 @@ passou a ser do produto (7 dias nos produtos e pedidos que já existem).
   solicitado, concluído ou não concluído ao produtor.
 - Estorno parcial pelo admin (#9): a staff informa o valor, que é rateado
   entre as partes; o pagamento continua aprovado.
+- Afiliação por produto (#10). Na aba "Afiliados" do produto, o produtor
+  escolhe a afiliação (fechada, com aprovação ou aberta), a comissão (de 1% a
+  80% do valor pago à vista, depois da taxa da plataforma), o prazo do cookie
+  (de 1 a 180 dias, padrão 60) e, se quiser, uma página de vendas externa
+  (https). Ele aprova ou recusa os pedidos e revoga afiliados, e vê os
+  cliques e as vendas de cada um. Fechar a afiliação só barra pedidos novos.
+- Vitrine de afiliação e "Minhas afiliações" (#10), em `/afiliados/` e no
+  menu do perfil: produtos de outros produtores que aceitam afiliados, com a
+  comissão em % e a estimativa em reais, e as afiliações da pessoa com o
+  status, o link para copiar e os cliques. Só se afilia quem tem dados de
+  recebimento e conta no gateway (mesmo em verificação).
+- Link de afiliado `/a/<código>/` (#10): conta o clique (sem IP nem
+  navegador; acima de 30 por minuto do mesmo IP, só deixa de contar), grava
+  um cookie assinado por produto com o prazo do produto e leva à página de
+  vendas externa ou à do produto. Vale o último link clicado, e visita direta
+  não apaga o cookie.
+- Comissão do afiliado na venda (#10): no checkout, a afiliação do cookie
+  fica congelada no pedido com a comissão do produto, e a venda entra no
+  rateio com a parte do afiliado. Autoafiliação e compra do próprio afiliado
+  (mesma conta, e-mail ou CPF) não geram comissão. A revogação depois do
+  checkout não tira a venda do afiliado. Se, na cobrança, a conta dele não
+  puder receber, a venda segue sem afiliado e a comissão fica com o
+  produtor. Com cupom, a comissão sai do preço com desconto.
+- "Dados de recebimento" no perfil (`/meu-perfil/recebimento/`, #10): o
+  afiliado informa os dados cadastrais e ganha a conta no gateway sem virar
+  produtor.
+- E-mails da afiliação (#10): pedido de afiliação ao produtor; aprovação ou
+  recusa e "você ganhou uma comissão" ao afiliado.
 
 ### Alterado
 
@@ -187,6 +219,10 @@ passou a ser do produto (7 dias nos produtos e pedidos que já existem).
   em produção.
 - `Pagamento.provedor` deixa de ter uma lista fixa de opções e é validado
   pelo registro `GATEWAYS` (#2).
+- Recebimentos em `/recebimentos/` (#10), no menu do perfil, para produtor e
+  afiliado; `/produtor/recebimentos/` redireciona para lá. A conta de
+  recebimento é criada ao salvar os dados cadastrais, e a troca do gateway
+  padrão cria também as contas dos afiliados aprovados.
 - E-mail de contato padrão do rodapé: `contato@omiva.com.br` (#2).
 - Só pt-BR: `LANGUAGES` fixado em `pt-br` (#2).
 

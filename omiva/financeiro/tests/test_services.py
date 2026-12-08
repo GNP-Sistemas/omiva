@@ -347,7 +347,7 @@ class TestContas:
         assert conta.situacao == SituacaoRecebedor.ATIVA
         assert "não corresponde a nenhuma conta" in caplog.text
 
-    def test_contagem_e_produtores_sem_conta(self):
+    def test_contagem_e_recebedores_sem_conta(self):
         com_conta = ProdutorFactory()
         sem_conta = ProdutorFactory(conta_recebimento=False)
         recusado = ProdutorFactory(conta_recebimento=False)
@@ -357,8 +357,8 @@ class TestContas:
         ProdutorFactory(usuario__is_active=False)
 
         assert services.contagem_produtores_com_conta("falso") == (1, 3)
-        assert set(services.produtores_sem_conta("falso")) == {sem_conta.usuario_id}
-        assert com_conta.usuario_id in set(services.produtores_sem_conta("outro"))
+        assert set(services.recebedores_sem_conta("falso")) == {sem_conta.usuario_id}
+        assert com_conta.usuario_id in set(services.recebedores_sem_conta("outro"))
 
     def test_task_cria_a_conta_de_cada_produtor_sem_conta(self):
         produtores = [ProdutorFactory(conta_recebimento=False) for _ in range(2)]

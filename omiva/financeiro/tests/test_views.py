@@ -18,14 +18,15 @@ from omiva.pagamentos.gateways import Papel
 from omiva.pagamentos.gateways import RecebedorFalhou
 from omiva.pagamentos.gateways import SituacaoRecebedor
 from omiva.pagamentos.gateways.falso import GatewayFalso
+from omiva.usuarios.tests.factories import DadosCadastraisFactory
 from omiva.usuarios.tests.factories import ProdutorFactory
 from omiva.usuarios.tests.factories import UsuarioFactory
 
 pytestmark = pytest.mark.django_db
 
-URL = reverse("produtor_recebimentos:recebimentos")
-URL_VERIFICAR = reverse("produtor_recebimentos:verificar_identidade")
-URL_CRIAR = reverse("produtor_recebimentos:criar_conta")
+URL = reverse("recebimentos:recebimentos")
+URL_VERIFICAR = reverse("recebimentos:verificar_identidade")
+URL_CRIAR = reverse("recebimentos:criar_conta")
 
 
 def _mensagens(response):
@@ -39,13 +40,40 @@ def _logar(client, produtor):
 
 class TestAcesso:
     @pytest.mark.parametrize("url", [URL, URL_VERIFICAR, URL_CRIAR])
-    def test_quem_nao_e_produtor_nao_entra(self, client, url):
+    def test_quem_nao_recebe_vai_para_os_dados_de_recebimento(self, client, url):
         client.force_login(UsuarioFactory())
 
         response = client.post(url) if url != URL else client.get(url)
 
-        assert response.status_code in {HTTPStatus.FOUND, HTTPStatus.FORBIDDEN}
+        assert response.status_code == HTTPStatus.FOUND
+        assert response.url == reverse("meu_perfil_recebimento")
         assert not ContaRecebimento.objects.exists()
+
+    def test_anonimo_vai_para_o_login(self, client):
+        response = client.get(URL)
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert "/contas/" in response.url
+
+    def test_afiliado_com_dados_de_recebimento_entra(self, client):
+        """#10: os recebimentos servem também ao afiliado, que não é
+        produtor."""
+        afiliado = UsuarioFactory()
+        DadosCadastraisFactory(usuario=afiliado)
+        ContaRecebimentoFactory(usuario=afiliado)
+        client.force_login(afiliado)
+
+        response = client.get(URL)
+
+        assert response.status_code == HTTPStatus.OK
+        assert "Como afiliado" in response.content.decode()
+        assert "Como produtor" not in response.content.decode()
+
+    def test_endereco_antigo_redireciona(self, client):
+        response = client.get("/produtor/recebimentos/")
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert response.url == URL == "/recebimentos/"
 
     def test_menu_do_produtor_tem_recebimentos(self, client):
         _logar(client, ProdutorFactory())
@@ -202,7 +230,7 @@ class TestCriarConta:
         assert not ContaRecebimento.objects.exists()
 
 
-URL_SAQUE = reverse("produtor_recebimentos:saque")
+URL_SAQUE = reverse("recebimentos:saque")
 
 
 def _com_disponivel(usuario, centavos, chave="venda"):
@@ -322,13 +350,24 @@ class TestSaque:
         assert _mensagens(response) == ["A conta de recebimento não está ativa."]
         assert not Repasse.objects.exists()
 
-    def test_quem_nao_e_produtor_nao_saca(self, client):
+    def test_quem_nao_recebe_nao_saca(self, client):
         client.force_login(UsuarioFactory())
 
         response = _sacar(client, "10,00")
 
-        assert response.status_code in {HTTPStatus.FOUND, HTTPStatus.FORBIDDEN}
+        assert response.status_code == HTTPStatus.FOUND
         assert not Repasse.objects.exists()
+
+    def test_afiliado_saca(self, client):
+        afiliado = UsuarioFactory()
+        DadosCadastraisFactory(usuario=afiliado)
+        ContaRecebimentoFactory(usuario=afiliado)
+        _com_disponivel(afiliado, 10000)
+        client.force_login(afiliado)
+
+        _sacar(client, "20,00")
+
+        assert Repasse.objects.get().usuario == afiliado
 
     @pytest.mark.usefixtures("ratelimit_ligado")
     def test_rate_limit(self, client):

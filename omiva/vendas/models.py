@@ -209,6 +209,11 @@ class Pedido(models.Model):
             pagamento, como o preço
         garantia_dias (int): Garantia do produto no checkout. O fim dela é
             gravado no Pagamento na aprovação (Pagamento.garantia_ate)
+        afiliacao (Afiliacao): Afiliação que trouxe a venda, conferida no
+            checkout (afiliados.services.afiliacao_do_checkout). Congelada:
+            uma revogação depois disso não tira a venda do afiliado (#10)
+        comissao_afiliado (int): Comissão do produto, em %, no checkout (0
+            sem afiliado)
         preco (Decimal): Soma dos itens menos os descontos (denormalizado)
         cancelado_em (datetime): Quando o pedido foi cancelado por vencer o
             prazo de pagamento sem ser pago (ver
@@ -240,6 +245,17 @@ class Pedido(models.Model):
     garantia_dias = models.PositiveSmallIntegerField(
         choices=GARANTIA_CHOICES, default=GARANTIA_PADRAO
     )
+    afiliacao = models.ForeignKey(
+        "afiliados.Afiliacao",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="pedidos",
+        verbose_name="Afiliação",
+    )
+    comissao_afiliado = models.PositiveSmallIntegerField(
+        "Comissão do afiliado (%)", default=0
+    )
     preco = models.DecimalField(max_digits=10, decimal_places=2, default=0.00)
     cancelado_em = models.DateTimeField(null=True, blank=True, editable=False)
     data_criacao = models.DateTimeField(auto_now_add=True)
@@ -250,6 +266,11 @@ class Pedido(models.Model):
             models.CheckConstraint(
                 condition=Q(preco__gte=0),
                 name="vendas_pedido_preco_nao_negativo",
+            ),
+            models.CheckConstraint(
+                condition=Q(afiliacao__isnull=True, comissao_afiliado=0)
+                | Q(afiliacao__isnull=False, comissao_afiliado__gt=0),
+                name="vendas_pedido_comissao_so_com_afiliado",
             ),
         ]
 

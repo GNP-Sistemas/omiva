@@ -27,10 +27,21 @@ urlpatterns = [
     path("meu-perfil/", include("omiva.usuarios.urls_perfil")),
     # Your stuff: custom urls includes go here
     path("produtos/", include("omiva.conteudos.urls_produtos")),
-    # Área do produtor (#5): cupons em vendas, o resto em conteudos.
+    # Área do produtor (#5): cupons em vendas, afiliados em afiliados, o resto
+    # em conteudos.
     path("produtor/cupons/", include("omiva.vendas.urls_produtor")),
-    path("produtor/recebimentos/", include("omiva.financeiro.urls_produtor")),
+    path("produtor/afiliados/", include("omiva.afiliados.urls_produtor")),
+    # Os recebimentos saíram da área do produtor (#10): servem também ao
+    # afiliado.
+    path(
+        "produtor/recebimentos/",
+        RedirectView.as_view(pattern_name="recebimentos:recebimentos"),
+    ),
     path("produtor/", include("omiva.conteudos.urls_produtor")),
+    path("recebimentos/", include("omiva.financeiro.urls")),
+    path("afiliados/", include("omiva.afiliados.urls")),
+    # Link de divulgação do afiliado (#10): curto, para colar em qualquer lugar.
+    path("a/", include("omiva.afiliados.urls_link")),
     path("conteudos/", include("omiva.conteudos.urls")),
     path(
         settings.MIDIA_PROTEGIDA_URL.lstrip("/"),

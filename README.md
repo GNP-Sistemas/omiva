@@ -89,8 +89,9 @@ mínimo da parcela, a taxa por saque (R$ 0,00 até o contrato com o gateway defi
 valem para os pagamentos e saques seguintes.
 
 Um produto só fica à venda se o produtor tiver conta de recebimento no gateway escolhido. A conta é criada quando ele
-ativa o "Quero vender"; em `/produtor/recebimentos/` ele vê a situação da conta, faz a verificação de identidade e
-acompanha o saldo (disponível e a liberar) calculado pelo livro-razão do app `financeiro`.
+ativa o "Quero vender" (ou, para o afiliado, quando salva os "Dados de recebimento"); em `/recebimentos/` quem recebe
+vê a situação da conta, faz a verificação de identidade e acompanha o saldo (disponível e a liberar) calculado pelo
+livro-razão do app `financeiro`.
 
 #### Garantia, reembolso e saque (#9)
 
@@ -104,7 +105,7 @@ acompanha o saldo (disponível e a liberar) calculado pelo livro-razão do app `
   debita as partes. A sessão do navegador e o link do e-mail não bastam para pedir: só a conta logada. Em disputa,
   depois do prazo ou com o reembolso já pedido, o botão some e a view recusa. Nada fica bloqueado durante a garantia;
   quem quiser liberar o conteúdo aos poucos usa a liberação por dias (#18).
-- **Saque:** o produtor saca o saldo disponível em `/produtor/recebimentos/`, com o valor que escolher (o padrão é
+- **Saque:** o produtor ou o afiliado saca o saldo disponível em `/recebimentos/`, com o valor que escolher (o padrão é
   todo o disponível), a partir do saque mínimo do painel. A taxa por saque é dele: sai do valor sacado e vira um
   lançamento próprio no livro-razão. Só com a conta de recebimento ativa; o dinheiro vai para a conta bancária
   verificada no gateway. Saldo negativo (reembolso ou contestação depois de um saque) bloqueia o saque até as
@@ -112,6 +113,21 @@ acompanha o saldo (disponível e a liberar) calculado pelo livro-razão do app `
 - **E-mails:** o comprador recebe "reembolso solicitado" e "reembolso concluído"; o produtor, "venda reembolsada"
   (com o motivo), "venda contestada" e "contestação aceita pelo banco", e "saque solicitado/concluído/não concluído".
 - **Ambiente local:** com o `GatewayFalso`, o pedido com reembolso pedido mostra "Simular a confirmação".
+
+#### Afiliação (#10)
+
+- **Configuração por produto:** na aba "Afiliados" do produto (`/produtor/afiliados/produtos/<id>/`), o produtor
+  escolhe a afiliação (fechada, com aprovação ou aberta), a comissão (1% a 80%), o prazo do cookie (1 a 180 dias) e
+  uma página de vendas externa opcional (https). Ali ele aprova, recusa e revoga afiliados.
+- **Quem se afilia:** qualquer conta com "Dados de recebimento" (`/meu-perfil/recebimento/`) e conta no gateway
+  padrão, mesmo em verificação, pela vitrine em `/afiliados/`. O produtor não se afilia ao próprio produto.
+- **Link e cookie:** `/a/<código>/` conta o clique, grava o cookie assinado `omiva_afiliado_<id do produto>` pelo
+  prazo do produto e redireciona. Vale o último link clicado. As regras ficam em `omiva/afiliados/services.py`.
+- **Comissão:** percentual do valor pago à vista menos a taxa da plataforma, arredondado para baixo
+  (`financeiro.rateio.calcular`); os juros e o custo do "sem juros" ficam fora. A afiliação e a comissão ficam
+  congeladas no pedido no checkout. Compra do próprio afiliado (conta, e-mail ou CPF) não tem comissão. Se, na
+  cobrança, a conta do afiliado não recebe, a venda segue sem ele (`afiliados.services.afiliado_da_cobranca`).
+- **E-mails:** pedido de afiliação ao produtor; aprovação, recusa e comissão ao afiliado.
 
 | Variável                        | Obrigatória em produção                   | Descrição                                                                                   |
 | ------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------- |

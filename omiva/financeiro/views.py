@@ -1,6 +1,7 @@
-"""Recebimentos do produtor (/produtor/recebimentos/, issue #6): situação da
-conta de recebimento no gateway, verificação de identidade e saldo pelo
-livro-razão; saque e lista de saques (#9). O extrato completo fica na #11."""
+"""Recebimentos (/recebimentos/, issue #6) de quem recebe no gateway,
+produtor ou afiliado (#10): situação da conta de recebimento, verificação de
+identidade e saldo pelo livro-razão; saque e lista de saques (#9). O extrato
+completo fica na #11."""
 
 import logging
 import uuid
@@ -29,7 +30,7 @@ from omiva.pagamentos.gateways import SituacaoRecebedor
 from omiva.pagamentos.gateways import classe_gateway
 from omiva.pagamentos.gateways import obter_gateway
 from omiva.pagamentos.gateways import provedor_padrao
-from omiva.usuarios.mixins import ProdutorRequeridoMixin
+from omiva.usuarios.mixins import RecebedorRequeridoMixin
 
 logger = logging.getLogger(__name__)
 
@@ -54,8 +55,8 @@ class SaqueForm(forms.Form):
     )
 
 
-class RecebimentosView(ProdutorRequeridoMixin, TemplateView):
-    template_name = "financeiro/produtor/recebimentos.html"
+class RecebimentosView(RecebedorRequeridoMixin, TemplateView):
+    template_name = "financeiro/recebimentos.html"
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -67,7 +68,7 @@ class RecebimentosView(ProdutorRequeridoMixin, TemplateView):
         for conta in ContaRecebimento.objects.filter(usuario=usuario).order_by("pk"):
             if conta.provedor == padrao:
                 if conta.situacao == SituacaoRecebedor.PENDENTE:
-                    # A tela é onde o produtor volta depois de verificar a
+                    # A tela é onde o recebedor volta depois de verificar a
                     # identidade: consulta o gateway em vez de esperar o webhook.
                     conta = services.sincronizar_conta(conta)
                 conta_padrao = conta
@@ -99,6 +100,7 @@ class RecebimentosView(ProdutorRequeridoMixin, TemplateView):
             )
         context.update(
             {
+                "eh_produtor": usuario.eh_produtor,
                 "gateway_padrao": padrao,
                 "conta_padrao": conta_padrao,
                 "contas": contas,
@@ -119,8 +121,8 @@ def _nome_do_gateway(provedor):
 @method_decorator(
     ratelimit(key="user", rate="10/m", method="POST", block=True), name="post"
 )
-class RecebimentosVerificarView(ProdutorRequeridoMixin, View):
-    """Leva o produtor à verificação de identidade no gateway padrão."""
+class RecebimentosVerificarView(RecebedorRequeridoMixin, View):
+    """Leva o recebedor à verificação de identidade no gateway padrão."""
 
     def post(self, request, *args, **kwargs):
         padrao = provedor_padrao()
@@ -129,7 +131,7 @@ class RecebimentosVerificarView(ProdutorRequeridoMixin, View):
         ).first()
         if not padrao or conta is None:
             messages.error(request, "Você ainda não tem conta de recebimento.")
-            return redirect("produtor_recebimentos:recebimentos")
+            return redirect("recebimentos:recebimentos")
         try:
             link = obter_gateway(padrao).link_verificacao(conta.id_externo)
         except RecebedorFalhou:
@@ -143,7 +145,7 @@ class RecebimentosVerificarView(ProdutorRequeridoMixin, View):
                 "Não foi possível abrir a verificação agora. Tente novamente em "
                 "instantes.",
             )
-            return redirect("produtor_recebimentos:recebimentos")
+            return redirect("recebimentos:recebimentos")
         messages.info(request, "Conclua a verificação de identidade no gateway.")
         return redirect(link)
 
@@ -151,9 +153,9 @@ class RecebimentosVerificarView(ProdutorRequeridoMixin, View):
 @method_decorator(
     ratelimit(key="user", rate="5/m", method="POST", block=True), name="post"
 )
-class RecebimentosCriarContaView(ProdutorRequeridoMixin, View):
+class RecebimentosCriarContaView(RecebedorRequeridoMixin, View):
     """Pede de novo a criação da conta no gateway padrão (a task da
-    inscrição como produtor pode ter esgotado as tentativas)."""
+    gravação dos dados cadastrais pode ter esgotado as tentativas)."""
 
     def post(self, request, *args, **kwargs):
         from omiva.financeiro.tasks import criar_conta_recebimento
@@ -161,7 +163,7 @@ class RecebimentosCriarContaView(ProdutorRequeridoMixin, View):
         padrao = provedor_padrao()
         if not padrao:
             messages.error(request, "Os recebimentos ainda não estão disponíveis.")
-            return redirect("produtor_recebimentos:recebimentos")
+            return redirect("recebimentos:recebimentos")
         if not ContaRecebimento.objects.filter(
             usuario=request.user, provedor=padrao
         ).exists():
@@ -173,14 +175,14 @@ class RecebimentosCriarContaView(ProdutorRequeridoMixin, View):
             "Estamos criando sua conta de recebimento. Atualize esta página em "
             "alguns instantes.",
         )
-        return redirect("produtor_recebimentos:recebimentos")
+        return redirect("recebimentos:recebimentos")
 
 
 @method_decorator(
     ratelimit(key="user", rate="5/m", method="POST", block=True), name="post"
 )
-class RecebimentosSaqueView(ProdutorRequeridoMixin, View):
-    """Saque pedido pelo produtor (#9): do saldo disponível para a conta
+class RecebimentosSaqueView(RecebedorRequeridoMixin, View):
+    """Saque pedido pelo recebedor (#9): do saldo disponível para a conta
     bancária verificada no gateway. A chave do formulário torna o envio
     idempotente (duplo clique, refresh)."""
 
@@ -188,7 +190,7 @@ class RecebimentosSaqueView(ProdutorRequeridoMixin, View):
         form = SaqueForm(request.POST)
         if not form.is_valid():
             messages.error(request, "Informe um valor válido para o saque.")
-            return redirect("produtor_recebimentos:recebimentos")
+            return redirect("recebimentos:recebimentos")
         dados = form.cleaned_data
         try:
             services.solicitar_repasse(
@@ -212,4 +214,4 @@ class RecebimentosSaqueView(ProdutorRequeridoMixin, View):
                 request,
                 "Saque solicitado. Avisaremos por e-mail quando ele for concluído.",
             )
-        return redirect("produtor_recebimentos:recebimentos")
+        return redirect("recebimentos:recebimentos")

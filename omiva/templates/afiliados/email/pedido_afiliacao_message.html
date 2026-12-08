@@ -1,0 +1,15 @@
+{% extends "account/email/base_message.html" %}
+
+{% load i18n %}
+
+{% comment %}
+  Enviado ao produtor por afiliados.tasks.enviar_email_pedido_afiliacao
+  quando alguém pede afiliação a um produto com aprovação.
+{% endcomment %}
+{% block content %}
+  <p style="margin:0 0 16px">
+    {% blocktranslate with afiliado=afiliacao.usuario.nome|default:afiliacao.usuario.email produto=afiliacao.produto.nome %}{{ afiliado }} pediu para se afiliar a {{ produto }}. Aprove ou recuse o pedido na aba Afiliados do produto.{% endblocktranslate %}
+  </p>
+  {% translate "Ver afiliados" as texto %}
+  {% include "account/email/_botao.html" with url=url_afiliados %}
+{% endblock content %}

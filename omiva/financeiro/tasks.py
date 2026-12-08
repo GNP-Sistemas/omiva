@@ -8,10 +8,11 @@ from omiva.financeiro.models import Repasse
 from omiva.financeiro.rateio import de_centavos
 from omiva.pagamentos.gateways import RecebedorFalhou
 
-# Enfileirada quando o usuário vira produtor (usuarios.views.QueroVenderView)
-# e, por criar_contas_do_gateway, quando a equipe troca o gateway padrão no
-# painel. Uma falha do gateway é tentada de novo com espera crescente; a
-# chave de idempotência do recebedor evita criar dois no provedor.
+# Enfileirada quando o usuário grava os dados cadastrais ("Quero vender" ou
+# "Dados de recebimento", em usuarios.views) e, por criar_contas_do_gateway,
+# quando a equipe troca o gateway padrão no painel. Uma falha do gateway é
+# tentada de novo com espera crescente; a chave de idempotência do recebedor
+# evita criar dois no provedor.
 
 
 @shared_task(
@@ -28,8 +29,9 @@ def criar_conta_recebimento(self, usuario_id, provedor):
 
 @shared_task
 def criar_contas_do_gateway(provedor):
-    """Uma task por produtor ativo sem conta no `provedor`."""
-    ids = list(services.produtores_sem_conta(provedor))
+    """Uma task por recebedor (produtor ou afiliado) sem conta no
+    `provedor`."""
+    ids = sorted(services.recebedores_sem_conta(provedor))
     for usuario_id in ids:
         criar_conta_recebimento.delay(usuario_id, provedor)
     return len(ids)
@@ -59,6 +61,6 @@ def enviar_email_repasse(self, repasse_id, status):
             "status": status,
             "valor": de_centavos(repasse.centavos),
             "taxa": de_centavos(repasse.taxa_centavos),
-            "url_recebimentos": url_absoluta("produtor_recebimentos:recebimentos"),
+            "url_recebimentos": url_absoluta("recebimentos:recebimentos"),
         },
     )

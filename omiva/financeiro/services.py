@@ -90,11 +90,16 @@ def produtor_do_pedido(pedido):
 
 
 def calcular_para_preco(
-    preco: Decimal, *, parcelas: int = 1, parcelas_sem_juros: int = 1
+    preco: Decimal,
+    *,
+    parcelas: int = 1,
+    parcelas_sem_juros: int = 1,
+    comissao_afiliado: int = 0,
 ) -> Calculo:
     """Rateio de uma venda de `preco` com as taxas atuais do painel. O
     parcelamento é sem juros (pagos pelo produtor) até `parcelas_sem_juros`
-    parcelas; acima disso, o comprador paga os juros."""
+    parcelas; acima disso, o comprador paga os juros. `comissao_afiliado`
+    é o percentual do afiliado (0 sem afiliado)."""
     configuracao = ConfiguracaoPagamentos.carregar()
     return calcular(
         preco_centavos=para_centavos(preco),
@@ -103,16 +108,22 @@ def calcular_para_preco(
         juros_mensal=configuracao.juros_mensal,
         taxa_percentual=configuracao.taxa_percentual,
         taxa_fixa_centavos=para_centavos(configuracao.taxa_fixa),
+        comissao_afiliado=comissao_afiliado,
     )
 
 
-def calcular_para_pedido(pedido, *, parcelas: int = 1) -> Calculo:
-    """Rateio do pedido, com as parcelas sem juros gravadas nele no
-    checkout."""
+def calcular_para_pedido(
+    pedido, *, parcelas: int = 1, com_afiliado: bool = True
+) -> Calculo:
+    """Rateio do pedido, com as parcelas sem juros e a comissão do afiliado
+    gravadas nele no checkout. `com_afiliado=False`: a venda segue sem o
+    afiliado, que não pode receber no gateway da cobrança (decisão 2 da
+    #10), e a comissão fica com o produtor."""
     return calcular_para_preco(
         pedido.preco,
         parcelas=parcelas,
         parcelas_sem_juros=pedido.parcelas_sem_juros,
+        comissao_afiliado=pedido.comissao_afiliado if com_afiliado else 0,
     )
 
 
@@ -167,18 +178,26 @@ def simular_sem_juros(preco: Decimal, parcelas_max: int) -> list[SimulacaoSemJur
 
 
 def opcoes_de_parcelamento(
-    preco: Decimal, *, parcelas_sem_juros: int, parcelas_max: int
+    preco: Decimal,
+    *,
+    parcelas_sem_juros: int,
+    parcelas_max: int,
+    comissao_afiliado: int = 0,
 ) -> list[OpcaoParcelamento]:
     """Parcelamentos no cartão que o checkout oferece para `preco`: de 1 até
     `parcelas_max` (o máximo do gateway), menos os que o rateio não fecha
-    (parte do produtor zerada pelos juros do sem juros) e os de parcela
-    abaixo do mínimo do painel. O à vista entra sempre que fecha."""
+    (parte do produtor zerada pelos juros do sem juros e pela comissão do
+    afiliado) e os de parcela abaixo do mínimo do painel. O à vista entra
+    sempre que fecha."""
     minimo = para_centavos(ConfiguracaoPagamentos.carregar().valor_minimo_parcela)
     opcoes = []
     for parcelas in range(1, parcelas_max + 1):
         try:
             calculo = calcular_para_preco(
-                preco, parcelas=parcelas, parcelas_sem_juros=parcelas_sem_juros
+                preco,
+                parcelas=parcelas,
+                parcelas_sem_juros=parcelas_sem_juros,
+                comissao_afiliado=comissao_afiliado,
             )
         except RateioInvalido:
             continue
@@ -195,8 +214,15 @@ def opcoes_de_parcelamento(
     return opcoes
 
 
-def registrar_rateio(pagamento: Pagamento, calculo: Calculo, produtor) -> Rateio:
-    """Grava o rateio do Pagamento recém-criado, com as taxas do painel."""
+def registrar_rateio(
+    pagamento: Pagamento, calculo: Calculo, produtor, afiliado=None
+) -> Rateio:
+    """Grava o rateio do Pagamento recém-criado, com as taxas do painel.
+    `afiliado` é quem recebe `calculo.afiliado_centavos` (None sem
+    afiliado)."""
+    if bool(afiliado) != bool(calculo.afiliado_centavos):
+        msg = "A comissão do rateio precisa de um afiliado, e o afiliado dela."
+        raise RateioInvalido(msg)
     configuracao = ConfiguracaoPagamentos.carregar()
     return Rateio.objects.create(
         pagamento=pagamento,
@@ -211,6 +237,7 @@ def registrar_rateio(pagamento: Pagamento, calculo: Calculo, produtor) -> Rateio
         plataforma_centavos=calculo.plataforma_centavos,
         produtor=produtor,
         produtor_centavos=calculo.produtor_centavos,
+        afiliado=afiliado,
         afiliado_centavos=calculo.afiliado_centavos,
     )
 
@@ -624,15 +651,28 @@ def contagem_produtores_com_conta(provedor: str) -> tuple[int, int]:
     return com_conta.count(), produtores.count()
 
 
-def produtores_sem_conta(provedor: str):
-    """Ids dos produtores ativos sem conta em `provedor`."""
+def recebedores_sem_conta(provedor: str) -> set[int]:
+    """Ids de quem recebe e ainda não tem conta em `provedor`, para a troca
+    do gateway padrão: produtores ativos e afiliados ativos com afiliação
+    aprovada e dados cadastrais (#10)."""
+    from omiva.afiliados.models import Afiliacao
     from omiva.usuarios.models import Produtor
 
-    return (
+    produtores = (
         Produtor.objects.filter(usuario__is_active=True)
         .exclude(usuario__contas_recebimento__provedor=provedor)
         .values_list("usuario_id", flat=True)
     )
+    afiliados = (
+        Afiliacao.objects.filter(
+            status=Afiliacao.Status.APROVADA,
+            usuario__is_active=True,
+            usuario__dados_cadastrais__isnull=False,
+        )
+        .exclude(usuario__contas_recebimento__provedor=provedor)
+        .values_list("usuario_id", flat=True)
+    )
+    return set(produtores) | set(afiliados)
 
 
 # Repasse

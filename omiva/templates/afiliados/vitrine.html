@@ -1,0 +1,88 @@
+{% extends "usuarios/perfil_base.html" %}
+
+{% load i18n %}
+
+{% block title %}
+  {% translate "Afiliados" %}
+{% endblock title %}
+{% block content %}
+  <h1 class="h3 mb-3">{% translate "Afiliados" %}</h1>
+  {% include "afiliados/_abas.html" with aba="vitrine" %}
+  <p class="text-body-secondary">
+    {% blocktranslate trimmed %}
+      Divulgue produtos de outros produtores e ganhe uma comissão por venda. A comissão é um percentual do valor
+      pago à vista, depois da taxa da plataforma.
+    {% endblocktranslate %}
+  </p>
+  <form method="get" class="d-flex gap-2 mb-4" role="search">
+    <input type="search"
+           name="q"
+           value="{{ termo }}"
+           class="form-control"
+           placeholder="{% translate 'Buscar produto' %}"
+           aria-label="{% translate 'Buscar produto' %}" />
+    <button type="submit" class="btn btn-outline-secondary">{% translate "Buscar" %}</button>
+  </form>
+  {% if produtos %}
+    <div class="table-responsive card shadow-sm mb-3">
+      <table class="table mb-0 align-middle">
+        <thead>
+          <tr>
+            <th>{% translate "Produto" %}</th>
+            <th class="text-end">{% translate "Preço" %}</th>
+            <th class="text-end">{% translate "Comissão" %}</th>
+            <th>{% translate "Afiliação" %}</th>
+            <th class="text-end">{% translate "Ação" %}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for produto in produtos %}
+            <tr>
+              <td>
+                <a href="{{ produto.get_absolute_url }}" class="fw-semibold">{{ produto.nome }}</a>
+                <div class="small text-muted">
+                  {{ produto.get_tipo_display }} ·
+                  {% blocktranslate with dias=produto.cookie_afiliado_dias %}cookie de {{ dias }} dias{% endblocktranslate %}
+                </div>
+              </td>
+              <td class="text-end text-nowrap">R$ {{ produto.preco }}</td>
+              <td class="text-end text-nowrap">
+                {{ produto.comissao_afiliado }}%
+                {% if produto.comissao_estimada %}
+                  <div class="small text-muted">
+                    {% blocktranslate with valor=produto.comissao_estimada %}cerca de R$ {{ valor }}{% endblocktranslate %}
+                  </div>
+                {% endif %}
+              </td>
+              <td>{{ produto.get_afiliacao_display }}</td>
+              <td class="text-end text-nowrap">
+                {% if produto.status_afiliacao %}
+                  <a class="btn btn-sm btn-outline-secondary"
+                     href="{% url 'afiliados:minhas' %}">{% translate "Ver afiliação" %}</a>
+                {% else %}
+                  <form method="post"
+                        action="{% url 'afiliados:afiliar' produto.pk %}"
+                        data-desabilitar-ao-enviar>
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-sm btn-brand">
+                      {% if produto.afiliacao == "aberta" %}
+                        {% translate "Afiliar-me" %}
+                      {% else %}
+                        {% translate "Pedir afiliação" %}
+                      {% endif %}
+                    </button>
+                  </form>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% include "base/_paginacao.html" %}
+  {% elif termo %}
+    <p class="text-muted">{% translate "Nenhum produto encontrado. Tente outro termo." %}</p>
+  {% else %}
+    <p class="text-muted">{% translate "Ainda não há produtos aceitando afiliados." %}</p>
+  {% endif %}
+{% endblock content %}

@@ -1,4 +1,4 @@
-{% extends "usuarios/produtor_base.html" %}
+{% extends "usuarios/perfil_base.html" %}
 
 {% load i18n %}
 
@@ -16,10 +16,10 @@
       <div class="card-body">
         <h2 class="h5">{% translate "Conta de recebimento" %}</h2>
         <p class="text-muted">
-          {% translate "Sua conta de recebimento ainda está sendo criada. Enquanto ela não existir, seus produtos não ficam à venda." %}
+          {% translate "Sua conta de recebimento ainda está sendo criada. Enquanto ela não existir, seus produtos não ficam à venda e você não recebe comissões." %}
         </p>
         <form method="post"
-              action="{% url 'produtor_recebimentos:criar_conta' %}"
+              action="{% url 'recebimentos:criar_conta' %}"
               data-desabilitar-ao-enviar>
           {% csrf_token %}
           <button type="submit" class="btn btn-outline-secondary btn-sm">{% translate "Tentar criar de novo" %}</button>
@@ -46,7 +46,7 @@
             {% translate "Seus produtos já estão à venda, mas o saldo só pode ser transferido para sua conta bancária depois da verificação de identidade." %}
           </p>
           <form method="post"
-                action="{% url 'produtor_recebimentos:verificar_identidade' %}"
+                action="{% url 'recebimentos:verificar_identidade' %}"
                 data-desabilitar-ao-enviar>
             {% csrf_token %}
             <button type="submit" class="btn btn-brand">
@@ -74,11 +74,13 @@
               </tr>
             </thead>
             <tbody>
-              <tr>
-                <td>{% translate "Como produtor" %}</td>
-                <td class="text-end">R$ {{ item.como_produtor.disponivel }}</td>
-                <td class="text-end">R$ {{ item.como_produtor.a_liberar }}</td>
-              </tr>
+              {% if eh_produtor %}
+                <tr>
+                  <td>{% translate "Como produtor" %}</td>
+                  <td class="text-end">R$ {{ item.como_produtor.disponivel }}</td>
+                  <td class="text-end">R$ {{ item.como_produtor.a_liberar }}</td>
+                </tr>
+              {% endif %}
               <tr>
                 <td>{% translate "Como afiliado" %}</td>
                 <td class="text-end">R$ {{ item.como_afiliado.disponivel }}</td>
@@ -102,7 +104,7 @@
         {% endif %}
         {% if item.saque %}
           <form method="post"
-                action="{% url 'produtor_recebimentos:saque' %}"
+                action="{% url 'recebimentos:saque' %}"
                 class="row g-2 align-items-end mt-3"
                 data-desabilitar-ao-enviar>
             {% csrf_token %}

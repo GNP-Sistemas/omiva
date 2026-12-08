@@ -183,9 +183,12 @@ O app ``financeiro`` guarda o dinheiro em centavos:
 
 - ``financeiro.rateio.calcular`` divide cada venda: a plataforma fica com a
   taxa (percentual + fixa) e, no parcelado, com os juros da Tabela Price; o
-  produtor fica com o resto, menos a comissão do afiliado. No "sem juros", o
-  produtor paga os juros. O ``Rateio`` é gravado junto com o ``Pagamento``,
-  com as taxas da época.
+  afiliado, com o percentual dele sobre o preço à vista menos a taxa (#10);
+  o produtor, com o resto. No "sem juros", o produtor paga os juros. O
+  ``Rateio`` é gravado junto com o ``Pagamento``, com as taxas da época. O
+  afiliado só entra se tiver conta que recebe no gateway da cobrança
+  (``afiliados.services.afiliado_da_cobranca``); sem ela, a parte dele fica
+  com o produtor e o split não fica sem recebedor.
 - ``Lancamento`` é o livro-razão: um crédito por parte e por parcela quando
   o pagamento é aprovado, liberado depois da garantia e da liquidação, e
   débitos no estorno, no chargeback e no saque (o repasse e a taxa dele). Tudo é idempotente por

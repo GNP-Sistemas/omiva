@@ -18,7 +18,10 @@ class ItemMenuProdutor:
 
 MENU_PRODUTOR = (
     ItemMenuProdutor(
-        "produtor:produtos", "bi-box-seam", _("Produtos"), frozenset({"produtor"})
+        "produtor:produtos",
+        "bi-box-seam",
+        _("Produtos"),
+        frozenset({"produtor", "produtor_afiliados"}),
     ),
     ItemMenuProdutor(
         "produtor_cupons:cupons",
@@ -27,10 +30,10 @@ MENU_PRODUTOR = (
         frozenset({"produtor_cupons"}),
     ),
     ItemMenuProdutor(
-        "produtor_recebimentos:recebimentos",
+        "recebimentos:recebimentos",
         "bi-wallet2",
         _("Recebimentos"),
-        frozenset({"produtor_recebimentos"}),
+        frozenset({"recebimentos"}),
     ),
 )
 
