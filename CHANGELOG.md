@@ -165,6 +165,23 @@ para `/recebimentos/`, e o endereço antigo redireciona.
   produtor.
 - E-mails da afiliação (#10): pedido de afiliação ao produtor; aprovação ou
   recusa e "você ganhou uma comissão" ao afiliado.
+- Painel do produtor (#11), a nova página inicial de `/produtor/`: vendas,
+  faturamento, a parte do produtor, reembolsos e contestações, vendas com
+  afiliado e cliques, por produto e no total, para os últimos 7, 30 ou 90
+  dias ou datas livres (até 366 dias), com um gráfico de vendas por dia e a
+  lista das vendas com nome e e-mail do comprador. A venda conta no dia em
+  que o pagamento foi aprovado. As vendas do período saem em CSV
+  (`/produtor/vendas.csv`), que abre direto no Excel.
+- Painel do afiliado (#11), na aba "Painel" de Afiliados
+  (`/afiliados/painel/`): cliques e vendas por dia e por produto, comissões
+  do período, estornos e o saldo de afiliado. Sem dados do comprador.
+- Extrato e agenda de recebíveis (#11) em `/recebimentos/`, nas abas
+  "Extrato" e "Agenda de recebíveis". O extrato traz uma linha por lançamento
+  do livro-razão (venda, estorno, contestação, saque e taxa), com período,
+  paginação e CSV. A agenda mostra o que ainda vai ser liberado, por dia e
+  por parcela, já descontados os estornos, e cada dia tem "Contestar", que
+  manda um e-mail ao contato da plataforma. Os contratos sobre os recebíveis
+  (cessões e gravames) ficam para o adaptador do gateway (#8).
 
 ### Alterado
 

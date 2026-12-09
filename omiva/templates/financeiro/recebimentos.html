@@ -6,7 +6,8 @@
   {% translate "Recebimentos" %}
 {% endblock title %}
 {% block content %}
-  <h1 class="h3 mb-4">{% translate "Recebimentos" %}</h1>
+  <h1 class="h3 mb-3">{% translate "Recebimentos" %}</h1>
+  {% include "financeiro/_abas.html" with aba="saldo" %}
   {% if not gateway_padrao %}
     <div class="alert alert-info" role="alert">
       {% translate "Os recebimentos ainda não estão disponíveis: a plataforma não ativou um gateway de pagamento." %}

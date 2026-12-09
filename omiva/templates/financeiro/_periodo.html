@@ -1,0 +1,37 @@
+{% load i18n %}
+
+<div class="d-flex flex-wrap align-items-end gap-3 mb-2">
+  <div class="btn-group btn-group-sm"
+       role="group"
+       aria-label="{% translate 'Período' %}">
+    {% for dias in atalhos %}
+      <a class="btn {% if form_periodo.atalho == dias %}btn-brand{% else %}btn-outline-secondary{% endif %}"
+         href="?dias={{ dias }}"
+         {% if form_periodo.atalho == dias %}aria-current="true"{% endif %}>{% blocktranslate %}{{ dias }} dias{% endblocktranslate %}</a>
+    {% endfor %}
+  </div>
+  <form method="get" class="d-flex flex-wrap align-items-end gap-2">
+    <div>
+      <label class="form-label small mb-0"
+             for="{{ form_periodo.inicio.id_for_label }}">{{ form_periodo.inicio.label }}</label>
+      {{ form_periodo.inicio }}
+    </div>
+    <div>
+      <label class="form-label small mb-0"
+             for="{{ form_periodo.fim.id_for_label }}">{{ form_periodo.fim.label }}</label>
+      {{ form_periodo.fim }}
+    </div>
+    <button type="submit" class="btn btn-sm btn-outline-secondary">{% translate "Aplicar" %}</button>
+  </form>
+</div>
+{% if form_periodo.errors %}
+  <div class="alert alert-warning small py-2" role="alert">
+    {% for erros in form_periodo.errors.values %}
+      {% for erro in erros %}{{ erro }}{% endfor %}
+    {% endfor %}
+    {% translate "Mostrando os últimos 30 dias." %}
+  </div>
+{% endif %}
+<p class="text-muted small mb-4">
+  {% blocktranslate with inicio=periodo.inicio|date:"d/m/Y" fim=periodo.fim|date:"d/m/Y" %}De {{ inicio }} a {{ fim }}.{% endblocktranslate %}
+</p>

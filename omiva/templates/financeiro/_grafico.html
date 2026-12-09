@@ -1,0 +1,9 @@
+{{ grafico|json_script:"grafico-dados" }}
+<div class="card shadow-sm mb-4">
+  <div class="card-body">
+    <h2 class="h6">{{ titulo }}</h2>
+    <div class="grafico-painel">
+      <canvas id="grafico-painel" role="img" aria-label="{{ titulo }}"></canvas>
+    </div>
+  </div>
+</div>

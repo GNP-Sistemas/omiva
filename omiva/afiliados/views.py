@@ -1,6 +1,6 @@
 """Telas do afiliado (#10): o link de divulgação, a vitrine de afiliação, o
-pedido de afiliação e "Minhas afiliações". O painel com vendas e comissões
-fica na #11."""
+pedido de afiliação, "Minhas afiliações" e o painel com cliques, vendas e
+comissões (#11)."""
 
 from urllib.parse import urlencode
 
@@ -20,6 +20,10 @@ from django_ratelimit.decorators import ratelimit
 from omiva.afiliados import services
 from omiva.afiliados.models import Afiliacao
 from omiva.conteudos.models import Produto
+from omiva.financeiro import paineis
+from omiva.financeiro.views_paineis import PeriodoMixin
+from omiva.financeiro.views_paineis import dados_do_grafico
+from omiva.pagamentos.gateways import Papel
 
 # Cliques contados por IP: acima disso o visitante segue para a página, só o
 # clique deixa de contar (decisão 10).
@@ -70,6 +74,47 @@ class VitrineView(LoginRequiredMixin, ListView):
         for produto in context["produtos"]:
             produto.comissao_estimada = services.comissao_estimada(produto)
         context["termo"] = self.termo
+        return context
+
+
+class PainelView(LoginRequiredMixin, PeriodoMixin, ListView):
+    """Cliques, vendas e comissões do período, por produto e por dia, e o
+    saldo de afiliado pelo livro-razão. Sem dados do comprador (decisão 9
+    da #11)."""
+
+    template_name = "afiliados/painel.html"
+    context_object_name = "comissoes"
+    paginate_by = 50
+
+    def get_queryset(self):
+        return paineis.comissoes_do_afiliado(self.request.user, self.periodo)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        resumo = paineis.resumo_do_afiliado(self.request.user, self.periodo)
+        context.update(
+            {
+                "resumo": resumo,
+                "saldo": paineis.saldo_do_papel(self.request.user, Papel.AFILIADO),
+                "grafico": dados_do_grafico(
+                    resumo.dias,
+                    [
+                        {
+                            "rotulo": "Cliques",
+                            "valores": [dia.cliques for dia in resumo.dias],
+                            "tipo": "bar",
+                            "eixo": "y",
+                        },
+                        {
+                            "rotulo": "Vendas",
+                            "valores": [dia.vendas for dia in resumo.dias],
+                            "tipo": "line",
+                            "eixo": "y",
+                        },
+                    ],
+                ),
+            }
+        )
         return context
 
 

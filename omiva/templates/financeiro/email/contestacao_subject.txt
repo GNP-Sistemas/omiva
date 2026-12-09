@@ -1,0 +1,2 @@
+{% load i18n %}
+{% blocktranslate with data=data|date:"d/m/Y" %}Contestação da agenda de recebíveis ({{ data }}){% endblocktranslate %}
