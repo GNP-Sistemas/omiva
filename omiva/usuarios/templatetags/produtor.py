@@ -18,6 +18,12 @@ class ItemMenuProdutor:
 
 MENU_PRODUTOR = (
     ItemMenuProdutor(
+        "produtor_painel:painel",
+        "bi-graph-up",
+        _("Painel"),
+        frozenset({"produtor_painel"}),
+    ),
+    ItemMenuProdutor(
         "produtor:produtos",
         "bi-box-seam",
         _("Produtos"),

@@ -129,6 +129,19 @@ livro-razão do app `financeiro`.
   cobrança, a conta do afiliado não recebe, a venda segue sem ele (`afiliados.services.afiliado_da_cobranca`).
 - **E-mails:** pedido de afiliação ao produtor; aprovação, recusa e comissão ao afiliado.
 
+#### Painéis (#11)
+
+- **Produtor:** `/produtor/` abre no painel (a lista de produtos fica em `/produtor/produtos/`), com vendas,
+  faturamento, a parte dele, reembolsos e contestações, vendas com afiliado e cliques por produto, um gráfico por dia
+  e a lista das vendas com o comprador. O período é de 7, 30 ou 90 dias ou de datas livres (até 366 dias), e a venda
+  conta no dia da aprovação do pagamento (`Pagamento.aprovado_em`). `/produtor/vendas.csv` exporta as vendas do
+  período (UTF-8 com BOM, `;` e vírgula decimal, para o Excel em pt-BR).
+- **Afiliado:** aba "Painel" em `/afiliados/painel/`, com cliques, vendas e comissões, sem dados do comprador.
+- **Extrato e agenda:** em `/recebimentos/extrato/` (e `extrato.csv`) e `/recebimentos/agenda/`, a partir do
+  livro-razão. "Contestar" num dia da agenda manda um e-mail ao "E-mail de contato" do painel de configurações.
+- As consultas ficam em `omiva/financeiro/paineis.py` e filtram sempre pelo usuário logado. O gráfico usa o
+  Chart.js 4.6.3 servido em `omiva/static/financeiro/vendor/` e o `financeiro/js/grafico.js`.
+
 | Variável                        | Obrigatória em produção                   | Descrição                                                                                   |
 | ------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------- |
 | `PAGAMENTOS_IDEMPOTENCY_PREFIX` | **sim** (padrão `omiva` fora de produção) | Prefixo somado ao pk do Pagamento nas chaves de idempotência enviadas ao gateway: evita que dois ambientes na mesma conta do gateway colidam no mesmo pk (ex.: `producao`). |

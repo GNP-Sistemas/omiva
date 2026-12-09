@@ -1,0 +1,133 @@
+{% extends "usuarios/perfil_base.html" %}
+
+{% load static i18n dinheiro %}
+
+{% block title %}
+  {% translate "Painel do afiliado" %}
+{% endblock title %}
+{% block css %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'financeiro/css/paineis.css' %}" />
+{% endblock css %}
+{% block javascript %}
+  {{ block.super }}
+  {% include "financeiro/_grafico_js.html" %}
+{% endblock javascript %}
+{% block content %}
+  <h1 class="h3 mb-3">{% translate "Afiliados" %}</h1>
+  {% include "afiliados/_abas.html" with aba="painel" %}
+  {% include "financeiro/_periodo.html" %}
+  <div class="row g-3 mb-4">
+    <div class="col-6 col-xl-3">
+      <div class="card shadow-sm h-100 painel-indicador">
+        <div class="card-body">
+          <div class="text-muted small">{% translate "Cliques" %}</div>
+          <div class="valor">{{ resumo.total.cliques }}</div>
+        </div>
+      </div>
+    </div>
+    <div class="col-6 col-xl-3">
+      <div class="card shadow-sm h-100 painel-indicador">
+        <div class="card-body">
+          <div class="text-muted small">{% translate "Vendas" %}</div>
+          <div class="valor">{{ resumo.total.vendas }}</div>
+          <div class="text-muted small">
+            {% blocktranslate with valor=resumo.total.comissoes_centavos|reais %}{{ valor }} em comissões{% endblocktranslate %}
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="col-6 col-xl-3">
+      <div class="card shadow-sm h-100 painel-indicador">
+        <div class="card-body">
+          <div class="text-muted small">{% translate "Estornadas" %}</div>
+          <div class="valor">{{ resumo.total.revertido_centavos|reais }}</div>
+          <div class="text-muted small">{% translate "reembolsos e contestações" %}</div>
+        </div>
+      </div>
+    </div>
+    <div class="col-6 col-xl-3">
+      <div class="card shadow-sm h-100 painel-indicador">
+        <div class="card-body">
+          <div class="text-muted small">{% translate "Saldo como afiliado" %}</div>
+          <div class="valor">{{ saldo.disponivel_centavos|reais }}</div>
+          <div class="text-muted small">
+            {% blocktranslate with valor=saldo.a_liberar_centavos|reais %}{{ valor }} a liberar{% endblocktranslate %}
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  {% translate "Cliques e vendas por dia" as titulo %}
+  {% include "financeiro/_grafico.html" with titulo=titulo %}
+  <h2 class="h5 mb-3">{% translate "Por produto" %}</h2>
+  {% if resumo.produtos %}
+    <div class="table-responsive mb-4">
+      <table class="table table-sm align-middle">
+        <thead>
+          <tr>
+            <th>{% translate "Produto" %}</th>
+            <th class="text-end">{% translate "Cliques" %}</th>
+            <th class="text-end">{% translate "Vendas" %}</th>
+            <th class="text-end">{% translate "Comissões" %}</th>
+            <th class="text-end">{% translate "Estornadas" %}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for linha in resumo.produtos %}
+            <tr>
+              <td>{{ linha.nome }}</td>
+              <td class="text-end">{{ linha.totais.cliques }}</td>
+              <td class="text-end">{{ linha.totais.vendas }}</td>
+              <td class="text-end">{{ linha.totais.comissoes_centavos|reais }}</td>
+              <td class="text-end">{{ linha.totais.revertido_centavos|reais }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="text-muted">
+      {% translate "Você ainda não se afiliou a nenhum produto." %}
+      <a href="{% url 'afiliados:vitrine' %}">{% translate "Ver produtos para divulgar" %}</a>
+    </p>
+  {% endif %}
+  <h2 class="h5 mt-4 mb-3">{% translate "Comissões" %}</h2>
+  {% if comissoes %}
+    <div class="table-responsive mb-3">
+      <table class="table table-sm align-middle">
+        <thead>
+          <tr>
+            <th>{% translate "Aprovado em" %}</th>
+            <th>{% translate "Pedido" %}</th>
+            <th>{% translate "Produto" %}</th>
+            <th class="text-end">{% translate "Comissão" %}</th>
+            <th>{% translate "Situação" %}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for venda in comissoes %}
+            <tr>
+              <td>{{ venda.aprovado_em|date:"d/m/Y H:i" }}</td>
+              <td>#{{ venda.pedido_id }}</td>
+              <td>{{ venda.produto_nome }}</td>
+              <td class="text-end">
+                {{ venda.rateio.afiliado_centavos|reais }}
+                {% if venda.revertido_centavos %}<div class="small text-danger">{{ venda.revertido_centavos|reais }}</div>{% endif %}
+              </td>
+              <td>
+                <span class="badge bg-light text-dark border">{{ venda.get_status_display }}</span>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% include "base/_paginacao.html" %}
+  {% else %}
+    <p class="text-muted">{% translate "Nenhuma comissão no período." %}</p>
+  {% endif %}
+  <p class="text-muted small">
+    {% translate "A comissão fica a liberar até o fim da garantia do produto e da liquidação pelo gateway. O saque é feito em Recebimentos." %}
+  </p>
+{% endblock content %}

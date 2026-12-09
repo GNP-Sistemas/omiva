@@ -63,6 +63,30 @@ A caixa de busca do catálogo (home e ``/catalogo/``) é o include
 Alterar estilo via JavaScript (``elemento.style.setProperty(...)``) é permitido:
 a CSP bloqueia o atributo ``style`` no HTML, não a API CSSOM.
 
+Gráficos
+----------------------------------------------------------------------
+
+Os painéis (#11) desenham os gráficos com o Chart.js 4.6.3, servido em
+``omiva/static/financeiro/vendor/chart.js-4.6.3/`` (com o ``.map`` e a licença
+MIT). O Chart.js não injeta ``<style>`` e só mexe no estilo pela API CSSOM, então
+funciona com a CSP. Para pôr um gráfico numa página:
+
+.. code-block:: django
+
+    {% block javascript %}
+      {{ block.super }}
+      {% include "financeiro/_grafico_js.html" %}
+    {% endblock javascript %}
+    {% block content %}
+      {% include "financeiro/_grafico.html" with titulo="Vendas por dia" %}
+    {% endblock content %}
+
+A view põe ``grafico`` no contexto com
+``financeiro.views_paineis.dados_do_grafico`` (rótulos dos dias e as séries,
+cada uma com o tipo, o eixo e se é dinheiro). O ``financeiro/js/grafico.js``
+lê esses dados do ``json_script`` e desenha. O contêiner tem altura fixa em
+``financeiro/css/paineis.css``.
+
 Exceções
 ----------------------------------------------------------------------
 

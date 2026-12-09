@@ -1,0 +1,69 @@
+{% extends "usuarios/perfil_base.html" %}
+
+{% load i18n dinheiro %}
+
+{% block title %}
+  {% translate "Extrato" %}
+{% endblock title %}
+{% block content %}
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <h1 class="h3 mb-0">{% translate "Recebimentos" %}</h1>
+    <a class="btn btn-sm btn-outline-secondary"
+       href="{% url 'recebimentos:extrato_csv' %}{% querystring page=None %}">
+      <i class="bi bi-download me-1"></i>{% translate "Exportar extrato (CSV)" %}
+    </a>
+  </div>
+  {% include "financeiro/_abas.html" with aba="extrato" %}
+  {% include "financeiro/_periodo.html" %}
+  {% if lancamentos %}
+    <div class="table-responsive mb-3">
+      <table class="table table-sm align-middle">
+        <thead>
+          <tr>
+            <th>{% translate "Data" %}</th>
+            <th>{% translate "Tipo" %}</th>
+            <th>{% translate "Produto e pedido" %}</th>
+            <th>{% translate "Papel" %}</th>
+            <th class="text-end">{% translate "Valor" %}</th>
+            <th>{% translate "Liberação" %}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for lancamento in lancamentos %}
+            <tr>
+              <td>{{ lancamento.data_criacao|date:"d/m/Y H:i" }}</td>
+              <td>{{ lancamento.get_tipo_display }}</td>
+              <td>
+                {% if lancamento.pedido_pk %}
+                  {{ lancamento.produto_nome }}
+                  <div class="small text-muted">
+                    {% blocktranslate with numero=lancamento.pedido_pk %}Pedido #{{ numero }}{% endblocktranslate %}
+                    {% if lancamento.parcela %}
+                      · {% blocktranslate with parcela=lancamento.parcela %}parcela {{ parcela }}{% endblocktranslate %}
+                    {% endif %}
+                  </div>
+                {% else %}
+                  <span class="text-muted">—</span>
+                {% endif %}
+              </td>
+              <td>{{ lancamento.get_papel_display|default:"—" }}</td>
+              <td class="text-end {% if lancamento.centavos < 0 %}text-danger{% endif %}">{{ lancamento.centavos|reais }}</td>
+              <td>
+                {{ lancamento.liberado_em|date:"d/m/Y" }}
+                {% if lancamento.liberado_em > agora %}
+                  <span class="badge text-bg-warning">{% translate "a liberar" %}</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% include "base/_paginacao.html" %}
+  {% else %}
+    <p class="text-muted">{% translate "Nenhum lançamento no período." %}</p>
+  {% endif %}
+  <p class="text-muted small">
+    {% translate "Cada venda gera um crédito por parcela, liberado no fim da garantia e da liquidação pelo gateway. Reembolsos, contestações e saques entram como débitos." %}
+  </p>
+{% endblock content %}

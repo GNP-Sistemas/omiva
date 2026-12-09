@@ -1,0 +1,76 @@
+{% extends "usuarios/perfil_base.html" %}
+
+{% load static i18n dinheiro %}
+
+{% block title %}
+  {% translate "Agenda de recebíveis" %}
+{% endblock title %}
+{% block css %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'financeiro/css/paineis.css' %}" />
+{% endblock css %}
+{% block content %}
+  <h1 class="h3 mb-3">{% translate "Recebimentos" %}</h1>
+  {% include "financeiro/_abas.html" with aba="agenda" %}
+  <p class="text-muted">
+    {% translate "O que ainda vai ser liberado no seu saldo, dia a dia: o crédito de cada venda, por parcela, já descontados os reembolsos e contestações. Se algum valor não estiver certo, conteste o dia." %}
+  </p>
+  {% if dias %}
+    <p class="fw-semibold">
+      {% blocktranslate with total=total_centavos|reais %}Total a liberar: {{ total }}{% endblocktranslate %}
+    </p>
+    <div class="vstack gap-2 mb-3">
+      {% for dia in dias %}
+        <details class="card shadow-sm agenda-dia">
+          <summary class="card-body d-flex flex-wrap justify-content-between align-items-center gap-2 py-2">
+            <span>
+              <i class="bi bi-calendar-event me-1"></i>
+              <span class="fw-semibold">{{ dia.data|date:"d/m/Y" }}</span>
+              <span class="text-muted small ms-2">
+                {% blocktranslate count total=dia.lancamentos|length %}{{ total }} lançamento{% plural %}{{ total }} lançamentos{% endblocktranslate %}
+              </span>
+            </span>
+            <span class="fw-semibold {% if dia.centavos < 0 %}text-danger{% endif %}">{{ dia.centavos|reais }}</span>
+          </summary>
+          <div class="card-body pt-0">
+            <div class="table-responsive">
+              <table class="table table-sm align-middle mb-2">
+                <thead>
+                  <tr>
+                    <th>{% translate "Tipo" %}</th>
+                    <th>{% translate "Produto e pedido" %}</th>
+                    <th>{% translate "Papel" %}</th>
+                    <th>{% translate "Parcela" %}</th>
+                    <th class="text-end">{% translate "Valor" %}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for lancamento in dia.lancamentos %}
+                    <tr>
+                      <td>{{ lancamento.get_tipo_display }}</td>
+                      <td>
+                        {{ lancamento.produto_nome|default:"—" }}
+                        {% if lancamento.pedido_pk %}
+                          <span class="small text-muted">{% blocktranslate with numero=lancamento.pedido_pk %}Pedido #{{ numero }}{% endblocktranslate %}</span>
+                        {% endif %}
+                      </td>
+                      <td>{{ lancamento.get_papel_display|default:"—" }}</td>
+                      <td>{{ lancamento.parcela|default:"—" }}</td>
+                      <td class="text-end {% if lancamento.centavos < 0 %}text-danger{% endif %}">{{ lancamento.centavos|reais }}</td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+            <a class="btn btn-sm btn-outline-secondary"
+               href="{% url 'recebimentos:contestar' %}?data={{ dia.data|date:'Y-m-d' }}">
+              <i class="bi bi-flag me-1"></i>{% translate "Contestar" %}
+            </a>
+          </div>
+        </details>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p class="text-muted">{% translate "Nada a liberar no momento." %}</p>
+  {% endif %}
+{% endblock content %}

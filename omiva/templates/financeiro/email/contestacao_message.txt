@@ -1,0 +1,12 @@
+{% extends "account/email/base_message.txt" %}
+{% load i18n dinheiro %}
+
+{% block content %}{% autoescape off %}{% blocktranslate with nome=recebedor.nome|default:recebedor.email email=recebedor.email data=data|date:"d/m/Y" %}{{ nome }} ({{ email }}) contestou a agenda de recebíveis do dia {{ data }}. Responda para {{ email }}.{% endblocktranslate %}
+
+{% translate "Motivo" %}:
+{{ motivo }}
+
+{% blocktranslate with total=dia.centavos|reais %}Na agenda do dia, no envio: {{ total }}{% endblocktranslate %}
+{% for lancamento in dia.lancamentos %}- #{{ lancamento.pk }} {{ lancamento.get_tipo_display }} {{ lancamento.get_papel_display }}{% if lancamento.pedido_pk %} · {% translate "pedido" %} #{{ lancamento.pedido_pk }}{% endif %}{% if lancamento.parcela %} · {% translate "parcela" %} {{ lancamento.parcela }}{% endif %}: {{ lancamento.centavos|reais }}
+{% empty %}{% translate "Nenhum lançamento a liberar nesse dia." %}
+{% endfor %}{% endautoescape %}{% endblock content %}

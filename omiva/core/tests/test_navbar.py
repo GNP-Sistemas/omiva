@@ -11,7 +11,7 @@ from omiva.usuarios.tests.factories import UsuarioFactory
 pytestmark = pytest.mark.django_db
 
 PRODUTOS_NO_ADMIN = "admin:conteudos_produto_changelist"
-AREA_DO_PRODUTOR = "produtor:produtos"
+AREA_DO_PRODUTOR = "produtor_painel:painel"
 
 
 def _href(nome_url):

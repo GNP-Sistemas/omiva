@@ -66,12 +66,20 @@ MENU_PERFIL = (
         "afiliados:vitrine",
         "bi-megaphone",
         _("Afiliados"),
-        frozenset({"afiliados:vitrine", "afiliados:minhas"}),
+        frozenset({"afiliados:vitrine", "afiliados:minhas", "afiliados:painel"}),
     ),
     ItemMenu(
         "recebimentos:recebimentos",
         "bi-wallet2",
         _("Recebimentos"),
+        frozenset(
+            {
+                "recebimentos:recebimentos",
+                "recebimentos:extrato",
+                "recebimentos:agenda",
+                "recebimentos:contestar",
+            }
+        ),
         para="recebedor",
     ),
 )

@@ -64,3 +64,30 @@ def enviar_email_repasse(self, repasse_id, status):
             "url_recebimentos": url_absoluta("recebimentos:recebimentos"),
         },
     )
+
+
+# Enfileirada por views_paineis.ContestarView (#11): a contestação de um dia
+# da agenda de recebíveis vai para o contato da plataforma, com o que a
+# agenda tinha naquele dia no momento do envio.
+
+
+@shared_task(bind=True, max_retries=5)
+def enviar_email_contestacao(self, usuario_id, data_iso, motivo):
+    from datetime import date
+
+    from omiva.core.models import ConfiguracaoSistema
+    from omiva.financeiro.paineis import agenda_do_dia
+
+    usuario = get_user_model().objects.get(pk=usuario_id)
+    data = date.fromisoformat(data_iso)
+    enviar_email(
+        self,
+        "financeiro/email/contestacao",
+        ConfiguracaoSistema.carregar().email_contato,
+        {
+            "recebedor": usuario,
+            "data": data,
+            "motivo": motivo,
+            "dia": agenda_do_dia(usuario, data),
+        },
+    )

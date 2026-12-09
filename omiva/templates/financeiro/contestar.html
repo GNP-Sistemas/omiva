@@ -1,0 +1,34 @@
+{% extends "usuarios/perfil_base.html" %}
+
+{% load i18n %}
+
+{% block title %}
+  {% translate "Contestar a agenda" %}
+{% endblock title %}
+{% block content %}
+  <h1 class="h3 mb-3">{% translate "Recebimentos" %}</h1>
+  {% include "financeiro/_abas.html" with aba="agenda" %}
+  <div class="card shadow-sm">
+    <div class="card-body">
+      <h2 class="h5">{% translate "Contestar a agenda de recebíveis" %}</h2>
+      <p class="text-muted">
+        {% translate "Conte o que está errado no dia escolhido (um valor, uma venda que falta, um desconto que não reconhece). A equipe recebe a contestação com a agenda do dia e responde pelo seu e-mail." %}
+      </p>
+      <form method="post" data-desabilitar-ao-enviar>
+        {% csrf_token %}
+        {% for campo in form %}
+          <div class="mb-3">
+            <label class="form-label" for="{{ campo.id_for_label }}">{{ campo.label }}</label>
+            {{ campo }}
+            {% for erro in campo.errors %}<div class="invalid-feedback d-block">{{ erro }}</div>{% endfor %}
+          </div>
+        {% endfor %}
+        <div class="d-flex gap-2">
+          <button type="submit" class="btn btn-brand">{% translate "Enviar contestação" %}</button>
+          <a class="btn btn-outline-secondary"
+             href="{% url 'recebimentos:agenda' %}">{% translate "Cancelar" %}</a>
+        </div>
+      </form>
+    </div>
+  </div>
+{% endblock content %}

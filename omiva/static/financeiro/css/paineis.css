@@ -1,0 +1,21 @@
+/* ---- Painéis do produtor, do afiliado e recebimentos (issue #11) ---- */
+
+/* O Chart.js ocupa a altura do contêiner (maintainAspectRatio: false). */
+.grafico-painel {
+  position: relative;
+  height: 260px;
+}
+
+.painel-indicador .valor {
+  font-size: 1.35rem;
+  font-weight: 600;
+}
+
+.agenda-dia summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.agenda-dia summary::-webkit-details-marker {
+  display: none;
+}
