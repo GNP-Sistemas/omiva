@@ -54,7 +54,7 @@ class TestPainelDoAfiliado:
         assert response.context["saldo"].a_liberar_centavos == (
             venda.rateio.afiliado_centavos
         )
-        assert 'aria-current="page">Painel' in html
+        assert 'aria-current="page"><i class="bi bi-graph-up me-2"></i>Painel' in html
 
     def test_nao_mostra_comissoes_de_outro_afiliado(self, client):
         afiliacao = AfiliacaoFactory()
@@ -68,9 +68,11 @@ class TestPainelDoAfiliado:
         assert response.context["resumo"].total.vendas == 0
         assert response.context["saldo"].total_centavos == 0
 
-    def test_menu_do_perfil_destaca_afiliados(self, client):
+    def test_fica_na_area_do_afiliado(self, client):
+        """#31: layout próprio, com o Painel destacado no menu lateral."""
         client.force_login(UsuarioFactory())
 
-        html = client.get(URL).content.decode()
+        response = client.get(URL)
 
-        assert 'aria-current="page"><i class="bi bi-megaphone' in html
+        assert "afiliados/afiliado_base.html" in [t.name for t in response.templates]
+        assert 'aria-current="page"><i class="bi bi-graph-up' in response.text

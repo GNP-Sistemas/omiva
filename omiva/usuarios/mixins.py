@@ -38,5 +38,5 @@ class RecebedorRequeridoMixin(LoginRequiredMixin):
                 request,
                 "Informe seus dados de recebimento para receber pelas vendas.",
             )
-            return redirect("meu_perfil_recebimento")
+            return redirect("afiliados:recebimento")
         return super().dispatch(request, *args, **kwargs)

@@ -1,7 +1,7 @@
 {% load i18n %}
 
 <nav class="list-group list-group-flush perfil-menu"
-     aria-label="{% translate 'Área do produtor' %}">
+     aria-label="{{ rotulo_menu }}">
   {% for item in itens %}
     <a class="list-group-item list-group-item-action{% if item.ativo %} active{% endif %}"
        href="{{ item.url }}"

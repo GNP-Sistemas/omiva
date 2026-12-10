@@ -141,7 +141,7 @@ class AfiliarView(LoginRequiredMixin, View):
             afiliacao = services.solicitar_afiliacao(request.user, produto)
         except services.SemDadosDeRecebimento as erro:
             messages.info(request, str(erro))
-            destino = reverse("meu_perfil_recebimento")
+            destino = reverse("afiliados:recebimento")
             return redirect(
                 f"{destino}?{urlencode({'next': reverse('afiliados:vitrine')})}"
             )

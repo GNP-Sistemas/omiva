@@ -119,8 +119,11 @@ livro-razão do app `financeiro`.
 - **Configuração por produto:** na aba "Afiliados" do produto (`/produtor/afiliados/produtos/<id>/`), o produtor
   escolhe a afiliação (fechada, com aprovação ou aberta), a comissão (1% a 80%), o prazo do cookie (1 a 180 dias) e
   uma página de vendas externa opcional (https). Ali ele aprova, recusa e revoga afiliados.
-- **Quem se afilia:** qualquer conta com "Dados de recebimento" (`/meu-perfil/recebimento/`) e conta no gateway
-  padrão, mesmo em verificação, pela vitrine em `/afiliados/`. O produtor não se afilia ao próprio produto.
+- **Quem se afilia:** qualquer conta com "Dados de recebimento" (`/afiliados/recebimento/`; o produtor usa os
+  "Dados de produtor", em `/produtor/dados/`) e conta no gateway padrão, mesmo em verificação, pela vitrine em
+  `/afiliados/`. O produtor não se afilia ao próprio produto.
+- **Área do afiliado:** "Área do afiliado", no menu do topo para quem está logado, tem menu lateral próprio com
+  Painel, Vitrine, Minhas afiliações, Dados de recebimento e Recebimentos (este só para quem já recebe).
 - **Link e cookie:** `/a/<código>/` conta o clique, grava o cookie assinado `omiva_afiliado_<id do produto>` pelo
   prazo do produto e redireciona. Vale o último link clicado. As regras ficam em `omiva/afiliados/services.py`.
 - **Comissão:** percentual do valor pago à vista menos a taxa da plataforma, arredondado para baixo

@@ -36,6 +36,12 @@ MENU_PRODUTOR = (
         frozenset({"produtor_cupons"}),
     ),
     ItemMenuProdutor(
+        "produtor_dados:dados",
+        "bi-person-vcard",
+        _("Dados de produtor"),
+        frozenset({"produtor_dados"}),
+    ),
+    ItemMenuProdutor(
         "recebimentos:recebimentos",
         "bi-wallet2",
         _("Recebimentos"),
@@ -44,12 +50,13 @@ MENU_PRODUTOR = (
 )
 
 
-@register.inclusion_tag("usuarios/partials/_menu_produtor.html", takes_context=True)
+@register.inclusion_tag("usuarios/partials/_menu_lateral.html", takes_context=True)
 def menu_produtor(context):
     """Menu lateral da área do produtor, com o item da seção atual destacado."""
     match = context["request"].resolver_match
     namespace = match.namespace if match else None
     return {
+        "rotulo_menu": _("Área do produtor"),
         "itens": [
             {
                 "url": reverse(item.rota),
@@ -58,5 +65,5 @@ def menu_produtor(context):
                 "ativo": namespace in item.namespaces,
             }
             for item in MENU_PRODUTOR
-        ]
+        ],
     }

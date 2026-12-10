@@ -1,0 +1,24 @@
+{% extends "base/base.html" %}
+
+{% load static i18n afiliado %}
+
+{% block css %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'usuarios/css/perfil.css' %}" />
+{% endblock css %}
+{% block main %}
+  <div class="row g-4">
+    <aside class="col-lg-3">
+      <div class="card shadow-sm">
+        <div class="card-body">
+          <p class="text-uppercase text-muted small fw-semibold mb-0">{% translate "Área do afiliado" %}</p>
+        </div>
+        {% menu_afiliado %}
+      </div>
+    </aside>
+    <div class="col-lg-9">
+      {% block content %}
+      {% endblock content %}
+    </div>
+  </div>
+{% endblock main %}
