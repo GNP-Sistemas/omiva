@@ -34,7 +34,11 @@ para `/recebimentos/`, e o endereço antigo redireciona. O painel da equipe
 (#11) traz migrations em `usuarios`, `conteudos` e `financeiro`, só com
 campos, modelo e permissões novos; quem já é da equipe precisa receber as
 permissões novas (`suspender_*`, `conferir_divergencia`, `sincronizar_conta`)
-no admin, por usuário ou grupo.
+no admin, por usuário ou grupo. O nome completo único (#30) traz a
+`usuarios/0005`, só de esquema: `Usuario.nome` vira `nome_completo` (o valor
+fica) e o `DadosCadastrais.nome_completo` é apagado. O nome que estava só
+nos dados cadastrais se perde, e é pedido de novo quando a pessoa editar
+"Quero vender" ou "Dados de recebimento".
 
 ### Adicionado
 
@@ -208,6 +212,16 @@ no admin, por usuário ou grupo.
 
 ### Alterado
 
+- A conta tem um nome só, o nome completo (#30), que substitui o "nome do
+  usuário" do perfil e o nome completo dos dados cadastrais. Ele precisa de
+  nome e sobrenome e é exigido em "Quero vender" e em "Dados de recebimento"
+  (também na pessoa jurídica) e no checkout. O cadastro no site continua só
+  com e-mail e senha. O checkout atualiza o nome da conta logada, menos o de
+  quem já é produtor ou afiliado: para essa pessoa, o campo vem bloqueado e a
+  troca é pelo perfil. Na compra sem login, uma conta que já existe com
+  aquele e-mail não tem o nome trocado. O "Por" da página do produto e do
+  checkout mostra o nome fantasia na pessoa jurídica e o nome completo na
+  física, e some quando o produtor não tem nome, em vez de aparecer vazio.
 - O menu "Cadastros" virou "Equipe" (#11), com as seções do painel que a
   permissão de cada um abre. A lista e o perfil de usuários da equipe
   mudaram de `/usuarios/listar/` e `/usuarios/<id>/` para

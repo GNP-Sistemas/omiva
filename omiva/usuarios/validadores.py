@@ -1,4 +1,4 @@
-"""Validação de CPF e CNPJ (dígitos verificadores).
+"""Validação do nome completo e de CPF e CNPJ (dígitos verificadores).
 
 O CNPJ aceita o formato alfanumérico da IN RFB 2.229/2024 (emitido desde
 julho de 2026): as 12 primeiras posições podem ter letras, os 2 dígitos
@@ -61,3 +61,27 @@ def validar_cpf(valor: str) -> None:
 def validar_cnpj(valor: str) -> None:
     if not cnpj_valido(valor):
         raise ValidationError(_("CNPJ inválido."), code="cnpj_invalido")
+
+
+def normalizar_nome(valor: str) -> str:
+    """Tira os espaços das pontas e junta os repetidos."""
+    return " ".join((valor or "").split())
+
+
+def nome_completo_valido(valor: str) -> bool:
+    """Nome e sobrenome (#30): pelo menos duas palavras, cada uma com uma
+    letra ao menos, e nenhum número."""
+    palavras = normalizar_nome(valor).split()
+    return (
+        len(palavras) >= 2  # noqa: PLR2004
+        and all(any(c.isalpha() for c in p) for p in palavras)
+        and not any(c.isdigit() for c in valor)
+    )
+
+
+def validar_nome_completo(valor: str) -> None:
+    if not nome_completo_valido(valor):
+        raise ValidationError(
+            _("Informe o nome completo, com nome e sobrenome."),
+            code="nome_completo_invalido",
+        )

@@ -159,7 +159,9 @@ class TestPainelDoProdutor:
         assert dados["Sua parte (R$)"] == formatar_reais(
             venda.rateio.produtor_centavos
         ).removeprefix("R$ ").replace(".", "")
-        assert dados["Afiliado"] == (afiliacao.usuario.nome or afiliacao.usuario.email)
+        assert dados["Afiliado"] == (
+            afiliacao.usuario.nome_completo or afiliacao.usuario.email
+        )
         assert "CPF" not in ";".join(cabecalho)
 
 
@@ -239,7 +241,7 @@ class TestAgenda:
 
 class TestContestar:
     def _recebedor(self, client):
-        usuario = tornar_recebedor(UsuarioFactory(nome="Rita Recebedora"))
+        usuario = tornar_recebedor(UsuarioFactory(nome_completo="Rita Recebedora"))
         client.force_login(usuario)
         return usuario
 

@@ -156,7 +156,7 @@ class VendasCsvView(ProdutorRequeridoMixin, PeriodoMixin, View):
 def _nome_do_afiliado(afiliado) -> str:
     if afiliado is None:
         return ""
-    return afiliado.nome or afiliado.email
+    return afiliado.nome_completo or afiliado.email
 
 
 def _nome_do_arquivo(prefixo: str, periodo: paineis.Periodo) -> str:

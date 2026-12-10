@@ -46,7 +46,7 @@ def produto():
 
 @pytest.fixture
 def afiliacao(produto):
-    return AfiliacaoFactory(produto=produto, usuario__nome="Ana Afiliada")
+    return AfiliacaoFactory(produto=produto, usuario__nome_completo="Ana Afiliada")
 
 
 @pytest.fixture

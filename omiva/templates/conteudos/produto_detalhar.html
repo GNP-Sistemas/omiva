@@ -30,9 +30,11 @@
         <span class="badge text-bg-secondary mb-2">{% translate "Rascunho" %}</span>
       {% endif %}
       <h1 class="h2">{{ produto.nome }}</h1>
-      <p class="text-muted small">
-        {% blocktranslate with nome=produto.produtor.usuario.nome %}Por {{ nome }}{% endblocktranslate %}
-      </p>
+      {% with nome=produto.produtor.nome_publico %}
+        {% if nome %}
+          <p class="text-muted small">{% blocktranslate %}Por {{ nome }}{% endblocktranslate %}</p>
+        {% endif %}
+      {% endwith %}
       <p class="text-muted text-wrap">{{ produto.descricao|linebreaksbr }}</p>
       {% include "conteudos/partials/_preco_produto.html" %}
       {% if possui_produto %}

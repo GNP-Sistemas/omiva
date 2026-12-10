@@ -69,8 +69,10 @@ class TestUsuarioListarView:
     @pytest.mark.parametrize("busca", ["fulano", "FULANO@exemplo"])
     def test_busca_por_nome_ou_email(self, user: Usuario, client, busca: str):
         client.force_login(_com_permissao(user, "view_usuario"))
-        por_nome = UsuarioFactory.create(nome="Fulano de Tal", email="a@b.com")
-        por_email = UsuarioFactory.create(nome="Beltrano", email="fulano@exemplo.com")
+        por_nome = UsuarioFactory.create(nome_completo="Fulano de Tal", email="a@b.com")
+        por_email = UsuarioFactory.create(
+            nome_completo="Beltrano", email="fulano@exemplo.com"
+        )
 
         response = client.get(self.url, {"q": busca})
 
@@ -87,7 +89,7 @@ class TestUsuarioListarView:
 
     def test_paginacao_preserva_a_busca(self, user: Usuario, client):
         client.force_login(_com_permissao(user, "view_usuario"))
-        UsuarioFactory.create_batch(26, nome="Aluno")
+        UsuarioFactory.create_batch(26, nome_completo="Aluno Teste")
 
         primeira = client.get(self.url, {"q": "aluno"})
         segunda = client.get(self.url, {"q": "aluno", "page": 2})

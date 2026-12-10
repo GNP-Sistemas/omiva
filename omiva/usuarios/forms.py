@@ -19,7 +19,9 @@ from .models import Usuario
 from .validadores import cnpj_valido
 from .validadores import cpf_valido
 from .validadores import normalizar_documento
+from .validadores import normalizar_nome
 from .validadores import validar_cpf
+from .validadores import validar_nome_completo
 
 
 class UsuarioAdminChangeForm(admin_forms.UserChangeForm):
@@ -140,11 +142,38 @@ class DadosRecebedorFormMixin:
             self.add_error(campo, _("É preciso ter pelo menos 18 anos para vender."))
 
 
+class NomeCompletoField(forms.CharField):
+    """O nome da conta (#30) nos formulários que o exigem: nome e sobrenome,
+    com os espaços normalizados."""
+
+    def __init__(self, **kwargs):
+        kwargs.setdefault("label", _("Nome completo"))
+        kwargs.setdefault("max_length", 255)
+        super().__init__(validators=[validar_nome_completo], **kwargs)
+        self.widget.attrs["autocomplete"] = "name"
+
+    def to_python(self, value):
+        return normalizar_nome(super().to_python(value))
+
+
+class PerfilForm(forms.ModelForm):
+    """Editar perfil: o nome completo da conta (#30)."""
+
+    nome_completo = NomeCompletoField()
+
+    class Meta:
+        model = Usuario
+        fields = ("nome_completo",)
+
+
 class DadosCadastraisForm(DadosRecebedorFormMixin, forms.ModelForm):
     """Dados do recebedor (#3). Pessoa física ou jurídica: os campos do tipo
-    escolhido são obrigatórios e os do outro tipo são apagados ao salvar."""
+    escolhido são obrigatórios e os do outro tipo são apagados ao salvar.
 
-    CAMPOS_PF = ("cpf", "nome_completo", "data_nascimento", "renda_mensal", "ocupacao")
+    O nome completo é o da conta (#30), exigido nos dois tipos: o form o lê
+    de `usuario` e o grava nele ao salvar."""
+
+    CAMPOS_PF = ("cpf", "data_nascimento", "renda_mensal", "ocupacao")
     CAMPOS_PJ = (
         "cnpj",
         "razao_social",
@@ -156,6 +185,7 @@ class DadosCadastraisForm(DadosRecebedorFormMixin, forms.ModelForm):
     OPCIONAIS_PJ = ("tipo_empresa", "data_fundacao")
     VALIDADORES_DOCUMENTO = {"cpf": cpf_valido, "cnpj": cnpj_valido}
 
+    nome_completo = NomeCompletoField(label=_("Seu nome completo"))
     cpf = forms.CharField(
         label=_("CPF"),
         required=False,
@@ -174,7 +204,6 @@ class DadosCadastraisForm(DadosRecebedorFormMixin, forms.ModelForm):
         model = DadosCadastrais
         fields = (
             "tipo_pessoa",
-            "nome_completo",
             "data_nascimento",
             "renda_mensal",
             "ocupacao",
@@ -195,8 +224,11 @@ class DadosCadastraisForm(DadosRecebedorFormMixin, forms.ModelForm):
             "nome_fantasia": _("Se a empresa não tiver, repita a razão social."),
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, usuario=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self.usuario = usuario
+        if usuario is not None:
+            self.fields["nome_completo"].initial = usuario.nome_completo
         self.fields["tipo_pessoa"].choices = DadosCadastrais.TipoPessoa.choices
         self.fields["tipo_pessoa"].initial = DadosCadastrais.TipoPessoa.FISICA
         campo_documento = "cnpj" if self.instance.pessoa_juridica else "cpf"
@@ -248,6 +280,15 @@ class DadosCadastraisForm(DadosRecebedorFormMixin, forms.ModelForm):
             )
             return
         self.instance.documento = valor
+
+    def save(self, commit=True):  # noqa: FBT002
+        dados = super().save(commit=False)
+        dados.usuario = self.usuario
+        self.usuario.nome_completo = self.cleaned_data["nome_completo"]
+        if commit:
+            self.usuario.save(update_fields=["nome_completo"])
+            dados.save()
+        return dados
 
 
 class SocioAdministradorForm(DadosRecebedorFormMixin, forms.ModelForm):

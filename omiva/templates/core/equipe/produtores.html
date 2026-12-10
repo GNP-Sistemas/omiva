@@ -28,7 +28,7 @@
           {% for produtor in produtores %}
             <tr>
               <td>
-                {{ produtor.usuario.nome|default:"—" }}
+                {{ produtor.usuario.nome_completo|default:"—" }}
                 <div class="text-muted small text-break">{{ produtor.usuario.email }}</div>
               </td>
               <td>{{ produtor.data_criacao|date:"d/m/Y" }}</td>

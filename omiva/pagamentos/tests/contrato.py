@@ -186,7 +186,9 @@ class ContratoGateway:
     # --------------------------------------------------------------------------
 
     def test_recebedor(self, gateway):
-        usuario = DadosCadastraisFactory().usuario
+        usuario = DadosCadastraisFactory(
+            usuario__nome_completo="Ana Recebedora"
+        ).usuario
 
         recebedor = gateway.criar_recebedor(usuario, chave=f"contrato-{usuario.pk}")
 
@@ -203,7 +205,9 @@ class ContratoGateway:
         assert isinstance(saldo.total_centavos, int)
 
     def test_repasse_idempotente_pela_chave(self, gateway):
-        usuario = DadosCadastraisFactory().usuario
+        usuario = DadosCadastraisFactory(
+            usuario__nome_completo="Ana Recebedora"
+        ).usuario
         recebedor = gateway.criar_recebedor(usuario, chave=f"contrato-{usuario.pk}")
 
         primeiro = gateway.criar_repasse(recebedor.id_externo, 1000, chave="r1")

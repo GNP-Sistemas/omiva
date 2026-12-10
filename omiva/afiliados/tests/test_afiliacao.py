@@ -35,7 +35,7 @@ def _mensagens(response):
 
 @pytest.fixture
 def afiliado():
-    return tornar_recebedor(UsuarioFactory(nome="Ana Afiliada"))
+    return tornar_recebedor(UsuarioFactory(nome_completo="Ana Afiliada"))
 
 
 @pytest.fixture

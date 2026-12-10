@@ -52,11 +52,11 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
         See: https://docs.allauth.org/en/latest/socialaccount/advanced.html#creating-and-populating-user-instances
         """
         user = super().populate_user(request, sociallogin, data)
-        if not user.nome:
+        if not user.nome_completo:
             if name := data.get("name"):
-                user.nome = name
+                user.nome_completo = name
             elif first_name := data.get("first_name"):
-                user.nome = first_name
+                user.nome_completo = first_name
                 if last_name := data.get("last_name"):
-                    user.nome += f" {last_name}"
+                    user.nome_completo += f" {last_name}"
         return user

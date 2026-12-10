@@ -27,6 +27,8 @@ from omiva.pagamentos.gateways.falso import GatewayFalso
 from omiva.pagamentos.models import Pagamento
 from omiva.usuarios.models import Usuario
 from omiva.usuarios.primeiro_acesso import link_primeiro_acesso
+from omiva.usuarios.tests.factories import DadosCadastraisFactory
+from omiva.usuarios.tests.factories import ProdutorFactory
 from omiva.usuarios.tests.factories import UsuarioFactory
 from omiva.vendas.acesso import link_do_pedido
 from omiva.vendas.models import Pedido
@@ -106,7 +108,7 @@ class TestPaginaDoCheckout:
 
     def test_usuario_logado_ve_os_dados_da_conta(self, client, produto):
         usuario = UsuarioFactory(
-            nome="Ana Lima", cpf=CPF_VALIDO, telefone="11912345678"
+            nome_completo="Ana Lima", cpf=CPF_VALIDO, telefone="11912345678"
         )
         client.force_login(usuario)
 
@@ -115,8 +117,27 @@ class TestPaginaDoCheckout:
         form = response.context["form"]
         assert form.fields["email"].disabled
         assert form.initial["email"] == usuario.email
+        assert form.initial["nome"] == "Ana Lima"
+        assert not form.fields["nome"].disabled
         assert form.initial["cpf"] == CPF_VALIDO
         assert form.initial["telefone"] == "11912345678"
+
+    def test_mostra_por_quem_vende(self, client, produto):
+        """#30: o "Por" vem de `Produtor.nome_publico`."""
+        usuario = produto.produtor.usuario
+        usuario.nome_completo = "Ana Souza"
+        usuario.save()
+
+        assert "Por Ana Souza" in client.get(_url(produto)).text
+
+    def test_sem_nome_do_produtor_o_por_some(self, client, produto):
+        usuario = produto.produtor.usuario
+        usuario.nome_completo = ""
+        usuario.save()
+
+        html = client.get(_url(produto)).text
+
+        assert not re.search(r'<p class="text-muted small">\s*Por\b', html)
 
     def test_produto_fora_de_venda_volta_para_a_pagina_dele(self, client, produto):
         dono = produto.produtor.usuario
@@ -207,7 +228,7 @@ class TestCompraSemContaComPix:
         pedido.refresh_from_db()
         usuario = pedido.usuario
         assert usuario.email == "maria@example.com"
-        assert usuario.nome == "Maria da Silva"
+        assert usuario.nome_completo == "Maria da Silva"
         assert usuario.cpf == CPF_VALIDO
         assert not usuario.has_usable_password()
         assert ProdutoUsuario.objects.filter(usuario=usuario, produto=produto).exists()
@@ -239,7 +260,7 @@ class TestCompraSemContaComPix:
     def test_email_de_uma_conta_existente_vai_para_ela(
         self, client, produto, mailoutbox, django_capture_on_commit_callbacks
     ):
-        existente = UsuarioFactory(email="maria@example.com")
+        existente = UsuarioFactory(email="maria@example.com", nome_completo="")
         _comprar(client, produto)
         pedido = Pedido.objects.get()
         assert pedido.usuario is None
@@ -255,9 +276,11 @@ class TestCompraSemContaComPix:
         ).exists()
         (confirmacao,) = [m for m in mailoutbox if "confirmado" in m.subject]
         assert "Criar minha senha" not in confirmacao.body
-        # A conta existente não ganha os dados digitados por um visitante.
+        # A conta existente não ganha os dados digitados por um visitante,
+        # nem o nome (#30): o e-mail digitado não prova que a conta é dele.
         existente.refresh_from_db()
         assert existente.cpf == ""
+        assert existente.nome_completo == ""
 
     def test_pagina_do_pedido_pela_sessao(self, client, produto):
         _comprar(client, produto)
@@ -370,7 +393,7 @@ class TestCompraComCartao:
 
 class TestUsuarioLogado:
     def test_compra_sem_redigitar_e_completa_a_conta(self, client, produto):
-        usuario = UsuarioFactory(nome="Ana Lima")
+        usuario = UsuarioFactory(nome_completo="Ana Lima")
         client.force_login(usuario)
         dados = _dados(email="outro@example.com")
 
@@ -380,10 +403,72 @@ class TestUsuarioLogado:
         assert pedido.usuario == usuario
         # O e-mail é sempre o da conta, mesmo que o POST traga outro.
         assert pedido.comprador_email == usuario.email
+        assert pedido.comprador_nome == "Maria da Silva"
         usuario.refresh_from_db()
-        assert usuario.nome == "Ana Lima"
+        # O nome é um só (#30): o digitado vira o da conta.
+        assert usuario.nome_completo == "Maria da Silva"
         assert usuario.cpf == CPF_VALIDO
         assert usuario.telefone == "11987654321"
+
+    def test_cpf_e_celular_ja_preenchidos_nao_mudam(self, client, produto):
+        usuario = UsuarioFactory(cpf="11144477735", telefone="11912345678")
+        client.force_login(usuario)
+
+        client.post(_url(produto), _dados())
+
+        usuario.refresh_from_db()
+        assert usuario.cpf == "11144477735"
+        assert usuario.telefone == "11912345678"
+
+
+class TestNomeDoRecebedor:
+    """#30: o gateway já tem o cadastro de quem é recebedor com o nome da
+    conta, então o checkout não o troca."""
+
+    @pytest.fixture
+    def recebedor(self):
+        return DadosCadastraisFactory(usuario__nome_completo="Ana Lima").usuario
+
+    def test_nome_valido_vem_bloqueado(self, client, produto, recebedor):
+        client.force_login(recebedor)
+
+        form = client.get(_url(produto)).context["form"]
+
+        assert form.fields["nome"].disabled
+        assert form.initial["nome"] == "Ana Lima"
+        assert form.fields["nome"].help_text == "Para trocar, edite seu perfil."
+
+    def test_nome_enviado_e_ignorado(self, client, produto, recebedor):
+        client.force_login(recebedor)
+
+        client.post(_url(produto), _dados(nome="Outra Pessoa"))
+
+        recebedor.refresh_from_db()
+        assert recebedor.nome_completo == "Ana Lima"
+        assert Pedido.objects.get().comprador_nome == "Ana Lima"
+
+    def test_produtor_sem_dados_cadastrais_tambem_e_recebedor(self, client, produto):
+        produtor = ProdutorFactory(usuario__nome_completo="Ana Lima").usuario
+        client.force_login(produtor)
+
+        client.post(_url(produto), _dados(nome="Outra Pessoa"))
+
+        produtor.refresh_from_db()
+        assert produtor.nome_completo == "Ana Lima"
+
+    @pytest.mark.parametrize("nome_da_conta", ["", "Ana"])
+    def test_sem_nome_valido_o_digitado_vai_para_a_conta(
+        self, client, produto, recebedor, nome_da_conta
+    ):
+        Usuario.objects.filter(pk=recebedor.pk).update(nome_completo=nome_da_conta)
+        client.force_login(recebedor)
+
+        form = client.get(_url(produto)).context["form"]
+        client.post(_url(produto), _dados())
+
+        assert not form.fields["nome"].disabled
+        recebedor.refresh_from_db()
+        assert recebedor.nome_completo == "Maria da Silva"
 
 
 class TestDuplicidade:
@@ -552,7 +637,13 @@ class TestCupom:
 class TestValidacao:
     @pytest.mark.parametrize(
         ("campo", "valor"),
-        [("cpf", "111.111.111-11"), ("cpf", "123"), ("telefone", "98765-4321")],
+        [
+            ("nome", "Maria"),
+            ("nome", "Maria 2"),
+            ("cpf", "111.111.111-11"),
+            ("cpf", "123"),
+            ("telefone", "98765-4321"),
+        ],
     )
     def test_dado_invalido_nao_fecha_pedido(self, client, produto, campo, valor):
         response = _comprar(client, produto, **{campo: valor})

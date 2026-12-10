@@ -22,6 +22,7 @@ from django.views.generic import UpdateView
 from omiva.core.mixins import MENSAGEM_FORM_INVALIDO
 from omiva.core.mixins import MensagemFormInvalidoMixin
 from omiva.usuarios.forms import DadosCadastraisForm
+from omiva.usuarios.forms import PerfilForm
 from omiva.usuarios.forms import SocioAdministradorForm
 from omiva.usuarios.models import DadosCadastrais
 from omiva.usuarios.models import Produtor
@@ -62,7 +63,7 @@ class UsuarioUpdateView(
     UpdateView,
 ):
     model = Usuario
-    fields = ["nome"]
+    form_class = PerfilForm
     success_message = _("Perfil atualizado com sucesso.")
 
     def get_success_url(self) -> str:
@@ -109,7 +110,7 @@ class QueroVenderView(LoginRequiredMixin, TemplateView):
             except SocioAdministrador.DoesNotExist:
                 pass
         return (
-            DadosCadastraisForm(data, instance=self.dados),
+            DadosCadastraisForm(data, instance=self.dados, usuario=self.request.user),
             SocioAdministradorForm(data, instance=socio, prefix="socio"),
         )
 
@@ -138,9 +139,7 @@ class QueroVenderView(LoginRequiredMixin, TemplateView):
             )
 
         with transaction.atomic():
-            dados = form.save(commit=False)
-            dados.usuario = request.user
-            dados.save()
+            dados = form.save()
             if pj:
                 socio = socio_form.save(commit=False)
                 socio.dados_cadastrais = dados

@@ -64,12 +64,12 @@
               data-desabilitar-ao-enviar>
           {% csrf_token %}
           {{ form.non_field_errors }}
+          {{ form.nome_completo|as_crispy_field }}
           {{ form.tipo_pessoa|as_crispy_field }}
           <fieldset class="mb-4" data-tipo-pessoa="PF">
             <legend class="h6">{% translate "Pessoa física" %}</legend>
             <div class="row g-3">
               <div class="col-sm-4">{{ form.cpf|as_crispy_field }}</div>
-              <div class="col-sm-8">{{ form.nome_completo|as_crispy_field }}</div>
               <div class="col-sm-4">{{ form.data_nascimento|as_crispy_field }}</div>
               <div class="col-sm-4">{{ form.renda_mensal|as_crispy_field }}</div>
               <div class="col-sm-4">{{ form.ocupacao|as_crispy_field }}</div>

@@ -116,7 +116,9 @@ objeto do SDK do provedor sai do adaptador. Valores vão em centavos
   comprador, no reembolso dentro da garantia; nos dois casos o webhook de
   estorno é que confirma.
 ``criar_recebedor(usuario, *, chave)``, ``consultar_recebedor(id)`` e ``link_verificacao(id)``
-  Conta de recebimento do produtor, com os dados de ``DadosCadastrais``. A
+  Conta de recebimento do produtor ou do afiliado, com os dados de
+  ``DadosCadastrais``. O nome da pessoa física é o da conta
+  (``Usuario.nome_completo``), não um campo dos dados cadastrais. A
   verificação de identidade é feita no site do gateway, pelo link.
 ``consultar_saldo(id)``
   Saldo do recebedor no gateway (``Saldo``), comparado todo dia com o

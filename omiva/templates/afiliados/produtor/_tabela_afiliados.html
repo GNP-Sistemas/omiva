@@ -15,7 +15,7 @@
       {% for afiliacao in afiliacoes %}
         <tr>
           <td>
-            <div class="fw-semibold">{{ afiliacao.usuario.nome|default:afiliacao.usuario.email }}</div>
+            <div class="fw-semibold">{{ afiliacao.usuario.nome_completo|default:afiliacao.usuario.email }}</div>
             <div class="small text-muted">{{ afiliacao.usuario.email }}</div>
           </td>
           <td class="small">{{ afiliacao.data_criacao|date:"d/m/Y" }}</td>

@@ -88,6 +88,32 @@ class TestUsuarioAdmin:
 
         assert "is_active" not in response.context["adminform"].form.fields
 
+    @pytest.mark.parametrize(
+        ("nome", "valido"), [("", True), ("Ana Souza", True), ("Ana", False)]
+    )
+    def test_nome_completo_opcional_mas_validado(self, admin_client, nome, valido):
+        """#30: no admin o nome é opcional, mas, se preenchido, precisa de
+        nome e sobrenome."""
+        usuario = UsuarioFactory.create(nome_completo="")
+        url = reverse("admin:usuarios_usuario_change", kwargs={"object_id": usuario.pk})
+
+        response = admin_client.post(
+            url,
+            {
+                "email": usuario.email,
+                "nome_completo": nome,
+                "date_joined_0": "2026-12-01",
+                "date_joined_1": "10:00:00",
+            },
+        )
+
+        usuario.refresh_from_db()
+        if valido:
+            assert response.status_code == HTTPStatus.FOUND
+            assert usuario.nome_completo == nome
+        else:
+            assert "nome_completo" in response.context["adminform"].form.errors
+
 
 @pytest.mark.django_db
 class TestSuspensaoAdmin:

@@ -62,7 +62,11 @@ class ProdutoAdmin(admin.ModelAdmin):
         "data_atualizacao",
     ]
     list_filter = ["tipo", "publicado", "em_alta", "suspenso"]
-    search_fields = ["nome", "produtor__usuario__nome", "produtor__usuario__email"]
+    search_fields = [
+        "nome",
+        "produtor__usuario__nome_completo",
+        "produtor__usuario__email",
+    ]
     autocomplete_fields = ["produtor"]
     readonly_fields = ["slug", "suspenso", "motivo_suspensao", "suspenso_em"]
     fieldsets = [
@@ -215,7 +219,7 @@ class VideoAdmin(admin.ModelAdmin):
 @admin.register(ProdutoUsuario)
 class ProdutoUsuarioAdmin(admin.ModelAdmin):
     list_display = ["usuario", "produto", "data_criacao"]
-    search_fields = ["usuario__nome", "usuario__email", "produto__nome"]
+    search_fields = ["usuario__nome_completo", "usuario__email", "produto__nome"]
     autocomplete_fields = ["usuario", "produto"]
     ordering = ["-data_criacao"]
 
@@ -231,5 +235,5 @@ class ProgressoAdmin(admin.ModelAdmin):
         "data_conclusao",
     ]
     list_filter = ["concluido"]
-    search_fields = ["usuario__nome", "aula__nome"]
+    search_fields = ["usuario__nome_completo", "aula__nome"]
     ordering = ["data_atualizacao"]

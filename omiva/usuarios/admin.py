@@ -25,7 +25,7 @@ class UsuarioAdmin(auth_admin.UserAdmin):
     add_form = UsuarioAdminCreationForm
     fieldsets = (
         (None, {"fields": ("email", "password")}),
-        (_("Informação Pessoal"), {"fields": ("nome",)}),
+        (_("Informação Pessoal"), {"fields": ("nome_completo",)}),
         (
             _("Permissões"),
             {
@@ -40,8 +40,8 @@ class UsuarioAdmin(auth_admin.UserAdmin):
         ),
         (_("Datas importantes"), {"fields": ("last_login", "date_joined")}),
     )
-    list_display = ["email", "nome", "is_active", "is_superuser"]
-    search_fields = ["nome", "email"]
+    list_display = ["email", "nome_completo", "is_active", "is_superuser"]
+    search_fields = ["nome_completo", "email"]
     ordering = ["id"]
     # Suspender e reativar só pelo painel da equipe (usuarios.suspensoes),
     # com motivo, registro e e-mail.
@@ -66,7 +66,12 @@ class SocioAdministradorInline(admin.StackedInline):
 class DadosCadastraisAdmin(admin.ModelAdmin):
     list_display = ["usuario", "tipo_pessoa", "__str__", "data_criacao"]
     list_filter = ["tipo_pessoa"]
-    search_fields = ["usuario__email", "nome_completo", "razao_social", "documento"]
+    search_fields = [
+        "usuario__email",
+        "usuario__nome_completo",
+        "razao_social",
+        "documento",
+    ]
     raw_id_fields = ["usuario"]
     inlines = [SocioAdministradorInline]
 
@@ -75,7 +80,7 @@ class DadosCadastraisAdmin(admin.ModelAdmin):
 class ProdutorAdmin(admin.ModelAdmin):
     list_display = ["usuario", "suspenso", "data_criacao"]
     list_filter = ["suspenso"]
-    search_fields = ["usuario__email", "usuario__nome"]
+    search_fields = ["usuario__email", "usuario__nome_completo"]
     raw_id_fields = ["usuario"]
     # Suspender e reativar só pelo painel da equipe (/equipe/produtores/).
     readonly_fields = ["suspenso", "motivo_suspensao", "suspenso_em"]
@@ -87,7 +92,12 @@ class SuspensaoAdmin(admin.ModelAdmin):
 
     list_display = ["data_criacao", "acao", "alvo", "usuario", "produto", "por"]
     list_filter = ["acao", "alvo"]
-    search_fields = ["usuario__email", "usuario__nome", "produto__nome", "motivo"]
+    search_fields = [
+        "usuario__email",
+        "usuario__nome_completo",
+        "produto__nome",
+        "motivo",
+    ]
     list_select_related = ["usuario", "produto", "por"]
 
     def has_add_permission(self, request):

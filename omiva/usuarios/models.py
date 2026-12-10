@@ -10,6 +10,8 @@ from django.db.models import EmailField
 from django.utils.translation import gettext_lazy as _
 
 from .managers import UserManager
+from .validadores import normalizar_nome
+from .validadores import validar_nome_completo
 
 
 class Usuario(AbstractUser):
@@ -19,8 +21,14 @@ class Usuario(AbstractUser):
     check forms.SignupForm and forms.SocialSignupForms accordingly.
     """
 
-    # First and last name do not cover name patterns around the globe
-    nome = CharField(_("Nome do usuário"), blank=True, max_length=255)
+    # O nome da pessoa, um só (#30): exigido ao vender, receber e comprar,
+    # mas opcional no cadastro do site.
+    nome_completo = CharField(
+        _("Nome completo"),
+        blank=True,
+        max_length=255,
+        validators=[validar_nome_completo],
+    )
     first_name = None  # type: ignore[assignment]
     last_name = None  # type: ignore[assignment]
     email = EmailField(_("Endereço de e-mail"), unique=True)
@@ -53,7 +61,7 @@ class Usuario(AbstractUser):
     def iniciais(self) -> str:
         """Iniciais do primeiro e do último nome, para o avatar do perfil.
         Sem nome, usa a primeira letra do e-mail."""
-        partes = self.nome.split()
+        partes = self.nome_completo.split()
         if not partes:
             return self.email[:1].upper()
         if len(partes) == 1:
@@ -63,6 +71,19 @@ class Usuario(AbstractUser):
     @property
     def eh_produtor(self) -> bool:
         return Produtor.objects.filter(usuario=self).exists()
+
+    @property
+    def eh_recebedor(self) -> bool:
+        """Produtor ou quem tem os dados cadastrais (o afiliado, #10): já
+        tem, ou vai ter, o cadastro de recebedor no gateway com este nome."""
+        return (
+            DadosCadastrais.objects.filter(usuario=self).exists()
+            or Produtor.objects.filter(usuario=self).exists()
+        )
+
+    def save(self, *args, **kwargs):
+        self.nome_completo = normalizar_nome(self.nome_completo)
+        super().save(*args, **kwargs)
 
 
 class UF(models.TextChoices):
@@ -144,8 +165,7 @@ class DadosCadastrais(Endereco):
     documento = models.CharField(_("CPF ou CNPJ"), max_length=14, unique=True)
     telefone = models.CharField(_("Telefone"), max_length=11)
 
-    # Pessoa física
-    nome_completo = models.CharField(_("Nome completo"), max_length=255, blank=True)
+    # Pessoa física (o nome fica na conta: Usuario.nome_completo, #30)
     data_nascimento = models.DateField(_("Data de nascimento"), null=True, blank=True)
     renda_mensal = models.DecimalField(
         _("Renda mensal"), max_digits=12, decimal_places=2, null=True, blank=True
@@ -171,7 +191,7 @@ class DadosCadastrais(Endereco):
         verbose_name_plural = _("dados cadastrais")
 
     def __str__(self) -> str:
-        return self.nome_completo or self.razao_social or str(self.usuario)
+        return self.razao_social or self.usuario.nome_completo or str(self.usuario)
 
     @property
     def pessoa_juridica(self) -> bool:
@@ -247,6 +267,16 @@ class Produtor(models.Model):
 
     def __str__(self) -> str:
         return str(self.usuario)
+
+    @property
+    def nome_publico(self) -> str:
+        """O nome do "Por" na página do produto e no checkout (#30): o nome
+        fantasia (ou a razão social) na pessoa jurídica e o nome completo na
+        física. Vazio se o produtor não tiver nome nenhum."""
+        dados = DadosCadastrais.objects.filter(usuario_id=self.usuario_id).first()
+        if dados is not None and dados.pessoa_juridica:
+            return dados.nome_fantasia or dados.razao_social
+        return self.usuario.nome_completo
 
     def suspender(self, motivo):
         """Só o estado; quem suspende é `usuarios.suspensoes`."""

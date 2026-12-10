@@ -726,7 +726,7 @@ class Progresso(models.Model):
         ]
 
     def __str__(self):
-        return f"""{self.usuario.nome} - {self.aula.nome} - {
+        return f"""{self.usuario.nome_completo} - {self.aula.nome} - {
             "Concluído" if self.concluido else "Em andamento"
         }"""
 

@@ -29,6 +29,7 @@ from omiva.financeiro.rateio import para_centavos
 from omiva.pagamentos.gateways import obter_gateway
 from omiva.pagamentos.gateways import provedor_padrao
 from omiva.pagamentos.models import Pagamento
+from omiva.usuarios.validadores import nome_completo_valido
 from omiva.vendas.acesso import pedidos_do_comprador
 from omiva.vendas.models import Cupom
 from omiva.vendas.models import Pedido
@@ -239,15 +240,22 @@ def _pedido_em_aberto(
 
 def _completar_cadastro(usuario, dados: DadosComprador) -> None:
     """Grava na conta logada o que ela ainda não tem, para a próxima compra
-    não pedir de novo. Nunca troca um dado que a pessoa já preencheu."""
+    não pedir de novo. CPF e celular já preenchidos nunca são trocados.
+
+    O nome é um só (#30): o digitado vira o da conta. A exceção é quem já é
+    recebedor, cujo nome só é gravado se o da conta não for válido (o
+    checkout bloqueia o campo quando é)."""
     campos = []
     for campo, valor in (
-        ("nome", dados.nome),
         ("cpf", dados.cpf),
         ("telefone", dados.telefone),
     ):
         if not getattr(usuario, campo) and valor:
             setattr(usuario, campo, valor)
             campos.append(campo)
+    if dados.nome and dados.nome != usuario.nome_completo:
+        if not usuario.eh_recebedor or not nome_completo_valido(usuario.nome_completo):
+            usuario.nome_completo = dados.nome
+            campos.append("nome_completo")
     if campos:
         usuario.save(update_fields=campos)

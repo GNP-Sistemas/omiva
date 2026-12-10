@@ -11,5 +11,10 @@ from omiva.financeiro.admin import SoLeituraAdmin
 class AfiliacaoAdmin(SoLeituraAdmin):
     list_display = ["codigo", "usuario", "produto", "status", "data_criacao"]
     list_filter = ["status"]
-    search_fields = ["codigo", "usuario__email", "usuario__nome", "produto__nome"]
+    search_fields = [
+        "codigo",
+        "usuario__email",
+        "usuario__nome_completo",
+        "produto__nome",
+    ]
     ordering = ["-data_criacao"]

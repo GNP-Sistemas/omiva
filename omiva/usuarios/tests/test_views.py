@@ -94,15 +94,38 @@ class TestUsuarioUpdateView:
 
     def test_post_valido_mostra_toast_de_sucesso(self, user: Usuario, client):
         client.force_login(user)
-        response = client.post(reverse("meu_perfil_editar"), {"nome": "Novo Nome"})
+        response = client.post(
+            reverse("meu_perfil_editar"), {"nome_completo": "Novo Nome"}
+        )
 
         assert response.status_code == HTTPStatus.FOUND
         msgs = [(m.level_tag, str(m)) for m in get_messages(response.wsgi_request)]
         assert msgs == [("success", "Perfil atualizado com sucesso.")]
 
+    def test_exige_nome_e_sobrenome(self, user: Usuario, client):
+        """#30: o perfil edita o nome completo da conta, com a mesma regra."""
+        client.force_login(user)
+
+        response = client.post(reverse("meu_perfil_editar"), {"nome_completo": "Ana"})
+
+        assert response.status_code == HTTPStatus.OK
+        assert response.context["form"].errors["nome_completo"] == [
+            "Informe o nome completo, com nome e sobrenome."
+        ]
+
+    def test_salva_o_nome_normalizado(self, user: Usuario, client):
+        client.force_login(user)
+
+        client.post(reverse("meu_perfil_editar"), {"nome_completo": " Ana   Souza "})
+
+        user.refresh_from_db()
+        assert user.nome_completo == "Ana Souza"
+
     def test_post_invalido_mostra_toast_de_erro(self, user: Usuario, client):
         client.force_login(user)
-        response = client.post(reverse("meu_perfil_editar"), {"nome": "x" * 256})
+        response = client.post(
+            reverse("meu_perfil_editar"), {"nome_completo": "x" * 256}
+        )
 
         assert response.status_code == HTTPStatus.OK
         msgs = [(m.level_tag, str(m)) for m in get_messages(response.wsgi_request)]

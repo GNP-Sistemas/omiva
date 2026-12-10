@@ -2,7 +2,9 @@ import re
 
 from django import forms
 
+from omiva.usuarios.forms import NomeCompletoField
 from omiva.usuarios.validadores import cpf_valido
+from omiva.usuarios.validadores import nome_completo_valido
 from omiva.vendas.models import Cupom
 
 _DATA_WIDGETS = {
@@ -70,11 +72,13 @@ class CupomForm(forms.ModelForm):
 class CheckoutForm(forms.Form):
     """Dados do comprador no checkout por produto (#7). Para quem está
     logado, o e-mail é o da conta (não muda aqui) e nome, CPF e celular vêm
-    preenchidos da conta. Meio, parcelas e token do cartão também chegam no
+    preenchidos da conta. O nome é o da conta (#30): o de quem já é
+    recebedor, se válido, também não muda aqui (o gateway tem o cadastro com
+    ele), só pelo perfil. Meio, parcelas e token do cartão também chegam no
     POST e são lidos pelo pagamento (pagamentos.views.IniciarPagamentoMixin).
     """
 
-    nome = forms.CharField(label="Nome completo", max_length=255)
+    nome = NomeCompletoField()
     email = forms.EmailField(label="E-mail")
     cpf = forms.CharField(
         label="CPF",
@@ -100,18 +104,18 @@ class CheckoutForm(forms.Form):
 
     def __init__(self, *args, usuario=None, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["nome"].widget.attrs["autocomplete"] = "name"
         self.fields["email"].widget.attrs["autocomplete"] = "email"
         if usuario is not None and usuario.is_authenticated:
             self.fields["email"].disabled = True
             self.fields["email"].help_text = "O e-mail da sua conta."
             self.initial.setdefault("email", usuario.email)
-            self.initial.setdefault("nome", usuario.nome)
+            self.initial.setdefault("nome", usuario.nome_completo)
+            if usuario.eh_recebedor and nome_completo_valido(usuario.nome_completo):
+                self.initial["nome"] = usuario.nome_completo
+                self.fields["nome"].disabled = True
+                self.fields["nome"].help_text = "Para trocar, edite seu perfil."
             self.initial.setdefault("cpf", usuario.cpf)
             self.initial.setdefault("telefone", usuario.telefone)
-
-    def clean_nome(self):
-        return " ".join(self.cleaned_data["nome"].split())
 
     def clean_email(self):
         return self.cleaned_data["email"].strip().lower()

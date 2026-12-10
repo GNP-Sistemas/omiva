@@ -29,7 +29,7 @@ class PedidoFactory(DjangoModelFactory):
 
     usuario = factory.SubFactory("omiva.usuarios.tests.factories.UsuarioFactory")
     comprador_nome = factory.LazyAttribute(
-        lambda o: (o.usuario.nome if o.usuario else "") or "Comprador Teste"
+        lambda o: (o.usuario.nome_completo if o.usuario else "") or "Comprador Teste"
     )
     comprador_email = factory.LazyAttribute(
         lambda o: o.usuario.email if o.usuario else "comprador@example.com"

@@ -8,7 +8,7 @@
 {% endcomment %}
 {% block content %}
   <p style="margin:0 0 16px">
-    {% blocktranslate with nome=recebedor.nome|default:recebedor.email email=recebedor.email data=data|date:"d/m/Y" %}{{ nome }} ({{ email }}) contestou a agenda de recebíveis do dia {{ data }}. Responda para {{ email }}.{% endblocktranslate %}
+    {% blocktranslate with nome=recebedor.nome_completo|default:recebedor.email email=recebedor.email data=data|date:"d/m/Y" %}{{ nome }} ({{ email }}) contestou a agenda de recebíveis do dia {{ data }}. Responda para {{ email }}.{% endblocktranslate %}
   </p>
   <p style="margin:0 0 8px">
     <strong>{% translate "Motivo" %}</strong>

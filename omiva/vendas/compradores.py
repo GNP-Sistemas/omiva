@@ -33,7 +33,7 @@ def vincular_conta(pedido) -> None:
             with transaction.atomic():
                 usuario = Usuario.objects.create_user(
                     email=email,
-                    nome=pedido.comprador_nome,
+                    nome_completo=pedido.comprador_nome,
                     cpf=pedido.comprador_cpf,
                     telefone=pedido.comprador_telefone,
                 )
