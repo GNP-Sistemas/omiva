@@ -52,6 +52,8 @@ urlpatterns = [
     path("checkout/", include("omiva.vendas.urls_checkout")),
     path("pagamentos/", include("omiva.pagamentos.urls")),
     path("sistema/", include("omiva.core.urls")),
+    # Painel da equipe (#11).
+    path("equipe/", include("omiva.core.urls_equipe")),
     path(settings.CSP_URL_RELATORIO.lstrip("/"), csp_relatorio, name="csp_relatorio"),
     # Media files
     *static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT),

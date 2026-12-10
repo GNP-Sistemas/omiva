@@ -1,0 +1,67 @@
+{% extends "core/equipe/base.html" %}
+
+{% load i18n %}
+
+{% block title %}
+  {{ produto.nome }}
+{% endblock title %}
+{% block content %}
+  <a class="d-inline-block mb-3" href="{% url 'equipe:produtos' %}"><i class="bi bi-arrow-left me-1"></i>{% translate "Voltar para produtos" %}</a>
+  <div class="card shadow-sm mb-4">
+    <div class="card-body">
+      <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+        <div>
+          <h1 class="h4 mb-1">{{ produto.nome }}</h1>
+          <p class="text-muted mb-0">
+            {{ produto.get_tipo_display }} · R$ {{ produto.preco|floatformat:"2g" }} ·
+            {% if perms.usuarios.view_usuario %}
+              <a href="{% url 'equipe:usuario' produto.produtor.usuario_id %}">{{ produto.produtor }}</a>
+            {% else %}
+              {{ produto.produtor }}
+            {% endif %}
+          </p>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+          {% if produto.a_venda %}
+            <a class="btn btn-sm btn-outline-secondary"
+               href="{{ produto.get_absolute_url }}">{% translate "Ver na vitrine" %}</a>
+          {% endif %}
+          {% if perms.conteudos.suspender_produto and not impedimento %}
+            {% if produto.suspenso %}
+              <a class="btn btn-sm btn-outline-success"
+                 href="{% url 'equipe:produto_reativar' produto.pk %}">{% translate "Reativar" %}</a>
+            {% else %}
+              <a class="btn btn-sm btn-outline-danger"
+                 href="{% url 'equipe:produto_suspender' produto.pk %}">{% translate "Suspender" %}</a>
+            {% endif %}
+          {% endif %}
+        </div>
+      </div>
+      <div class="d-flex flex-wrap gap-2 mt-3">
+        {% if produto.suspenso %}
+          <span class="badge text-bg-danger">{% translate "Suspenso" %}</span>
+        {% elif produto.publicado %}
+          <span class="badge text-bg-success">{% translate "Publicado" %}</span>
+        {% else %}
+          <span class="badge text-bg-secondary">{% translate "Rascunho" %}</span>
+        {% endif %}
+        {% if produto.a_venda %}
+          <span class="badge text-bg-success">{% translate "À venda" %}</span>
+        {% else %}
+          <span class="badge text-bg-light">{% translate "Fora da venda" %}</span>
+        {% endif %}
+        {% if produto.produtor.suspenso %}
+          <span class="badge text-bg-warning">{% translate "Produtor com vendas suspensas" %}</span>
+        {% endif %}
+      </div>
+      {% if produto.suspenso %}
+        <p class="mt-3 mb-0">
+          <span class="fw-semibold">{% blocktranslate with data=produto.suspenso_em|date:"d/m/Y H:i" %}Suspenso em {{ data }}:{% endblocktranslate %}</span>
+          {{ produto.motivo_suspensao|linebreaksbr }}
+        </p>
+      {% endif %}
+      {% if impedimento %}<p class="text-muted small mt-3 mb-0">{{ impedimento }}</p>{% endif %}
+    </div>
+  </div>
+  {% include "core/equipe/_historico.html" with mostrar_alvo=False %}
+{% endblock content %}

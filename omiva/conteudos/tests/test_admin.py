@@ -4,6 +4,7 @@ from http import HTTPStatus
 
 import pytest
 from django.contrib.admin.helpers import ACTION_CHECKBOX_NAME
+from django.contrib.auth.models import Permission
 from django.contrib.messages import get_messages
 from django.urls import reverse
 
@@ -11,7 +12,9 @@ from omiva.conteudos.models import Produto
 from omiva.conteudos.tests.factories import AulaFactory
 from omiva.conteudos.tests.factories import ProdutoFactory
 from omiva.conteudos.tests.factories import ProdutoUsuarioFactory
+from omiva.usuarios.models import Suspensao
 from omiva.usuarios.tests.factories import ProdutorFactory
+from omiva.usuarios.tests.factories import UsuarioFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -78,6 +81,54 @@ class TestSuspender:
 
         produto.refresh_from_db()
         assert produto.motivo_suspensao == "Primeiro motivo"
+
+    def test_passa_pelo_servico_com_registro_e_email(
+        self, admin_client, mailoutbox, django_capture_on_commit_callbacks
+    ):
+        """As ações do admin usam usuarios.suspensoes (#11): registram quem
+        suspendeu e avisam o produtor."""
+        produto = ProdutoFactory(nome="Curso X")
+
+        with django_capture_on_commit_callbacks(execute=True):
+            _acao(admin_client, "suspender", [produto], aplicar="sim", motivo="Plágio")
+
+        registro = Suspensao.objects.get()
+        assert registro.produto == produto
+        assert registro.motivo == "Plágio"
+        assert registro.por.email == "admin@example.com"
+        (email,) = mailoutbox
+        assert email.to == [produto.produtor.usuario.email]
+
+    def test_produto_de_superusuario_vira_aviso(self, admin_client):
+        produto = ProdutoFactory(
+            produtor__usuario=UsuarioFactory(is_staff=True, is_superuser=True)
+        )
+
+        response = _acao(
+            admin_client, "suspender", [produto], aplicar="sim", motivo="Plágio"
+        )
+
+        assert "0 produto(s) suspenso(s)." in _mensagens(response)
+        assert any("superusuário" in m for m in _mensagens(response))
+        produto.refresh_from_db()
+        assert not produto.suspenso
+
+    def test_staff_sem_a_permissao_nao_ve_as_acoes(self, client):
+        staff = UsuarioFactory(is_staff=True)
+        staff.user_permissions.add(
+            *Permission.objects.filter(
+                codename__in=["view_produto", "change_produto", "delete_produto"],
+                content_type__app_label="conteudos",
+            )
+        )
+        client.force_login(staff)
+
+        response = client.get(LISTA)
+
+        acoes = dict(response.context["action_form"].fields["action"].choices)
+        assert "delete_selected" in acoes
+        assert "suspender" not in acoes
+        assert "reativar" not in acoes
 
 
 class TestReativar:

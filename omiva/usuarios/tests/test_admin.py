@@ -6,6 +6,7 @@ from django.contrib.auth.models import AnonymousUser
 from django.urls import reverse
 from pytest_django.asserts import assertRedirects
 
+from omiva.usuarios.models import Suspensao
 from omiva.usuarios.models import Usuario
 from omiva.usuarios.tests.factories import UsuarioFactory
 
@@ -75,3 +76,35 @@ class TestUsuarioAdmin:
         response = client.get(reverse("admin:login"))
 
         assert response.status_code == HTTPStatus.FORBIDDEN
+
+    @pytest.mark.django_db
+    def test_is_active_e_so_leitura(self, admin_client):
+        """Suspender só pelo painel da equipe, com motivo, registro e e-mail
+        (#11): o admin não desativa a conta."""
+        usuario = UsuarioFactory.create()
+        url = reverse("admin:usuarios_usuario_change", kwargs={"object_id": usuario.pk})
+
+        response = admin_client.get(url)
+
+        assert "is_active" not in response.context["adminform"].form.fields
+
+
+@pytest.mark.django_db
+class TestSuspensaoAdmin:
+    def test_so_leitura(self, admin_client):
+        registro = Suspensao.objects.create(
+            alvo=Suspensao.Alvo.USUARIO,
+            acao=Suspensao.Acao.SUSPENSAO,
+            usuario=UsuarioFactory.create(),
+            motivo="Fraude",
+        )
+
+        lista = admin_client.get(reverse("admin:usuarios_suspensao_changelist"))
+        adicionar = admin_client.get(reverse("admin:usuarios_suspensao_add"))
+        apagar = admin_client.get(
+            reverse("admin:usuarios_suspensao_delete", args=[registro.pk])
+        )
+
+        assert lista.status_code == HTTPStatus.OK
+        assert adicionar.status_code == HTTPStatus.FORBIDDEN
+        assert apagar.status_code == HTTPStatus.FORBIDDEN

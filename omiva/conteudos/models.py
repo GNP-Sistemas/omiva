@@ -65,6 +65,7 @@ class ProdutoQuerySet(models.QuerySet):
             publicado=True,
             suspenso=False,
             preco__gt=0,
+            produtor__suspenso=False,
             produtor__usuario__is_active=True,
         )
 
@@ -265,6 +266,10 @@ class Produto(models.Model):
     class Meta:
         verbose_name = "produto"
         verbose_name_plural = "produtos"
+        permissions = [
+            # Pelo painel da equipe (usuarios.suspensoes), com registro e e-mail.
+            ("suspender_produto", "Pode suspender e reativar produto"),
+        ]
         constraints = [
             models.CheckConstraint(
                 condition=Q(preco__gte=0),
@@ -315,7 +320,7 @@ class Produto(models.Model):
     @property
     def a_venda(self):
         """Regra única de "à venda": publicado, não suspenso, preço maior
-        que zero, dono ativo e com conta de recebimento (em verificação ou
+        que zero, dono ativo e não suspenso como produtor (#11), com conta de recebimento (em verificação ou
         ativa) no gateway padrão escolhido no painel — sem gateway padrão,
         nada está à venda. Preço 0 nunca é vendido: um produto de graça
         ou ainda sem preço entraria num pedido e liberaria conteúdo pago
@@ -328,6 +333,7 @@ class Produto(models.Model):
             self.publicado
             and not self.suspenso
             and self.preco > 0
+            and not self.produtor.suspenso
             and self.produtor.usuario.is_active
         ):
             return False
@@ -351,6 +357,11 @@ class Produto(models.Model):
         """O que falta para o produto poder ser publicado, em frases para o
         produtor. Vazia quando pode publicar."""
         pendencias = []
+        if self.produtor.suspenso:
+            pendencias.append(
+                "Suas vendas estão suspensas pela equipe: não dá para publicar "
+                "enquanto a suspensão durar."
+            )
         minimo = ConfiguracaoVendas.carregar().preco_minimo_produto
         if self.preco < minimo:
             valor = f"{minimo:.2f}".replace(".", ",")
@@ -381,7 +392,8 @@ class Produto(models.Model):
         self.save(update_fields=["publicado", "data_atualizacao"])
 
     def suspender(self, motivo):
-        """Suspende pela staff. Quem já comprou mantém o acesso."""
+        """Suspende pela staff. Quem já comprou mantém o acesso. Só o estado;
+        quem suspende é `usuarios.suspensoes`, que registra e avisa."""
         motivo = motivo.strip()
         if not motivo:
             msg = "Informe o motivo da suspensão."

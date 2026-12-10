@@ -1,0 +1,46 @@
+{% extends "account/email/base_message.html" %}
+
+{% load i18n %}
+
+{% comment %}
+  Enviado por usuarios.tasks.enviar_email_suspensao na suspensão e na
+  reativação de usuário, produtor e produto pela equipe.
+{% endcomment %}
+{% block content %}
+  <p style="margin:0 0 16px">
+    {% if alvo == "usuario" %}
+      {% if suspensao %}
+        {% translate "A equipe suspendeu a sua conta. Enquanto ela estiver suspensa, você não consegue entrar, e os seus produtos e links de afiliado ficam fora do ar. As vendas já fechadas continuam no seu saldo." %}
+      {% else %}
+        {% translate "A equipe reativou a sua conta. Você já pode entrar de novo." %}
+      {% endif %}
+    {% elif alvo == "produtor" %}
+      {% if suspensao %}
+        {% translate "A equipe suspendeu as suas vendas. Os seus produtos saíram da venda e você não pode publicar enquanto a suspensão durar. Você continua entrando, comprando e sacando o saldo." %}
+      {% else %}
+        {% translate "A equipe reativou as suas vendas. Os seus produtos publicados voltaram à venda." %}
+      {% endif %}
+    {% else %}
+      {% if suspensao %}
+        {% blocktranslate with produto=produto.nome %}A equipe suspendeu o produto {{ produto }}. Ele saiu da venda, e quem já comprou continua com o acesso.{% endblocktranslate %}
+      {% else %}
+        {% blocktranslate with produto=produto.nome %}A equipe reativou o produto {{ produto }}. Se ele estiver publicado, já voltou à venda.{% endblocktranslate %}
+      {% endif %}
+    {% endif %}
+  </p>
+  {% if motivo %}
+    <p style="margin:0 0 16px">
+      <strong>{% translate "Motivo" %}:</strong> {{ motivo|linebreaksbr }}
+    </p>
+  {% endif %}
+  {% if url %}
+    {% if alvo == "usuario" %}
+      {% translate "Entrar" as texto %}
+    {% elif alvo == "produtor" %}
+      {% translate "Abrir a área do produtor" as texto %}
+    {% else %}
+      {% translate "Abrir o produto" as texto %}
+    {% endif %}
+    {% include "account/email/_botao.html" with url=url %}
+  {% endif %}
+{% endblock content %}

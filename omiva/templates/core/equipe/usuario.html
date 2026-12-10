@@ -1,0 +1,59 @@
+{% extends "core/equipe/base.html" %}
+
+{% load i18n %}
+
+{% block title %}
+  {{ usuario.nome|default:usuario.email }}
+{% endblock title %}
+{% block content %}
+  <a class="d-inline-block mb-3" href="{% url 'equipe:usuarios' %}"><i class="bi bi-arrow-left me-1"></i>{% translate "Voltar para usuários" %}</a>
+  <div class="card shadow-sm mb-4">
+    <div class="card-body text-center">
+      {% include "usuarios/partials/_identificacao.html" %}
+      <div class="d-flex flex-wrap justify-content-center gap-2 mt-3">
+        {% if usuario.is_active %}
+          <span class="badge text-bg-success">{% translate "Conta ativa" %}</span>
+        {% else %}
+          <span class="badge text-bg-danger">{% translate "Conta suspensa" %}</span>
+        {% endif %}
+        {% if produtor %}
+          {% if produtor.suspenso %}
+            <span class="badge text-bg-warning">{% translate "Vendas suspensas" %}</span>
+          {% else %}
+            <span class="badge text-bg-secondary">{% translate "Produtor" %}</span>
+          {% endif %}
+        {% endif %}
+      </div>
+      {% if impedimento %}
+        <p class="text-muted small text-center mt-3 mb-0">{{ impedimento }}</p>
+      {% else %}
+        <div class="d-flex flex-wrap justify-content-center gap-2 mt-3">
+          {% if perms.usuarios.suspender_usuario %}
+            {% if usuario.is_active %}
+              <a class="btn btn-sm btn-outline-danger"
+                 href="{% url 'equipe:usuario_suspender' usuario.pk %}">{% translate "Suspender a conta" %}</a>
+            {% else %}
+              <a class="btn btn-sm btn-outline-success"
+                 href="{% url 'equipe:usuario_reativar' usuario.pk %}">{% translate "Reativar a conta" %}</a>
+            {% endif %}
+          {% endif %}
+          {% if produtor and perms.usuarios.suspender_produtor and perms.usuarios.view_produtor %}
+            {% if produtor.suspenso %}
+              <a class="btn btn-sm btn-outline-success"
+                 href="{% url 'equipe:produtor_reativar' produtor.pk %}">{% translate "Reativar as vendas" %}</a>
+            {% else %}
+              <a class="btn btn-sm btn-outline-warning"
+                 href="{% url 'equipe:produtor_suspender' produtor.pk %}">{% translate "Suspender as vendas" %}</a>
+            {% endif %}
+          {% endif %}
+        </div>
+      {% endif %}
+    </div>
+  </div>
+  {% include "core/equipe/_historico.html" with mostrar_alvo=True %}
+  {% include "usuarios/partials/_resumo_progresso.html" %}
+  {% include "usuarios/partials/_progresso_cursos.html" %}
+  {% include "usuarios/partials/_continuar_estudando.html" with perfil_proprio=False %}
+  {% include "usuarios/partials/_pedidos_recentes.html" with perfil_proprio=False %}
+  {% include "usuarios/partials/_seguranca.html" with perfil_proprio=False %}
+{% endblock content %}

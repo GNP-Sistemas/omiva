@@ -14,6 +14,7 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
 from django.core.mail import mail_admins
 from django.db import transaction
 from django.db.models import Q
@@ -623,18 +624,31 @@ def atualizar_conta(provedor: str, id_externo: str, situacao: str) -> bool:
     return True
 
 
+def consultar_conta(conta: ContaRecebimento) -> bool:
+    """Consulta a situação da conta no gateway e grava a que vier.
+
+    Returns:
+        True se a situação mudou.
+
+    Raises:
+        ConsultaFalhou: o gateway não respondeu.
+    """
+    recebedor = obter_gateway(conta.provedor).consultar_recebedor(conta.id_externo)
+    mudou = atualizar_conta(conta.provedor, conta.id_externo, recebedor.situacao)
+    if mudou:
+        conta.refresh_from_db()
+    return mudou
+
+
 def sincronizar_conta(conta: ContaRecebimento) -> ContaRecebimento:
     """Consulta a situação da conta no gateway; uma falha de consulta só é
     logada (a tela mostra a situação gravada)."""
     try:
-        recebedor = obter_gateway(conta.provedor).consultar_recebedor(conta.id_externo)
+        consultar_conta(conta)
     except ConsultaFalhou:
         logger.warning(
             "Falha ao consultar o recebedor da conta #%s.", conta.pk, exc_info=True
         )
-        return conta
-    if atualizar_conta(conta.provedor, conta.id_externo, recebedor.situacao):
-        conta.refresh_from_db()
     return conta
 
 
@@ -813,8 +827,9 @@ def atualizar_repasse(provedor: str, id_externo: str, status: str) -> bool:
 def conferir_saldos() -> dict[str, int]:
     """Compara o saldo de cada conta no gateway (disponível + a liberar) com
     o do livro-razão. Cada diferença vira uma DivergenciaSaldo, e a equipe
-    (ADMINS) recebe um e-mail com todas (decisão 11 da #6; a tela fica na
-    #11). Uma falha de consulta não aborta a conferência.
+    (ADMINS) recebe um e-mail com todas (decisão 11 da #6) e as acompanha
+    em /equipe/divergencias/ (#11). Uma falha de consulta não aborta a
+    conferência.
     """
     contas = (
         ContaRecebimento.objects.filter(provedor__in=list(GATEWAYS))
@@ -848,6 +863,28 @@ def conferir_saldos() -> dict[str, int]:
     if divergencias:
         _avisar_divergencias(divergencias)
     return resultado
+
+
+@transaction.atomic
+def conferir_divergencia(
+    divergencia: DivergenciaSaldo, nota: str, *, por
+) -> DivergenciaSaldo:
+    """Marca a divergência como conferida pela equipe, com a nota do que
+    foi achado. É definitivo: se o saldo voltar a divergir, a conferência
+    diária cria outra."""
+    nota = nota.strip()
+    if not nota:
+        msg = "Escreva o que foi conferido."
+        raise ValidationError(msg)
+    divergencia = DivergenciaSaldo.objects.select_for_update().get(pk=divergencia.pk)
+    if divergencia.conferida_em is not None:
+        msg = "Esta divergência já foi conferida."
+        raise ValidationError(msg)
+    divergencia.conferida_em = timezone.now()
+    divergencia.conferida_por = por
+    divergencia.nota = nota
+    divergencia.save(update_fields=["conferida_em", "conferida_por", "nota"])
+    return divergencia
 
 
 def _avisar_divergencias(divergencias: list[DivergenciaSaldo]) -> None:

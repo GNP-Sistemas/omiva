@@ -51,6 +51,10 @@ class ContaRecebimento(models.Model):
     class Meta:
         verbose_name = "Conta de recebimento"
         verbose_name_plural = "Contas de recebimento"
+        permissions = [
+            # Consultar o gateway de novo pelo painel da equipe (#11).
+            ("sincronizar_conta", "Pode consultar a conta no gateway"),
+        ]
         constraints = [
             models.UniqueConstraint(
                 fields=["usuario", "provedor"],
@@ -308,12 +312,17 @@ class Lancamento(models.Model):
 class DivergenciaSaldo(models.Model):
     """Diferença entre o saldo de um recebedor no gateway e o do
     livro-razão, achada pela conferência diária (services.conferir_saldos).
-    A tela de acompanhamento fica na #11.
+    A equipe acompanha e marca como conferida em /equipe/divergencias/; a
+    conferência é definitiva (se o saldo voltar a divergir, a do dia
+    seguinte cria outra).
 
     Attributes:
         conta (ContaRecebimento): Conta conferida.
         saldo_gateway_centavos (int): Disponível + a liberar no gateway.
         saldo_livro_centavos (int): Disponível + a liberar no livro-razão.
+        conferida_em (datetime): Quando a equipe conferiu. Vazio se pendente.
+        conferida_por (Usuario): Quem conferiu.
+        nota (str): O que a equipe achou.
     """
 
     conta = models.ForeignKey(
@@ -321,11 +330,24 @@ class DivergenciaSaldo(models.Model):
     )
     saldo_gateway_centavos = models.BigIntegerField()
     saldo_livro_centavos = models.BigIntegerField()
+    conferida_em = models.DateTimeField(null=True, blank=True, editable=False)
+    conferida_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        editable=False,
+        related_name="divergencias_conferidas",
+    )
+    nota = models.TextField(blank=True, editable=False)
     data_criacao = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         verbose_name = "Divergência de saldo"
         verbose_name_plural = "Divergências de saldo"
+        permissions = [
+            ("conferir_divergencia", "Pode marcar divergência como conferida"),
+        ]
 
     def __str__(self):
         return f"{self.conta}: gateway {self.saldo_gateway_centavos}, livro {self.saldo_livro_centavos}"

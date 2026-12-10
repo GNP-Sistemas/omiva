@@ -1,0 +1,52 @@
+{% extends "core/equipe/base.html" %}
+
+{% load i18n dinheiro %}
+
+{% block title %}
+  {% translate "Conferir divergência" %}
+{% endblock title %}
+{% block content %}
+  <div class="card shadow-sm">
+    <div class="card-body">
+      <h1 class="h4">{% translate "Conferir divergência de saldo" %}</h1>
+      <dl class="row mb-3">
+        <dt class="col-sm-4">{% translate "Conta" %}</dt>
+        <dd class="col-sm-8 text-break">
+          {{ divergencia.conta.usuario.email }} ({{ divergencia.conta.provedor }})
+        </dd>
+        <dt class="col-sm-4">{% translate "Achada em" %}</dt>
+        <dd class="col-sm-8">
+          {{ divergencia.data_criacao|date:"d/m/Y H:i" }}
+        </dd>
+        <dt class="col-sm-4">{% translate "Gateway" %}</dt>
+        <dd class="col-sm-8">
+          {{ divergencia.saldo_gateway_centavos|reais }}
+        </dd>
+        <dt class="col-sm-4">{% translate "Livro-razão" %}</dt>
+        <dd class="col-sm-8">
+          {{ divergencia.saldo_livro_centavos|reais }}
+        </dd>
+        <dt class="col-sm-4">{% translate "Diferença" %}</dt>
+        <dd class="col-sm-8 fw-semibold">
+          {{ divergencia.diferenca_centavos|reais }}
+        </dd>
+      </dl>
+      <form method="post" data-desabilitar-ao-enviar>
+        {% csrf_token %}
+        {% for campo in form %}
+          <div class="mb-3">
+            <label class="form-label" for="{{ campo.id_for_label }}">{{ campo.label }}</label>
+            {{ campo }}
+            {% if campo.help_text %}<div class="form-text">{{ campo.help_text }}</div>{% endif %}
+            {% for erro in campo.errors %}<div class="invalid-feedback d-block">{{ erro }}</div>{% endfor %}
+          </div>
+        {% endfor %}
+        <div class="d-flex gap-2">
+          <button type="submit" class="btn btn-brand">{% translate "Marcar como conferida" %}</button>
+          <a class="btn btn-outline-secondary"
+             href="{% url 'equipe:divergencias' %}">{% translate "Cancelar" %}</a>
+        </div>
+      </form>
+    </div>
+  </div>
+{% endblock content %}

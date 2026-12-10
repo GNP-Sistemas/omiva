@@ -1,7 +1,7 @@
 """Recebimentos (/recebimentos/, issue #6) de quem recebe no gateway,
 produtor ou afiliado (#10): situação da conta de recebimento, verificação de
 identidade e saldo pelo livro-razão; saque e lista de saques (#9). O extrato
-completo fica na #11."""
+e a agenda de recebíveis ficam em views_paineis.py (#11)."""
 
 import logging
 import uuid

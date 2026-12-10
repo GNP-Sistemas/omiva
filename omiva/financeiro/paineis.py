@@ -1,11 +1,12 @@
 """Consultas dos painéis (#11): vendas do produtor, comissões do afiliado,
-cliques, extrato e agenda de recebíveis.
+cliques, extrato, agenda de recebíveis e os indicadores da equipe.
 
-Só leitura e sempre filtradas pelo usuário logado. Os valores vêm do rateio
-de cada venda e do livro-razão (`Lancamento`), em centavos. Uma venda conta
-no dia da aprovação do pagamento (`Pagamento.aprovado_em`), no fuso do
-site; estornada depois, continua no dia em que entrou e aparece também em
-"reembolsos e contestações".
+Só leitura. As do produtor e do afiliado são sempre filtradas pelo usuário
+logado; as da equipe (no fim do arquivo) são da plataforma inteira. Os
+valores vêm do rateio de cada venda e do livro-razão (`Lancamento`), em
+centavos. Uma venda conta no dia da aprovação do pagamento
+(`Pagamento.aprovado_em`), no fuso do site; estornada depois, continua no
+dia em que entrou e aparece também em "reembolsos e contestações".
 """
 
 from __future__ import annotations
@@ -17,6 +18,8 @@ from datetime import datetime
 from datetime import time
 from datetime import timedelta
 
+from django.db.models import Count
+from django.db.models import Exists
 from django.db.models import F
 from django.db.models import OuterRef
 from django.db.models import Q
@@ -355,3 +358,79 @@ def agenda_do_dia(usuario, data: date) -> DiaAgenda:
         if dia.data == data:
             return dia
     return DiaAgenda(data)
+
+
+# Equipe
+# ------------------------------------------------------------------------------
+
+
+@dataclass
+class IndicadoresPlataforma:
+    """Números da plataforma num período, para o painel da equipe.
+
+    Diferente dos painéis do produtor e do afiliado, os reembolsos e as
+    contestações contam pelo dia em que o débito entrou no livro-razão (o
+    que aconteceu hoje), e não pela coorte das vendas do período.
+    """
+
+    vendas: int = 0
+    faturamento_centavos: int = 0
+    receita_plataforma_centavos: int = 0
+    revertidas: int = 0
+    revertido_centavos: int = 0
+    novos_usuarios: int = 0
+    novos_produtores: int = 0
+
+
+def indicadores_da_plataforma(periodo: Periodo) -> IndicadoresPlataforma:
+    """Vendas aprovadas, faturamento (preço à vista), receita da plataforma
+    (`Rateio.plataforma_centavos`: taxa, juros e sobra), reembolsos e
+    contestações lançados, e cadastros novos no período."""
+    from omiva.usuarios.models import Produtor
+    from omiva.usuarios.models import Usuario
+
+    vendas = Pagamento.objects.filter(
+        periodo.filtro("aprovado_em"), rateio__isnull=False
+    ).aggregate(
+        quantas=Count("pk"),
+        faturamento=Coalesce(Sum("rateio__preco_centavos"), 0),
+        plataforma=Coalesce(Sum("rateio__plataforma_centavos"), 0),
+    )
+    revertidas = Pagamento.objects.filter(
+        Exists(
+            Lancamento.objects.filter(
+                periodo.filtro("data_criacao"),
+                pagamento=OuterRef("pk"),
+                tipo__in=TIPOS_REVERSAO,
+            )
+        ),
+        rateio__isnull=False,
+    ).aggregate(quantas=Count("pk"), valor=Coalesce(Sum("rateio__preco_centavos"), 0))
+    return IndicadoresPlataforma(
+        vendas=vendas["quantas"],
+        faturamento_centavos=vendas["faturamento"],
+        receita_plataforma_centavos=vendas["plataforma"],
+        revertidas=revertidas["quantas"],
+        revertido_centavos=revertidas["valor"],
+        novos_usuarios=Usuario.objects.filter(periodo.filtro("date_joined")).count(),
+        novos_produtores=Produtor.objects.filter(
+            periodo.filtro("data_criacao")
+        ).count(),
+    )
+
+
+@dataclass(frozen=True)
+class RepassesPendentes:
+    quantos: int
+    centavos: int
+
+
+def repasses_pendentes() -> RepassesPendentes:
+    """Saques pedidos que o gateway ainda não concluiu, agora."""
+    from omiva.financeiro.models import Repasse
+    from omiva.pagamentos.gateways import StatusRepasse
+
+    totais = Repasse.objects.filter(status=StatusRepasse.PENDENTE).aggregate(
+        quantos=Count("pk"), centavos=Coalesce(Sum("centavos"), 0)
+    )
+    return RepassesPendentes(totais["quantos"], totais["centavos"])

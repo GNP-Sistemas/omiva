@@ -1,0 +1,28 @@
+{% load i18n %}
+
+{% comment %}
+  Busca e filtro de suspensos das listas da equipe. Recebe `placeholder`.
+{% endcomment %}
+<form method="get" class="row g-2 align-items-center mb-4" role="search">
+  <div class="col-sm">
+    <input type="search"
+           name="q"
+           value="{{ busca }}"
+           class="form-control"
+           placeholder="{{ placeholder }}"
+           aria-label="{{ placeholder }}" />
+  </div>
+  <div class="col-sm-auto">
+    <select name="situacao"
+            class="form-select"
+            aria-label="{% translate 'Situação' %}">
+      <option value="">{% translate "Todos" %}</option>
+      <option value="suspensos" {% if so_suspensos %}selected{% endif %}>{% translate "Só os suspensos" %}</option>
+    </select>
+  </div>
+  <div class="col-sm-auto">
+    <button class="btn btn-outline-secondary" type="submit">
+      <i class="bi bi-search me-1"></i>{% translate "Buscar" %}
+    </button>
+  </div>
+</form>

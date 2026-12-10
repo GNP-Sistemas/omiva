@@ -14,11 +14,14 @@ from omiva.conteudos.tests.factories import ProdutoFactory
 from omiva.financeiro import paineis
 from omiva.financeiro import services
 from omiva.financeiro.models import Lancamento
+from omiva.financeiro.models import Repasse
 from omiva.financeiro.paineis import Periodo
 from omiva.financeiro.tests.factories import vender
 from omiva.pagamentos.gateways import Papel
 from omiva.pagamentos.tests.factories import PagamentoFactory
+from omiva.usuarios.models import Usuario
 from omiva.usuarios.tests.factories import ProdutorFactory
+from omiva.usuarios.tests.factories import UsuarioFactory
 from omiva.vendas.tests.factories import PedidoComItemFactory
 
 pytestmark = pytest.mark.django_db
@@ -275,3 +278,62 @@ class TestAgenda:
         vazio = paineis.agenda_do_dia(produto.produtor.usuario, HOJE)
         assert vazio.centavos == 0
         assert vazio.lancamentos == []
+
+
+class TestIndicadoresDaPlataforma:
+    def test_vendas_faturamento_e_receita_batem_com_o_rateio(self):
+        produto = ProdutoFactory()
+        hoje = vender(produto, preco="100.00")
+        outra = vender(produto, preco="50.00")
+        vender(produto, preco="70.00", aprovado_em=_em(HOJE - timedelta(days=40)))
+
+        numeros = paineis.indicadores_da_plataforma(Periodo(HOJE, HOJE))
+
+        assert numeros.vendas == 2
+        assert numeros.faturamento_centavos == 15000
+        assert numeros.receita_plataforma_centavos == (
+            hoje.rateio.plataforma_centavos + outra.rateio.plataforma_centavos
+        )
+
+    def test_reembolso_conta_no_dia_do_debito(self):
+        """Uma venda antiga estornada hoje entra nos reembolsos de hoje,
+        e não nas vendas de hoje."""
+        antiga = vender(
+            ProdutoFactory(), preco="80.00", aprovado_em=_em(HOJE - timedelta(days=3))
+        )
+        services.registrar_estorno_total(antiga)
+
+        hoje = paineis.indicadores_da_plataforma(Periodo(HOJE, HOJE))
+        ontem = paineis.indicadores_da_plataforma(
+            Periodo(HOJE - timedelta(days=1), HOJE - timedelta(days=1))
+        )
+
+        assert hoje.vendas == 0
+        assert hoje.revertidas == 1
+        assert hoje.revertido_centavos == 8000
+        assert ontem.revertidas == 0
+
+    def test_cadastros_novos(self):
+        UsuarioFactory()
+        ProdutorFactory()
+        Usuario.objects.filter(pk=UsuarioFactory().pk).update(
+            date_joined=_em(HOJE - timedelta(days=40))
+        )
+
+        numeros = paineis.indicadores_da_plataforma(Periodo(HOJE, HOJE))
+
+        assert numeros.novos_usuarios == 2
+        assert numeros.novos_produtores == 1
+
+    def test_repasses_pendentes(self):
+        usuario = _produtor()
+        for chave, status in (("a", "pendente"), ("b", "pendente"), ("c", "concluido")):
+            Repasse.objects.create(
+                usuario=usuario,
+                provedor="falso",
+                centavos=1000,
+                status=status,
+                chave=chave,
+            )
+
+        assert paineis.repasses_pendentes() == paineis.RepassesPendentes(2, 2000)

@@ -9,6 +9,7 @@ from .forms import UsuarioAdminCreationForm
 from .models import DadosCadastrais
 from .models import Produtor
 from .models import SocioAdministrador
+from .models import Suspensao
 from .models import Usuario
 
 if settings.DJANGO_ADMIN_FORCE_ALLAUTH:
@@ -39,9 +40,12 @@ class UsuarioAdmin(auth_admin.UserAdmin):
         ),
         (_("Datas importantes"), {"fields": ("last_login", "date_joined")}),
     )
-    list_display = ["email", "nome", "is_superuser"]
-    search_fields = ["nome"]
+    list_display = ["email", "nome", "is_active", "is_superuser"]
+    search_fields = ["nome", "email"]
     ordering = ["id"]
+    # Suspender e reativar só pelo painel da equipe (usuarios.suspensoes),
+    # com motivo, registro e e-mail.
+    readonly_fields = ["is_active"]
     add_fieldsets = (
         (
             None,
@@ -69,6 +73,28 @@ class DadosCadastraisAdmin(admin.ModelAdmin):
 
 @admin.register(Produtor)
 class ProdutorAdmin(admin.ModelAdmin):
-    list_display = ["usuario", "data_criacao"]
+    list_display = ["usuario", "suspenso", "data_criacao"]
+    list_filter = ["suspenso"]
     search_fields = ["usuario__email", "usuario__nome"]
     raw_id_fields = ["usuario"]
+    # Suspender e reativar só pelo painel da equipe (/equipe/produtores/).
+    readonly_fields = ["suspenso", "motivo_suspensao", "suspenso_em"]
+
+
+@admin.register(Suspensao)
+class SuspensaoAdmin(admin.ModelAdmin):
+    """Registro de auditoria: só leitura."""
+
+    list_display = ["data_criacao", "acao", "alvo", "usuario", "produto", "por"]
+    list_filter = ["acao", "alvo"]
+    search_fields = ["usuario__email", "usuario__nome", "produto__nome", "motivo"]
+    list_select_related = ["usuario", "produto", "por"]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

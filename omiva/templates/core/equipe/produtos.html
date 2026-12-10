@@ -1,0 +1,61 @@
+{% extends "core/equipe/base.html" %}
+
+{% load i18n %}
+
+{% block title %}
+  {% translate "Produtos" %}
+{% endblock title %}
+{% block content %}
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+    <h1 class="h3 mb-0">{% translate "Produtos" %}</h1>
+    {% if perms.conteudos.add_produto %}
+      <a class="btn btn-sm btn-outline-secondary"
+         href="{% url 'admin:conteudos_produto_changelist' %}">{% translate "Cadastro no admin" %}</a>
+    {% endif %}
+  </div>
+  {% translate "Buscar pelo produto ou pelo produtor" as placeholder %}
+  {% include "core/equipe/_busca.html" with placeholder=placeholder %}
+  {% if produtos %}
+    <div class="table-responsive mb-4">
+      <table class="table align-middle">
+        <thead>
+          <tr>
+            <th>{% translate "Produto" %}</th>
+            <th>{% translate "Produtor" %}</th>
+            <th class="text-end">{% translate "Preço" %}</th>
+            <th>{% translate "Situação" %}</th>
+            <th>{% translate "Ações" %}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for produto in produtos %}
+            <tr>
+              <td>
+                {{ produto.nome }}
+                <div class="text-muted small">{{ produto.get_tipo_display }}</div>
+              </td>
+              <td class="text-break">{{ produto.produtor }}</td>
+              <td class="text-end text-nowrap">R$ {{ produto.preco|floatformat:"2g" }}</td>
+              <td>
+                {% if produto.suspenso %}
+                  <span class="badge text-bg-danger">{% translate "Suspenso" %}</span>
+                {% elif produto.publicado %}
+                  <span class="badge text-bg-success">{% translate "Publicado" %}</span>
+                {% else %}
+                  <span class="badge text-bg-secondary">{% translate "Rascunho" %}</span>
+                {% endif %}
+              </td>
+              <td>
+                <a class="btn btn-outline-secondary btn-sm"
+                   href="{% url 'equipe:produto' produto.pk %}">{% translate "Ver" %}</a>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% include "base/_paginacao.html" %}
+  {% else %}
+    <p class="text-muted">{% translate "Nenhum produto encontrado." %}</p>
+  {% endif %}
+{% endblock content %}

@@ -1,0 +1,52 @@
+{% load i18n %}
+
+{% comment %}
+  Histórico de suspensões e reativações (usuarios.Suspensao). Recebe
+  `suspensoes` e `mostrar_alvo`.
+{% endcomment %}
+<div class="card shadow-sm mb-4">
+  <div class="card-body">
+    <h2 class="h5 mb-3">{% translate "Histórico de suspensões" %}</h2>
+    {% if suspensoes %}
+      <div class="table-responsive">
+        <table class="table table-sm align-middle mb-0">
+          <thead>
+            <tr>
+              <th>{% translate "Quando" %}</th>
+              <th>{% translate "Ação" %}</th>
+              {% if mostrar_alvo %}
+                <th>{% translate "Alvo" %}</th>
+              {% endif %}
+              <th>{% translate "Motivo" %}</th>
+              <th>{% translate "Por" %}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for registro in suspensoes %}
+              <tr>
+                <td class="text-nowrap">{{ registro.data_criacao|date:"d/m/Y H:i" }}</td>
+                <td>
+                  {% if registro.acao == "suspensao" %}
+                    <span class="badge text-bg-danger">{{ registro.get_acao_display }}</span>
+                  {% else %}
+                    <span class="badge text-bg-success">{{ registro.get_acao_display }}</span>
+                  {% endif %}
+                </td>
+                {% if mostrar_alvo %}
+                  <td>
+                    {{ registro.get_alvo_display }}
+                    {% if registro.produto %}: {{ registro.produto.nome }}{% endif %}
+                  </td>
+                {% endif %}
+                <td>{{ registro.motivo|default:"—"|linebreaksbr }}</td>
+                <td class="text-break">{{ registro.por|default:"—" }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="text-muted mb-0">{% translate "Nenhuma suspensão registrada." %}</p>
+    {% endif %}
+  </div>
+</div>

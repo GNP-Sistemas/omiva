@@ -82,9 +82,19 @@ djLint reformata o template inteiro de forma errada se um comentário
   acesso, e-mail). Nenhum caminho novo grava `pagamento.status` direto.
 - **"À venda" tem regra única**: `Produto.a_venda` /
   `ProdutoQuerySet.a_venda()` (publicado, não suspenso, preço > 0, dono
-  ativo, gateway padrão escolhido e conta de recebimento do dono nele não
-  recusada). Tudo que é público (vitrine, catálogo, busca, checkout) parte de
-  `a_venda()`.
+  ativo e não suspenso como produtor, gateway padrão escolhido e conta de
+  recebimento do dono nele não recusada). Tudo que é público (vitrine,
+  catálogo, busca, checkout) parte de `a_venda()`.
+- **Suspensão só por `usuarios.suspensoes`** (#11): suspender e reativar
+  usuário (`is_active`), produtor e produto passa por ali, que grava o
+  registro (`Suspensao`) e manda o e-mail. Os métodos `suspender`/`reativar`
+  dos models são só o passo interno, e o `is_active` não é editável no
+  admin.
+- **Painel da equipe** (`/equipe/`, `core/views_equipe.py`): toda view usa
+  `EquipeRequeridaMixin` (exige `is_staff`) com a permissão da seção em
+  `permission_required`; ação pede também a permissão própria. Seção nova
+  entra em `MENU_EQUIPE` (`core/templatetags/equipe.py`), que monta o menu
+  "Equipe" do topo e o lateral.
 - **Gateway só pela interface.** O domínio fala com o provedor por
   `obter_gateway()` e pelos tipos normalizados de
   `pagamentos/gateways/base.py`; nada de SDK do provedor fora do adaptador.

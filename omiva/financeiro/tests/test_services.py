@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import pytest
 from django.core import mail
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 from django_celery_beat.models import PeriodicTask
@@ -26,6 +27,7 @@ from omiva.financeiro.tests.factories import ContaRecebimentoFactory
 from omiva.pagamentos.gateways import ConsultaFalhou
 from omiva.pagamentos.gateways import EstornoInformado
 from omiva.pagamentos.gateways import Papel
+from omiva.pagamentos.gateways import Recebedor
 from omiva.pagamentos.gateways import Saldo
 from omiva.pagamentos.gateways import SituacaoRecebedor
 from omiva.pagamentos.gateways import StatusRepasse
@@ -647,3 +649,73 @@ class TestSimularSemJuros:
 
     def test_sem_preco(self):
         assert services.simular_sem_juros(Decimal("0"), 12) == []
+
+
+class TestConferirDivergencia:
+    def _divergencia(self):
+        return DivergenciaSaldo.objects.create(
+            conta=ContaRecebimentoFactory(),
+            saldo_gateway_centavos=100,
+            saldo_livro_centavos=200,
+        )
+
+    def test_marca_como_conferida_com_a_nota(self):
+        divergencia = self._divergencia()
+        equipe = UsuarioFactory(is_staff=True)
+
+        services.conferir_divergencia(
+            divergencia, "  Estorno em trânsito  ", por=equipe
+        )
+
+        divergencia.refresh_from_db()
+        assert divergencia.conferida_em is not None
+        assert divergencia.conferida_por == equipe
+        assert divergencia.nota == "Estorno em trânsito"
+
+    def test_nota_e_obrigatoria(self):
+        divergencia = self._divergencia()
+
+        with pytest.raises(ValidationError):
+            services.conferir_divergencia(divergencia, "  ", por=UsuarioFactory())
+
+        divergencia.refresh_from_db()
+        assert divergencia.conferida_em is None
+
+    def test_e_definitiva(self):
+        divergencia = self._divergencia()
+        services.conferir_divergencia(divergencia, "Ok", por=UsuarioFactory())
+
+        with pytest.raises(ValidationError, match="já foi conferida"):
+            services.conferir_divergencia(divergencia, "De novo", por=UsuarioFactory())
+
+
+class TestConsultarConta:
+    def test_grava_a_situacao_nova(self, monkeypatch):
+        conta = ContaRecebimentoFactory(situacao=SituacaoRecebedor.RECUSADA)
+        monkeypatch.setattr(
+            GatewayFalso,
+            "consultar_recebedor",
+            lambda self, id_recebedor: Recebedor(id_recebedor, SituacaoRecebedor.ATIVA),
+        )
+
+        assert services.consultar_conta(conta) is True
+        assert conta.situacao == SituacaoRecebedor.ATIVA
+
+    def test_sem_mudanca(self):
+        conta = ContaRecebimentoFactory(situacao=SituacaoRecebedor.RECUSADA)
+
+        assert services.consultar_conta(conta) is False
+        conta.refresh_from_db()
+        assert conta.situacao == SituacaoRecebedor.RECUSADA
+
+    def test_falha_sobe_e_sincronizar_so_loga(self, monkeypatch):
+        conta = ContaRecebimentoFactory(situacao=SituacaoRecebedor.RECUSADA)
+
+        def _falha(self, id_recebedor):
+            raise ConsultaFalhou
+
+        monkeypatch.setattr(GatewayFalso, "consultar_recebedor", _falha)
+
+        with pytest.raises(ConsultaFalhou):
+            services.consultar_conta(conta)
+        assert services.sincronizar_conta(conta) == conta
