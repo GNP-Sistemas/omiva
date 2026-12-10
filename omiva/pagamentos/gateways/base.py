@@ -575,7 +575,8 @@ class PagamentoGateway(ABC):
     @abstractmethod
     def criar_recebedor(self, usuario: "Usuario", *, chave: str) -> Recebedor:
         """Cria o recebedor do usuário no provedor, com os dados cadastrais
-        dele (`usuario.dados_cadastrais`). Idempotente por `chave`.
+        dele (`usuario.dados_cadastrais`) e, na pessoa física, o nome da
+        conta (`usuario.nome_completo`, #30). Idempotente por `chave`.
 
         Deve levantar `RecebedorFalhou` se o provedor recusar/falhar.
         """

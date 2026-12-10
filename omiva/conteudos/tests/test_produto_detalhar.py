@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 from http import HTTPStatus
 
@@ -15,6 +16,8 @@ from omiva.conteudos.tests.factories import EbookFactory
 from omiva.conteudos.tests.factories import ModuloFactory
 from omiva.conteudos.tests.factories import ProdutoFactory
 from omiva.conteudos.tests.factories import ProdutoUsuarioFactory
+from omiva.usuarios.models import DadosCadastrais
+from omiva.usuarios.tests.factories import DadosCadastraisFactory
 from omiva.usuarios.tests.factories import UsuarioFactory
 
 pytestmark = pytest.mark.django_db
@@ -106,6 +109,38 @@ class TestVisibilidade:
         conteudo = response.content.decode()
         assert "Você já possui este curso" in conteudo
         assert "Suspenso" in conteudo
+
+
+class TestPor:
+    """#30: o "Por" usa `Produtor.nome_publico` e nunca sai vazio."""
+
+    def test_pessoa_fisica_mostra_o_nome_completo(self, client):
+        produto = ProdutoFactory(produtor__usuario__nome_completo="Ana Souza")
+
+        assert "Por Ana Souza" in _detalhar(client, produto).text
+
+    def test_pessoa_juridica_mostra_o_nome_fantasia(self, client):
+        produto = ProdutoFactory(produtor__usuario__nome_completo="Ana Souza")
+        DadosCadastraisFactory(
+            usuario=produto.produtor.usuario,
+            tipo_pessoa=DadosCadastrais.TipoPessoa.JURIDICA,
+            documento="11222333000181",
+            razao_social="Ana Cursos LTDA",
+            nome_fantasia="Ana Cursos",
+        )
+
+        html = _detalhar(client, produto).text
+
+        assert "Por Ana Cursos" in html
+        assert "Ana Souza" not in html
+
+    def test_sem_nome_a_linha_some(self, client):
+        produto = ProdutoFactory(produtor__usuario__nome_completo="")
+
+        html = _detalhar(client, produto).text
+
+        assert not re.search(r'<p class="text-muted small">\s*Por\b', html)
+        assert produto.produtor.usuario.email not in html
 
 
 class TestCurso:

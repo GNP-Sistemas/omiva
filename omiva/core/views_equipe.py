@@ -158,7 +158,7 @@ class UsuarioListarView(EquipeRequeridaMixin, _BuscaMixin, ListView):
         )
         if self.busca:
             usuarios = usuarios.filter(
-                Q(nome__icontains=self.busca) | Q(email__icontains=self.busca)
+                Q(nome_completo__icontains=self.busca) | Q(email__icontains=self.busca)
             )
         if self.so_suspensos:
             usuarios = usuarios.filter(is_active=False)
@@ -209,7 +209,7 @@ class ProdutorListarView(EquipeRequeridaMixin, _BuscaMixin, ListView):
         )
         if self.busca:
             produtores = produtores.filter(
-                Q(usuario__nome__icontains=self.busca)
+                Q(usuario__nome_completo__icontains=self.busca)
                 | Q(usuario__email__icontains=self.busca)
             )
         if self.so_suspensos:
@@ -231,7 +231,7 @@ class ProdutoListarView(EquipeRequeridaMixin, _BuscaMixin, ListView):
         if self.busca:
             produtos = produtos.filter(
                 Q(nome__unaccent__icontains=self.busca)
-                | Q(produtor__usuario__nome__icontains=self.busca)
+                | Q(produtor__usuario__nome_completo__icontains=self.busca)
                 | Q(produtor__usuario__email__icontains=self.busca)
             )
         if self.so_suspensos:

@@ -90,6 +90,6 @@ class AfiliacaoDecidirView(ProdutorRequeridoMixin, View):
         except services.AfiliacaoNaoPermitida as erro:
             messages.error(request, str(erro))
         else:
-            nome = afiliacao.usuario.nome or afiliacao.usuario.email
+            nome = afiliacao.usuario.nome_completo or afiliacao.usuario.email
             messages.success(request, _MENSAGENS[self.status].format(afiliado=nome))
         return redirect("produtor_afiliados:produto", pk=afiliacao.produto_id)

@@ -25,7 +25,7 @@
         <tbody>
           {% for usuario in usuarios %}
             <tr>
-              <td>{{ usuario.nome|default:"—" }}</td>
+              <td>{{ usuario.nome_completo|default:"—" }}</td>
               <td class="text-break">{{ usuario.email }}</td>
               <td>{{ usuario.date_joined|date:"d/m/Y" }}</td>
               <td>

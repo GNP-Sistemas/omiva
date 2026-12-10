@@ -25,7 +25,7 @@
           {% for conta in contas %}
             <tr>
               <td>
-                {{ conta.usuario.nome|default:"—" }}
+                {{ conta.usuario.nome_completo|default:"—" }}
                 <div class="text-muted small text-break">{{ conta.usuario.email }}</div>
               </td>
               <td>

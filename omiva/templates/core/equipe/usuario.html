@@ -3,7 +3,7 @@
 {% load i18n %}
 
 {% block title %}
-  {{ usuario.nome|default:usuario.email }}
+  {{ usuario.nome_completo|default:usuario.email }}
 {% endblock title %}
 {% block content %}
   <a class="d-inline-block mb-3" href="{% url 'equipe:usuarios' %}"><i class="bi bi-arrow-left me-1"></i>{% translate "Voltar para usuários" %}</a>

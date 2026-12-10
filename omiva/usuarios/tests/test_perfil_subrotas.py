@@ -172,12 +172,14 @@ class TestRedirectsDasUrlsAntigas:
 
 class TestFluxos:
     def test_editar_nome_volta_para_editar(self, logado, aluno):
-        response = logado.post(reverse("meu_perfil_editar"), {"nome": "Novo Nome"})
+        response = logado.post(
+            reverse("meu_perfil_editar"), {"nome_completo": "Novo Nome"}
+        )
 
         aluno.refresh_from_db()
         assert response.status_code == HTTPStatus.FOUND
         assert response.url == "/meu-perfil/editar/"
-        assert aluno.nome == "Novo Nome"
+        assert aluno.nome_completo == "Novo Nome"
 
     def test_adicionar_email_volta_para_email(self, logado, aluno):
         response = logado.post(

@@ -2,7 +2,6 @@ from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.shortcuts import redirect
 
-from omiva.usuarios.models import DadosCadastrais
 from omiva.usuarios.models import Produtor
 
 
@@ -34,11 +33,7 @@ class RecebedorRequeridoMixin(LoginRequiredMixin):
     def dispatch(self, request, *args, **kwargs):
         if not request.user.is_authenticated:
             return self.handle_no_permission()
-        recebedor = (
-            DadosCadastrais.objects.filter(usuario=request.user).exists()
-            or Produtor.objects.filter(usuario=request.user).exists()
-        )
-        if not recebedor:
+        if not request.user.eh_recebedor:
             messages.info(
                 request,
                 "Informe seus dados de recebimento para receber pelas vendas.",

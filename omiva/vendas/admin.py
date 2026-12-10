@@ -68,7 +68,11 @@ class CupomAdmin(admin.ModelAdmin):
         "ativo",
     ]
     list_filter = ["ativo", "tipo"]
-    search_fields = ["codigo", "produtor__usuario__nome", "produtor__usuario__email"]
+    search_fields = [
+        "codigo",
+        "produtor__usuario__nome_completo",
+        "produtor__usuario__email",
+    ]
     autocomplete_fields = ["produtor", "produtos"]
     ordering = ["-data_criacao"]
 
@@ -83,7 +87,7 @@ class PedidoAdmin(admin.ModelAdmin):
         "data_atualizacao",
         "cancelado_em",
     ]
-    search_fields = ["usuario__nome", "usuario__email", "afiliacao__codigo"]
+    search_fields = ["usuario__nome_completo", "usuario__email", "afiliacao__codigo"]
     ordering = ["-data_criacao"]
     # A afiliação é congelada no checkout (#10): o admin só mostra.
     readonly_fields = ["preco", "cancelado_em", "afiliacao", "comissao_afiliado"]
@@ -93,7 +97,7 @@ class PedidoAdmin(admin.ModelAdmin):
 @admin.register(PedidoItem)
 class PedidoItemAdmin(admin.ModelAdmin):
     list_display = ["pedido", "produto", "preco", "data_criacao", "data_atualizacao"]
-    search_fields = ["pedido__id", "pedido__usuario__nome"]
+    search_fields = ["pedido__id", "pedido__usuario__nome_completo"]
     ordering = ["-data_criacao"]
 
 

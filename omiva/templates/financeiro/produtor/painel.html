@@ -164,7 +164,7 @@
               </td>
               <td>
                 {% if venda.rateio.afiliado %}
-                  {{ venda.rateio.afiliado.nome|default:venda.rateio.afiliado.email }}
+                  {{ venda.rateio.afiliado.nome_completo|default:venda.rateio.afiliado.email }}
                   <div class="small text-muted">{{ venda.rateio.afiliado_centavos|reais }}</div>
                 {% else %}
                   <span class="text-muted">—</span>

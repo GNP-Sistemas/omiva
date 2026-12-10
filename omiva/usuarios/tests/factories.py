@@ -15,7 +15,7 @@ from omiva.usuarios.models import Usuario
 
 class UsuarioFactory(DjangoModelFactory[Usuario]):
     email = Faker("email")
-    nome = Faker("name")
+    nome_completo = Faker("name")
 
     @post_generation
     def password(self: Usuario, create: bool, extracted: str | None, **kwargs):  # noqa: FBT001
@@ -46,7 +46,6 @@ class DadosCadastraisFactory(DjangoModelFactory[DadosCadastrais]):
     tipo_pessoa = DadosCadastrais.TipoPessoa.FISICA
     documento = "52998224725"
     telefone = "11987654321"
-    nome_completo = Faker("name")
     data_nascimento = date(1990, 5, 20)
     renda_mensal = Decimal("5000.00")
     ocupacao = "Professora"

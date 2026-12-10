@@ -5,9 +5,11 @@ from django.core.exceptions import ValidationError
 
 from omiva.usuarios.validadores import cnpj_valido
 from omiva.usuarios.validadores import cpf_valido
+from omiva.usuarios.validadores import nome_completo_valido
 from omiva.usuarios.validadores import normalizar_documento
 from omiva.usuarios.validadores import validar_cnpj
 from omiva.usuarios.validadores import validar_cpf
+from omiva.usuarios.validadores import validar_nome_completo
 
 
 class TestNormalizarDocumento:
@@ -77,3 +79,25 @@ class TestCnpj:
     def test_validar_levanta_erro(self):
         with pytest.raises(ValidationError):
             validar_cnpj("11222333000182")
+
+
+class TestNomeCompleto:
+    """#30: nome e sobrenome, cada palavra com uma letra ao menos, sem
+    números."""
+
+    @pytest.mark.parametrize(
+        "nome",
+        ["Ana Souza", "  ana   souza ", "Ana S", "Maria da Silva", "João D'Ávila"],
+    )
+    def test_validos(self, nome):
+        assert nome_completo_valido(nome)
+        validar_nome_completo(nome)
+
+    @pytest.mark.parametrize(
+        "nome", ["", "   ", "Ana", "Ana 2", "Ana Souza 3º", "Ana -", "R2 D2"]
+    )
+    def test_invalidos(self, nome):
+        assert not nome_completo_valido(nome)
+        with pytest.raises(ValidationError) as erro:
+            validar_nome_completo(nome)
+        assert erro.value.code == "nome_completo_invalido"

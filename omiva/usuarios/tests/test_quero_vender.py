@@ -54,6 +54,7 @@ DADOS_PF = {
 }
 DADOS_PJ = {
     "tipo_pessoa": "PJ",
+    "nome_completo": "Maria da Silva",
     "cnpj": CNPJ,
     "razao_social": "Maria Cursos LTDA",
     "nome_fantasia": "Maria Cursos",
@@ -313,6 +314,69 @@ class TestFormSocioAdministrador:
         assert "required" not in str(SocioAdministradorForm()["nome"])
 
 
+class TestNomeCompleto:
+    """#30: o nome é o da conta, exigido na pessoa física e na jurídica."""
+
+    @pytest.mark.parametrize("dados", [DADOS_PF, DADOS_PJ], ids=["PF", "PJ"])
+    def test_obrigatorio_nos_dois_tipos(self, dados):
+        form = DadosCadastraisForm({**dados, "nome_completo": ""})
+
+        assert not form.is_valid()
+        assert "nome_completo" in form.errors
+
+    def test_exige_nome_e_sobrenome(self):
+        form = DadosCadastraisForm({**DADOS_PF, "nome_completo": "Maria"})
+
+        assert not form.is_valid()
+        assert form.errors["nome_completo"] == [
+            "Informe o nome completo, com nome e sobrenome."
+        ]
+
+    def test_vem_preenchido_com_o_nome_da_conta(self, logado, verificado):
+        verificado.nome_completo = "Ana Souza"
+        verificado.save()
+
+        response = logado.get(URL)
+
+        assert response.context["form"]["nome_completo"].value() == "Ana Souza"
+
+    def test_fica_antes_do_tipo_de_pessoa(self, logado):
+        html = logado.get(URL).text
+
+        assert html.index('name="nome_completo"') < html.index('name="tipo_pessoa"')
+
+    def test_ativar_pj_grava_o_nome_na_conta(self, logado, verificado):
+        logado.post(
+            URL,
+            {
+                **DADOS_PJ,
+                **com_prefixo(DADOS_SOCIO),
+                "nome_completo": "  Ana   Souza ",
+            },
+        )
+
+        verificado.refresh_from_db()
+        assert verificado.eh_produtor
+        assert verificado.nome_completo == "Ana Souza"
+
+    def test_dados_de_recebimento_grava_o_nome_na_conta(self, logado, verificado):
+        logado.post(
+            "/meu-perfil/recebimento/", {**DADOS_PF, "nome_completo": "Ana Souza"}
+        )
+
+        verificado.refresh_from_db()
+        assert verificado.nome_completo == "Ana Souza"
+
+    def test_form_invalido_nao_troca_o_nome(self, logado, verificado):
+        verificado.nome_completo = "Ana Souza"
+        verificado.save()
+
+        logado.post(URL, {**DADOS_PF, "nome_completo": "Outra Pessoa", "cpf": "123"})
+
+        verificado.refresh_from_db()
+        assert verificado.nome_completo == "Ana Souza"
+
+
 class TestAcesso:
     def test_anonimo_vai_para_o_login(self, client):
         response = client.get(URL)
@@ -476,7 +540,6 @@ class TestEditar:
         logado.post(URL, {**DADOS_PJ, **com_prefixo(DADOS_SOCIO)})
         dados = DadosCadastrais.objects.get(usuario=produtor)
         assert dados.pessoa_juridica
-        assert dados.nome_completo == ""
         assert dados.data_nascimento is None
         assert SocioAdministrador.objects.filter(dados_cadastrais=dados).exists()
 
