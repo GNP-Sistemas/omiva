@@ -19,6 +19,17 @@
       </div>
     </aside>
     <div class="col-lg-9">
+      {% if request.user.produtor.suspenso %}
+        <div class="alert alert-warning" role="alert">
+          <p class="fw-semibold mb-1">{% translate "Suas vendas estão suspensas pela equipe." %}</p>
+          <p class="mb-1">
+            {% translate "Seus produtos estão fora da venda e você não pode publicar. Você continua comprando e sacando o saldo." %}
+          </p>
+          <p class="mb-0">
+            <span class="fw-semibold">{% translate "Motivo" %}:</span> {{ request.user.produtor.motivo_suspensao|linebreaksbr }}
+          </p>
+        </div>
+      {% endif %}
       {% block content %}
       {% endblock content %}
     </div>

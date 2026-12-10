@@ -1,0 +1,63 @@
+{% extends "core/equipe/base.html" %}
+
+{% load i18n %}
+
+{% block title %}
+  {% translate "Contas recusadas" %}
+{% endblock title %}
+{% block content %}
+  <h1 class="h3 mb-2">{% translate "Contas recusadas" %}</h1>
+  <p class="text-muted">
+    {% translate "Recebedores que o gateway recusou na verificação de identidade. Os produtos de quem tem a conta recusada saem da venda. Se o gateway reviu a análise, consulte de novo para atualizar a situação." %}
+  </p>
+  {% if contas %}
+    <div class="table-responsive mb-4">
+      <table class="table align-middle">
+        <thead>
+          <tr>
+            <th>{% translate "Recebedor" %}</th>
+            <th>{% translate "Gateway" %}</th>
+            <th>{% translate "Atualizada em" %}</th>
+            <th>{% translate "Ações" %}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for conta in contas %}
+            <tr>
+              <td>
+                {{ conta.usuario.nome|default:"—" }}
+                <div class="text-muted small text-break">{{ conta.usuario.email }}</div>
+              </td>
+              <td>
+                {{ conta.provedor }}
+                <div class="text-muted small text-break">{{ conta.id_externo }}</div>
+              </td>
+              <td class="text-nowrap">{{ conta.data_atualizacao|date:"d/m/Y H:i" }}</td>
+              <td>
+                <div class="d-flex flex-wrap gap-1">
+                  {% if perms.financeiro.sincronizar_conta %}
+                    <form method="post"
+                          action="{% url 'equipe:conta_consultar' conta.pk %}"
+                          data-desabilitar-ao-enviar>
+                      {% csrf_token %}
+                      <button type="submit" class="btn btn-outline-primary btn-sm">
+                        <i class="bi bi-arrow-repeat me-1"></i>{% translate "Consultar o gateway de novo" %}
+                      </button>
+                    </form>
+                  {% endif %}
+                  {% if perms.usuarios.view_usuario %}
+                    <a class="btn btn-outline-secondary btn-sm"
+                       href="{% url 'equipe:usuario' conta.usuario_id %}">{% translate "Ver perfil" %}</a>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% include "base/_paginacao.html" %}
+  {% else %}
+    <p class="text-muted">{% translate "Nenhuma conta recusada." %}</p>
+  {% endif %}
+{% endblock content %}

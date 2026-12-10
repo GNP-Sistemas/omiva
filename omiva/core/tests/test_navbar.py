@@ -10,7 +10,13 @@ from omiva.usuarios.tests.factories import UsuarioFactory
 
 pytestmark = pytest.mark.django_db
 
-PRODUTOS_NO_ADMIN = "admin:conteudos_produto_changelist"
+SECOES_DA_EQUIPE = {
+    "view_usuario": "equipe:usuarios",
+    "view_produtor": "equipe:produtores",
+    "view_produto": "equipe:produtos",
+    "view_divergenciasaldo": "equipe:divergencias",
+    "view_contarecebimento": "equipe:contas_recusadas",
+}
 AREA_DO_PRODUTOR = "produtor_painel:painel"
 
 
@@ -18,12 +24,49 @@ def _href(nome_url):
     return f'href="{reverse(nome_url)}"'
 
 
-class TestNavbarCadastros:
-    def test_staff_sem_permissao_nao_ve_menu_cadastros(self, client):
+def _com_permissoes(usuario, *codenames):
+    usuario.user_permissions.add(*Permission.objects.filter(codename__in=codenames))
+    return usuario
+
+
+class TestNavbarEquipe:
+    """O menu "Cadastros" virou "Equipe" (#11): aparece para quem é da
+    equipe, com as seções que as permissões dele abrem."""
+
+    def test_usuario_comum_nao_ve_o_menu(self, client):
+        client.force_login(UsuarioFactory())
+
+        conteudo = client.get(reverse("paginas:home")).content.decode()
+
+        assert ">Equipe<" not in conteudo
+        assert _href("equipe:painel") not in conteudo
+
+    def test_staff_sem_permissao_ve_so_o_painel(self, client):
         client.force_login(UsuarioFactory(is_staff=True))
 
         conteudo = client.get(reverse("paginas:home")).content.decode()
 
+        assert ">Equipe<" in conteudo
+        assert _href("equipe:painel") in conteudo
+        for rota in SECOES_DA_EQUIPE.values():
+            assert _href(rota) not in conteudo
+
+    def test_cada_secao_aparece_com_a_permissao_dela(self, client):
+        staff = _com_permissoes(UsuarioFactory(is_staff=True), "view_produto")
+        client.force_login(staff)
+
+        conteudo = client.get(reverse("paginas:home")).content.decode()
+
+        assert _href("equipe:produtos") in conteudo
+        assert _href("equipe:usuarios") not in conteudo
+
+    def test_superusuario_ve_todas_as_secoes(self, client):
+        client.force_login(UsuarioFactory(is_staff=True, is_superuser=True))
+
+        conteudo = client.get(reverse("paginas:home")).content.decode()
+
+        for rota in SECOES_DA_EQUIPE.values():
+            assert _href(rota) in conteudo
         assert "Cadastros" not in conteudo
 
     def test_cupons_nao_estao_no_menu_da_staff(self, client):
@@ -32,36 +75,7 @@ class TestNavbarCadastros:
 
         conteudo = client.get(reverse("paginas:home")).content.decode()
 
-        assert "Cadastros" in conteudo
         assert _href("admin:vendas_cupom_changelist") not in conteudo
-
-    def test_usuario_comum_nao_ve_menu_cadastros(self, client):
-        client.force_login(UsuarioFactory())
-
-        conteudo = client.get(reverse("paginas:home")).content.decode()
-
-        assert "Cadastros" not in conteudo
-        assert _href(PRODUTOS_NO_ADMIN) not in conteudo
-
-    def test_produtos_levam_ao_admin_para_staff_com_permissao(self, client):
-        staff = UsuarioFactory(is_staff=True)
-        staff.user_permissions.add(
-            Permission.objects.get(
-                codename="view_produto", content_type__app_label="conteudos"
-            )
-        )
-        client.force_login(staff)
-
-        conteudo = client.get(reverse("paginas:home")).content.decode()
-
-        assert _href(PRODUTOS_NO_ADMIN) in conteudo
-
-    def test_staff_sem_permissao_nao_ve_produtos(self, client):
-        client.force_login(UsuarioFactory(is_staff=True))
-
-        conteudo = client.get(reverse("paginas:home")).content.decode()
-
-        assert _href(PRODUTOS_NO_ADMIN) not in conteudo
 
 
 class TestNavbarAreaDoProdutor:

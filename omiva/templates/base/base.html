@@ -1,4 +1,4 @@
-{% load static i18n %}
+{% load static i18n equipe %}
 
 <!DOCTYPE html>
 {% get_current_language as LANGUAGE_CODE %}
@@ -73,27 +73,20 @@
                   <a class="nav-link" href="{% url 'paginas:catalogo' %}">{% translate 'Catálogo' %}</a>
                 </li>
                 {% if request.user.is_authenticated %}
-                  {% if request.user.is_staff and perms.conteudos.view_produto or request.user.is_staff and perms.usuarios.view_usuario %}
+                  {% if request.user.is_staff %}
+                    {% itens_equipe as itens_do_menu_equipe %}
                     <li class="nav-item dropdown">
                       <a class="nav-link dropdown-toggle"
                          href="#"
                          role="button"
                          data-bs-toggle="dropdown"
-                         aria-expanded="false">Cadastros</a>
+                         aria-expanded="false">{% translate "Equipe" %}</a>
                       <ul class="dropdown-menu">
-                        {% if perms.conteudos.view_produto %}
-                          <li><a class="dropdown-item"
-   href="{% url 'admin:conteudos_produto_changelist' %}">{% translate 'Produtos' %}</a></li>
-                        {% endif %}
-                        {% if perms.usuarios.view_usuario %}
-                          {% if perms.conteudos.view_produto %}
-                            <li>
-                              <hr class="dropdown-divider" />
-                            </li>
-                          {% endif %}
-                          <li><a class="dropdown-item"
-   href="{% url 'usuarios:usuario_listar_admin' %}">{% translate 'Usuários' %}</a></li>
-                        {% endif %}
+                        {% for item in itens_do_menu_equipe %}
+                          <li>
+                            <a class="dropdown-item" href="{{ item.url }}"><i class="bi {{ item.icone }} me-2"></i>{{ item.rotulo }}</a>
+                          </li>
+                        {% endfor %}
                       </ul>
                     </li>
                   {% endif %}

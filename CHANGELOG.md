@@ -30,7 +30,11 @@ passou a ser do produto (7 dias nos produtos e pedidos que já existem). A
 afiliação (#10) traz o app `afiliados` (com a `0001`) e migrations em
 `conteudos` e `vendas`, só com campos novos (os produtos que já existem ficam
 com a afiliação fechada); os recebimentos mudam de `/produtor/recebimentos/`
-para `/recebimentos/`, e o endereço antigo redireciona.
+para `/recebimentos/`, e o endereço antigo redireciona. O painel da equipe
+(#11) traz migrations em `usuarios`, `conteudos` e `financeiro`, só com
+campos, modelo e permissões novos; quem já é da equipe precisa receber as
+permissões novas (`suspender_*`, `conferir_divergencia`, `sincronizar_conta`)
+no admin, por usuário ou grupo.
 
 ### Adicionado
 
@@ -182,8 +186,37 @@ para `/recebimentos/`, e o endereço antigo redireciona.
   por parcela, já descontados os estornos, e cada dia tem "Contestar", que
   manda um e-mail ao contato da plataforma. Os contratos sobre os recebíveis
   (cessões e gravames) ficam para o adaptador do gateway (#8).
+- Painel da equipe em `/equipe/` (#11), sem passar pelo Django admin:
+  vendas, faturamento, receita da plataforma, reembolsos e contestações e
+  cadastros novos de hoje e do mês, saques em processamento, e as listas de
+  usuários, produtores, produtos, divergências de saldo e contas recusadas
+  no gateway. Cada seção aparece para quem tem a permissão de ver o modelo
+  dela; o painel exige `is_staff`.
+- Suspensão e reativação pela equipe (#11), com motivo obrigatório na
+  suspensão, registro de auditoria (`Suspensao`, só leitura no admin) e
+  e-mail com o motivo a quem foi atingido. O usuário suspenso não entra (a
+  sessão aberta cai), os produtos dele saem da venda e os links de afiliado
+  param de atribuir vendas; as vendas fechadas continuam no saldo. O
+  produtor suspenso continua entrando, comprando e sacando, mas os produtos
+  saem da venda e ele não publica (cria e edita rascunhos), com um aviso na
+  área do produtor. Ninguém suspende a si mesmo nem um superusuário, e só um
+  superusuário suspende alguém da equipe. Cada alvo tem a sua permissão
+  (`suspender_usuario`, `suspender_produtor`, `suspender_produto`).
+- Conferência das divergências de saldo (#11): a equipe marca cada uma
+  como conferida, com uma nota, e a conferência é definitiva. As contas
+  recusadas têm "Consultar o gateway de novo".
 
 ### Alterado
+
+- O menu "Cadastros" virou "Equipe" (#11), com as seções do painel que a
+  permissão de cada um abre. A lista e o perfil de usuários da equipe
+  mudaram de `/usuarios/listar/` e `/usuarios/<id>/` para
+  `/equipe/usuarios/`, e os endereços antigos redirecionam.
+- `a_venda()` passa a exigir também o produtor não suspenso (#11).
+- As ações "Suspender" e "Reativar" de produto no Django admin passam pelo
+  mesmo registro e e-mail do painel da equipe, e o `is_active` do usuário
+  fica só para leitura no admin (#11): toda suspensão tem motivo e
+  registro.
 
 - A interface do gateway passa os dados do comprador na cobrança
   (`criar_cobranca(..., comprador=Comprador(...))`), e o gateway falso recusa a

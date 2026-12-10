@@ -1,0 +1,85 @@
+{% extends "core/equipe/base.html" %}
+
+{% load i18n dinheiro %}
+
+{% block title %}
+  {% translate "Painel da equipe" %}
+{% endblock title %}
+{% block content %}
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <h1 class="h3 mb-0">{% translate "Painel da equipe" %}</h1>
+    {% if request.user.is_superuser %}
+      <a class="btn btn-sm btn-outline-secondary"
+         href="{% url 'core:configuracoes' %}?aba=pagamentos"><i class="bi bi-percent me-1"></i>{% translate "Taxas da plataforma" %}</a>
+    {% endif %}
+  </div>
+  {% for titulo, numeros in indicadores %}
+    <h2 class="h5 mb-3">{{ titulo }}</h2>
+    <div class="row g-3 mb-4">
+      <div class="col-6 col-xl-3">
+        <div class="card shadow-sm h-100 painel-indicador">
+          <div class="card-body">
+            <div class="text-muted small">{% translate "Vendas" %}</div>
+            <div class="valor">{{ numeros.vendas }}</div>
+            <div class="text-muted small">
+              {% blocktranslate with valor=numeros.faturamento_centavos|reais %}{{ valor }} faturados{% endblocktranslate %}
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-xl-3">
+        <div class="card shadow-sm h-100 painel-indicador">
+          <div class="card-body">
+            <div class="text-muted small">{% translate "Receita da plataforma" %}</div>
+            <div class="valor">{{ numeros.receita_plataforma_centavos|reais }}</div>
+            <div class="text-muted small">{% translate "Taxa e juros das vendas" %}</div>
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-xl-3">
+        <div class="card shadow-sm h-100 painel-indicador">
+          <div class="card-body">
+            <div class="text-muted small">{% translate "Reembolsos e contestações" %}</div>
+            <div class="valor">{{ numeros.revertidas }}</div>
+            <div class="text-muted small">
+              {% blocktranslate with valor=numeros.revertido_centavos|reais %}{{ valor }} em vendas{% endblocktranslate %}
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-xl-3">
+        <div class="card shadow-sm h-100 painel-indicador">
+          <div class="card-body">
+            <div class="text-muted small">{% translate "Cadastros novos" %}</div>
+            <div class="valor">{{ numeros.novos_usuarios }}</div>
+            <div class="text-muted small">
+              {% blocktranslate count produtores=numeros.novos_produtores %}{{ produtores }} produtor{% plural %}{{ produtores }} produtores{% endblocktranslate %}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  {% endfor %}
+  {% if repasses %}
+    <p class="text-muted">
+      {% blocktranslate with valor=repasses.centavos|reais count quantos=repasses.quantos %}{{ quantos }} saque em processamento no gateway ({{ valor }}).{% plural %}{{ quantos }} saques em processamento no gateway ({{ valor }}).{% endblocktranslate %}
+    </p>
+  {% endif %}
+  {% if pendencias %}
+    <h2 class="h5 mb-3">{% translate "Acompanhamento" %}</h2>
+    <div class="list-group shadow-sm mb-4">
+      {% for rotulo, quantos, url in pendencias %}
+        <a class="list-group-item list-group-item-action d-flex justify-content-between align-items-center"
+           href="{{ url }}">
+          {{ rotulo }}
+          <span class="badge {% if quantos %}text-bg-warning{% else %}text-bg-light{% endif %} rounded-pill">{{ quantos }}</span>
+        </a>
+      {% endfor %}
+    </div>
+  {% endif %}
+  {% if not indicadores and not pendencias %}
+    <p class="text-muted">
+      {% translate "Você ainda não tem permissão para nenhuma seção do painel. Peça a um superusuário." %}
+    </p>
+  {% endif %}
+{% endblock content %}

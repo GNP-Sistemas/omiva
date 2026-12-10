@@ -1,0 +1,72 @@
+{% extends "core/equipe/base.html" %}
+
+{% load i18n dinheiro %}
+
+{% block title %}
+  {% translate "Divergências de saldo" %}
+{% endblock title %}
+{% block content %}
+  <h1 class="h3 mb-2">{% translate "Divergências de saldo" %}</h1>
+  <p class="text-muted">
+    {% translate "A conferência diária compara o saldo de cada conta no gateway (disponível + a liberar) com o do livro-razão. Confira no gateway antes do próximo repasse e marque como conferida." %}
+  </p>
+  <ul class="nav nav-pills mb-3">
+    <li class="nav-item">
+      <a class="nav-link{% if not todas %} active{% endif %}"
+         href="{% url 'equipe:divergencias' %}">{% translate "A conferir" %}</a>
+    </li>
+    <li class="nav-item">
+      <a class="nav-link{% if todas %} active{% endif %}"
+         href="{% url 'equipe:divergencias' %}?todas=1">{% translate "Todas" %}</a>
+    </li>
+  </ul>
+  {% if divergencias %}
+    <div class="table-responsive mb-4">
+      <table class="table align-middle">
+        <thead>
+          <tr>
+            <th>{% translate "Achada em" %}</th>
+            <th>{% translate "Conta" %}</th>
+            <th class="text-end">{% translate "Gateway" %}</th>
+            <th class="text-end">{% translate "Livro-razão" %}</th>
+            <th class="text-end">{% translate "Diferença" %}</th>
+            <th>{% translate "Conferência" %}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for divergencia in divergencias %}
+            <tr>
+              <td class="text-nowrap">{{ divergencia.data_criacao|date:"d/m/Y H:i" }}</td>
+              <td>
+                <span class="text-break">{{ divergencia.conta.usuario.email }}</span>
+                <div class="text-muted small">{{ divergencia.conta.provedor }} · {{ divergencia.conta.id_externo }}</div>
+              </td>
+              <td class="text-end text-nowrap">{{ divergencia.saldo_gateway_centavos|reais }}</td>
+              <td class="text-end text-nowrap">{{ divergencia.saldo_livro_centavos|reais }}</td>
+              <td class="text-end text-nowrap fw-semibold">{{ divergencia.diferenca_centavos|reais }}</td>
+              <td>
+                {% if divergencia.conferida_em %}
+                  <span class="badge text-bg-success">{% translate "Conferida" %}</span>
+                  <div class="small text-muted">
+                    {{ divergencia.conferida_em|date:"d/m/Y H:i" }} · {{ divergencia.conferida_por|default:"—" }}
+                  </div>
+                  <div class="small">{{ divergencia.nota|linebreaksbr }}</div>
+                {% elif perms.financeiro.conferir_divergencia %}
+                  <a class="btn btn-outline-primary btn-sm"
+                     href="{% url 'equipe:divergencia_conferir' divergencia.pk %}">{% translate "Conferir" %}</a>
+                {% else %}
+                  <span class="badge text-bg-warning">{% translate "A conferir" %}</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% include "base/_paginacao.html" %}
+  {% elif todas %}
+    <p class="text-muted">{% translate "Nenhuma divergência registrada." %}</p>
+  {% else %}
+    <p class="text-muted">{% translate "Nenhuma divergência a conferir." %}</p>
+  {% endif %}
+{% endblock content %}

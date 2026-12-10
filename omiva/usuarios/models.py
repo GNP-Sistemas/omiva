@@ -1,7 +1,10 @@
 from typing import ClassVar
 
 from django.contrib.auth.models import AbstractUser
+from django.core.exceptions import ValidationError
 from django.db import models
+from django.db.models import Q
+from django.utils import timezone
 from django.db.models import CharField
 from django.db.models import EmailField
 from django.utils.translation import gettext_lazy as _
@@ -39,6 +42,12 @@ class Usuario(AbstractUser):
     REQUIRED_FIELDS = []
 
     objects: ClassVar[UserManager] = UserManager()
+
+    class Meta(AbstractUser.Meta):
+        permissions = [
+            # Suspender e reativar pelo painel da equipe (usuarios.suspensoes).
+            ("suspender_usuario", "Pode suspender e reativar usuário"),
+        ]
 
     @property
     def iniciais(self) -> str:
@@ -202,11 +211,22 @@ class SocioAdministrador(Endereco):
 
 class Produtor(models.Model):
     """Papel de produtor: o usuário que vende. Ativado pelo próprio usuário em
-    "Quero vender", sem aprovação, junto com os `DadosCadastrais`. A
-    suspensão fica para o painel da staff (#11)."""
+    "Quero vender", sem aprovação, junto com os `DadosCadastrais`.
+
+    Suspenso pela equipe (#11), ele entra, compra, vê a área do produtor e
+    saca o saldo, mas os produtos dele saem da venda e ele não publica.
+    Suspender e reativar só por `usuarios.suspensoes`, que registra e avisa.
+    """
 
     usuario = models.OneToOneField(
         Usuario, on_delete=models.CASCADE, related_name="produtor"
+    )
+    suspenso = models.BooleanField(default=False, editable=False)
+    motivo_suspensao = models.TextField(
+        blank=True, editable=False, verbose_name="Motivo da suspensão"
+    )
+    suspenso_em = models.DateTimeField(
+        null=True, blank=True, editable=False, verbose_name="Suspenso em"
     )
     data_criacao = models.DateTimeField(auto_now_add=True)
     data_atualizacao = models.DateTimeField(auto_now=True)
@@ -214,6 +234,112 @@ class Produtor(models.Model):
     class Meta:
         verbose_name = _("produtor")
         verbose_name_plural = _("produtores")
+        permissions = [
+            ("suspender_produtor", "Pode suspender e reativar produtor"),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(suspenso=False, suspenso_em__isnull=True)
+                | Q(suspenso=True, suspenso_em__isnull=False),
+                name="usuarios_produtor_suspenso_com_data",
+            ),
+        ]
 
     def __str__(self) -> str:
         return str(self.usuario)
+
+    def suspender(self, motivo):
+        """Só o estado; quem suspende é `usuarios.suspensoes`."""
+        motivo = motivo.strip()
+        if not motivo:
+            msg = "Informe o motivo da suspensão."
+            raise ValidationError(msg)
+        self.suspenso = True
+        self.motivo_suspensao = motivo
+        self.suspenso_em = timezone.now()
+        self.save(
+            update_fields=[
+                "suspenso",
+                "motivo_suspensao",
+                "suspenso_em",
+                "data_atualizacao",
+            ]
+        )
+
+    def reativar(self):
+        self.suspenso = False
+        self.motivo_suspensao = ""
+        self.suspenso_em = None
+        self.save(
+            update_fields=[
+                "suspenso",
+                "motivo_suspensao",
+                "suspenso_em",
+                "data_atualizacao",
+            ]
+        )
+
+
+class Suspensao(models.Model):
+    """Registro de auditoria de cada suspensão e reativação feita pela
+    equipe (#11). Nunca é editado nem apagado; o estado atual fica no
+    próprio alvo (`Usuario.is_active`, `Produtor.suspenso`,
+    `Produto.suspenso`).
+
+    Attributes:
+        alvo (str): O que foi suspenso: usuário, produtor ou produto.
+        acao (str): Suspensão ou reativação.
+        usuario (Usuario): O usuário atingido (no produto, o dono dele).
+        produto (Produto): O produto, quando o alvo é um produto.
+        motivo (str): Obrigatório na suspensão, opcional na reativação.
+        por (Usuario): Quem da equipe fez.
+    """
+
+    class Alvo(models.TextChoices):
+        USUARIO = "usuario", "Usuário"
+        PRODUTOR = "produtor", "Produtor"
+        PRODUTO = "produto", "Produto"
+
+    class Acao(models.TextChoices):
+        SUSPENSAO = "suspensao", "Suspensão"
+        REATIVACAO = "reativacao", "Reativação"
+
+    alvo = models.CharField(max_length=10, choices=Alvo.choices)
+    acao = models.CharField(max_length=10, choices=Acao.choices)
+    usuario = models.ForeignKey(
+        Usuario, on_delete=models.CASCADE, related_name="suspensoes"
+    )
+    produto = models.ForeignKey(
+        "conteudos.Produto",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="suspensoes",
+    )
+    motivo = models.TextField(blank=True)
+    por = models.ForeignKey(
+        Usuario,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name="suspensoes_feitas",
+    )
+    data_criacao = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("suspensão")
+        verbose_name_plural = _("suspensões")
+        ordering = ["-data_criacao", "-pk"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(alvo="produto", produto__isnull=False)
+                | (~Q(alvo="produto") & Q(produto__isnull=True)),
+                name="usuarios_suspensao_produto_so_no_alvo_produto",
+            ),
+            models.CheckConstraint(
+                condition=~Q(acao="suspensao", motivo=""),
+                name="usuarios_suspensao_com_motivo",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.get_acao_display()} de {self.get_alvo_display().lower()}: {self.usuario}"

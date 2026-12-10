@@ -1,0 +1,73 @@
+{% extends "core/equipe/base.html" %}
+
+{% load i18n %}
+
+{% block title %}
+  {% translate "Produtores" %}
+{% endblock title %}
+{% block content %}
+  <h1 class="h3 mb-2">{% translate "Produtores" %}</h1>
+  <p class="text-muted">
+    {% translate "Com as vendas suspensas, o produtor continua entrando, comprando e sacando, mas os produtos saem da venda e ele não publica." %}
+  </p>
+  {% translate "Buscar por nome ou e-mail" as placeholder %}
+  {% include "core/equipe/_busca.html" with placeholder=placeholder %}
+  {% if produtores %}
+    <div class="table-responsive mb-4">
+      <table class="table align-middle">
+        <thead>
+          <tr>
+            <th>{% translate "Produtor" %}</th>
+            <th>{% translate "Desde" %}</th>
+            <th class="text-end">{% translate "Produtos" %}</th>
+            <th>{% translate "Situação" %}</th>
+            <th>{% translate "Ações" %}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for produtor in produtores %}
+            <tr>
+              <td>
+                {{ produtor.usuario.nome|default:"—" }}
+                <div class="text-muted small text-break">{{ produtor.usuario.email }}</div>
+              </td>
+              <td>{{ produtor.data_criacao|date:"d/m/Y" }}</td>
+              <td class="text-end">{{ produtor.quantos_produtos }}</td>
+              <td>
+                {% if produtor.suspenso %}
+                  <span class="badge text-bg-warning">{% translate "Vendas suspensas" %}</span>
+                  <div class="text-muted small">{{ produtor.motivo_suspensao|truncatechars:80 }}</div>
+                {% else %}
+                  <span class="badge text-bg-success">{% translate "Vendendo" %}</span>
+                {% endif %}
+                {% if not produtor.usuario.is_active %}
+                  <span class="badge text-bg-danger">{% translate "Conta suspensa" %}</span>
+                {% endif %}
+              </td>
+              <td>
+                <div class="d-flex flex-wrap gap-1">
+                  {% if perms.usuarios.suspender_produtor %}
+                    {% if produtor.suspenso %}
+                      <a class="btn btn-outline-success btn-sm"
+                         href="{% url 'equipe:produtor_reativar' produtor.pk %}">{% translate "Reativar" %}</a>
+                    {% else %}
+                      <a class="btn btn-outline-warning btn-sm"
+                         href="{% url 'equipe:produtor_suspender' produtor.pk %}">{% translate "Suspender" %}</a>
+                    {% endif %}
+                  {% endif %}
+                  {% if perms.usuarios.view_usuario %}
+                    <a class="btn btn-outline-secondary btn-sm"
+                       href="{% url 'equipe:usuario' produtor.usuario_id %}">{% translate "Ver perfil" %}</a>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% include "base/_paginacao.html" %}
+  {% else %}
+    <p class="text-muted">{% translate "Nenhum produtor encontrado." %}</p>
+  {% endif %}
+{% endblock content %}

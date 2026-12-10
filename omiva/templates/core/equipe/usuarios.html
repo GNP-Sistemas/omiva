@@ -1,4 +1,4 @@
-{% extends "base/base.html" %}
+{% extends "core/equipe/base.html" %}
 
 {% load i18n %}
 
@@ -6,22 +6,9 @@
   {% translate "Usuários" %}
 {% endblock title %}
 {% block content %}
-  <div class="d-flex justify-content-between align-items-center mb-4">
-    <h1 class="h3 mb-0">{% translate "Usuários" %}</h1>
-  </div>
-  <form method="get" class="mb-4" role="search">
-    <div class="input-group">
-      <input type="search"
-             name="q"
-             value="{{ busca }}"
-             class="form-control"
-             placeholder="{% translate 'Buscar por nome ou e-mail' %}"
-             aria-label="{% translate 'Buscar por nome ou e-mail' %}" />
-      <button class="btn btn-outline-secondary" type="submit">
-        <i class="bi bi-search me-1"></i>{% translate "Buscar" %}
-      </button>
-    </div>
-  </form>
+  <h1 class="h3 mb-4">{% translate "Usuários" %}</h1>
+  {% translate "Buscar por nome ou e-mail" as placeholder %}
+  {% include "core/equipe/_busca.html" with placeholder=placeholder %}
   {% if usuarios %}
     <div class="table-responsive mb-4">
       <table class="table align-middle">
@@ -52,15 +39,22 @@
                 {% if usuario.is_active %}
                   <span class="badge text-bg-success">{% translate "Ativo" %}</span>
                 {% else %}
-                  <span class="badge text-bg-secondary">{% translate "Inativo" %}</span>
+                  <span class="badge text-bg-danger">{% translate "Suspenso" %}</span>
+                {% endif %}
+                {% if usuario.produtor %}
+                  {% if usuario.produtor.suspenso %}
+                    <span class="badge text-bg-warning">{% translate "Produtor suspenso" %}</span>
+                  {% else %}
+                    <span class="badge text-bg-secondary">{% translate "Produtor" %}</span>
+                  {% endif %}
                 {% endif %}
                 {% if usuario.is_staff %}
-                  <span class="badge text-bg-info">{% translate "Staff" %}</span>
+                  <span class="badge text-bg-info">{% translate "Equipe" %}</span>
                 {% endif %}
               </td>
               <td>
                 <a class="btn btn-outline-secondary btn-sm"
-                   href="{% url 'usuarios:usuario_detalhar_admin' usuario.pk %}">{% translate "Ver perfil" %}</a>
+                   href="{% url 'equipe:usuario' usuario.pk %}">{% translate "Ver perfil" %}</a>
               </td>
             </tr>
           {% endfor %}

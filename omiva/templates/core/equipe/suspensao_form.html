@@ -1,0 +1,68 @@
+{% extends "core/equipe/base.html" %}
+
+{% load i18n %}
+
+{% block title %}
+  {% if suspender %}
+    {% translate "Suspender" %}
+  {% else %}
+    {% translate "Reativar" %}
+  {% endif %}
+{% endblock title %}
+{% block content %}
+  <div class="card shadow-sm">
+    <div class="card-body">
+      <h1 class="h4">
+        {% if suspender %}
+          {% blocktranslate with descricao=descricao_alvo %}Suspender o {{ descricao }}{% endblocktranslate %}
+        {% else %}
+          {% blocktranslate with descricao=descricao_alvo %}Reativar o {{ descricao }}{% endblocktranslate %}
+        {% endif %}
+      </h1>
+      <p class="fw-semibold text-break">{{ alvo }}</p>
+      <p class="text-muted">
+        {% if descricao_alvo == "usuário" %}
+          {% if suspender %}
+            {% translate "A pessoa não consegue mais entrar (a sessão aberta cai), os produtos dela saem da venda e os links de afiliado param de atribuir vendas. As vendas já fechadas continuam no saldo." %}
+          {% else %}
+            {% translate "A pessoa volta a entrar, e os produtos publicados voltam à venda." %}
+          {% endif %}
+        {% elif descricao_alvo == "produtor" %}
+          {% if suspender %}
+            {% translate "Os produtos saem da venda e ele não publica. Continua entrando, comprando e sacando o saldo, e as afiliações dele seguem valendo." %}
+          {% else %}
+            {% translate "Os produtos publicados voltam à venda, e ele volta a publicar." %}
+          {% endif %}
+        {% else %}
+          {% if suspender %}
+            {% translate "O produto sai da vitrine e da venda. Quem já comprou mantém o acesso." %}
+          {% else %}
+            {% translate "Se estiver publicado, o produto volta à venda." %}
+          {% endif %}
+        {% endif %}
+      </p>
+      <div class="alert alert-info small" role="alert">
+        <i class="bi bi-envelope me-1"></i>{% translate "Quem foi atingido recebe um e-mail com o motivo escrito aqui." %}
+      </div>
+      <form method="post" data-desabilitar-ao-enviar>
+        {% csrf_token %}
+        {% for campo in form %}
+          <div class="mb-3">
+            <label class="form-label" for="{{ campo.id_for_label }}">{{ campo.label }}</label>
+            {{ campo }}
+            {% if campo.help_text %}<div class="form-text">{{ campo.help_text }}</div>{% endif %}
+            {% for erro in campo.errors %}<div class="invalid-feedback d-block">{{ erro }}</div>{% endfor %}
+          </div>
+        {% endfor %}
+        <div class="d-flex gap-2">
+          {% if suspender %}
+            <button type="submit" class="btn btn-danger">{% translate "Suspender" %}</button>
+          {% else %}
+            <button type="submit" class="btn btn-success">{% translate "Reativar" %}</button>
+          {% endif %}
+          <a class="btn btn-outline-secondary" href="{{ url_de_volta }}">{% translate "Cancelar" %}</a>
+        </div>
+      </form>
+    </div>
+  </div>
+{% endblock content %}

@@ -2,6 +2,7 @@ from django import forms
 from django.contrib import admin
 from django.contrib import messages
 from django.contrib.admin import helpers
+from django.core.exceptions import ValidationError
 from django.template.response import TemplateResponse
 
 from omiva.conteudos.models import Arquivo
@@ -12,13 +13,17 @@ from omiva.conteudos.models import ProdutoUsuario
 from omiva.conteudos.models import Progresso
 from omiva.conteudos.models import Video
 from omiva.conteudos.tasks import gerar_hls_video
+from omiva.usuarios import suspensoes
 
 
 class SuspenderProdutoForm(forms.Form):
     motivo = forms.CharField(
         label="Motivo da suspensão",
         widget=forms.Textarea(attrs={"rows": 4}),
-        help_text="Fica registrado no produto. Quem já comprou mantém o acesso.",
+        help_text=(
+            "Fica registrado e vai no e-mail ao produtor. Quem já comprou "
+            "mantém o acesso."
+        ),
     )
 
 
@@ -84,18 +89,39 @@ class ProdutoAdmin(admin.ModelAdmin):
             return [*self.readonly_fields, "tipo"]
         return self.readonly_fields
 
-    @admin.action(description="Suspender os produtos selecionados")
+    def has_suspender_permission(self, request):
+        return request.user.has_perm("conteudos.suspender_produto")
+
+    def _aplicar(self, request, produtos, acao, *args):
+        """Passa cada produto por usuarios.suspensoes (registro e e-mail).
+        Devolve quantos deram certo; os recusados viram aviso."""
+        feitos = 0
+        for produto in produtos:
+            try:
+                acao(produto, *args, por=request.user)
+            except ValidationError as erro:
+                self.message_user(
+                    request, f"{produto}: {' '.join(erro.messages)}", messages.WARNING
+                )
+            else:
+                feitos += 1
+        return feitos
+
+    @admin.action(
+        description="Suspender os produtos selecionados", permissions=["suspender"]
+    )
     def suspender(self, request, queryset):
         """Pede o motivo numa página intermediária antes de suspender."""
         form = SuspenderProdutoForm(request.POST if "aplicar" in request.POST else None)
         if form.is_bound and form.is_valid():
-            produtos = list(queryset.filter(suspenso=False))
-            for produto in produtos:
-                produto.suspender(form.cleaned_data["motivo"])
-            self.message_user(
+            feitos = self._aplicar(
                 request,
-                f"{len(produtos)} produto(s) suspenso(s).",
-                messages.SUCCESS,
+                queryset.filter(suspenso=False),
+                suspensoes.suspender_produto,
+                form.cleaned_data["motivo"],
+            )
+            self.message_user(
+                request, f"{feitos} produto(s) suspenso(s).", messages.SUCCESS
             )
             return None
         return TemplateResponse(
@@ -111,13 +137,15 @@ class ProdutoAdmin(admin.ModelAdmin):
             },
         )
 
-    @admin.action(description="Reativar os produtos selecionados")
+    @admin.action(
+        description="Reativar os produtos selecionados", permissions=["suspender"]
+    )
     def reativar(self, request, queryset):
-        produtos = list(queryset.filter(suspenso=True))
-        for produto in produtos:
-            produto.reativar()
+        feitos = self._aplicar(
+            request, queryset.filter(suspenso=True), suspensoes.reativar_produto
+        )
         self.message_user(
-            request, f"{len(produtos)} produto(s) reativado(s).", messages.SUCCESS
+            request, f"{feitos} produto(s) reativado(s).", messages.SUCCESS
         )
 
 

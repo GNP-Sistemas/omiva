@@ -75,5 +75,7 @@ class DivergenciaSaldoAdmin(SoLeituraAdmin):
         "saldo_gateway_centavos",
         "saldo_livro_centavos",
         "data_criacao",
+        "conferida_em",
+        "conferida_por",
     ]
     list_filter = ["conta__provedor"]

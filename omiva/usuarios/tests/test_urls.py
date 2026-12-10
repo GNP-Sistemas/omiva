@@ -10,16 +10,25 @@ def test_meu_perfil():
     assert resolve("/meu-perfil/").view_name == "meu_perfil"
 
 
-def test_usuario_listar_admin():
-    assert reverse("usuarios:usuario_listar_admin") == "/usuarios/listar/"
-    assert resolve("/usuarios/listar/").view_name == "usuarios:usuario_listar_admin"
+def test_lista_de_usuarios_da_equipe():
+    assert reverse("equipe:usuarios") == "/equipe/usuarios/"
+    assert reverse("equipe:usuario", kwargs={"pk": 1}) == "/equipe/usuarios/1/"
 
 
-def test_usuario_detalhar_admin():
-    assert (
-        reverse("usuarios:usuario_detalhar_admin", kwargs={"pk": 1}) == "/usuarios/1/"
-    )
-    assert resolve("/usuarios/1/").view_name == "usuarios:usuario_detalhar_admin"
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("antiga", "nova"),
+    [
+        ("/usuarios/listar/?q=ana", "/equipe/usuarios/?q=ana"),
+        ("/usuarios/1/", "/equipe/usuarios/1/"),
+    ],
+)
+def test_rotas_antigas_da_equipe_redirecionam(client, antiga, nova):
+    """A lista e o perfil mudaram para /equipe/ (#11)."""
+    response = client.get(antiga)
+
+    assert response.status_code == 302  # noqa: PLR2004
+    assert response.url == nova
 
 
 @pytest.mark.parametrize(
