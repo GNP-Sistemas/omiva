@@ -4,8 +4,6 @@ from django import template
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 
-from omiva.usuarios.models import DadosCadastrais
-
 register = template.Library()
 
 
@@ -16,11 +14,8 @@ class ItemMenu:
     rotulo: str
     # Rotas em que o item fica destacado; vazio = só a própria `rota`.
     destaca_em: frozenset[str] = frozenset()
-    # Rótulo para quem já é produtor, quando muda.
-    rotulo_produtor: str | None = None
-    # Para quem o item aparece: "todos", "recebedor_nao_produtor" (com os
-    # dados de recebimento e sem o papel de produtor) ou "recebedor"
-    # (produtor ou com os dados de recebimento).
+    # Para quem o item aparece: "todos", "nao_produtor" ou "recebedor"
+    # (produtor ou com os dados de recebimento, `Usuario.eh_recebedor`).
     para: str = "todos"
 
 
@@ -50,24 +45,9 @@ MENU_PERFIL = (
     ),
     ItemMenu("conteudos:meus_conteudos", "bi-collection-play", _("Meus conteúdos")),
     ItemMenu("vendas:pedido_usuario_listar", "bi-receipt", _("Meus pedidos")),
-    ItemMenu(
-        "meu_perfil_vender",
-        "bi-shop",
-        _("Quero vender"),
-        rotulo_produtor=_("Dados de produtor"),
-    ),
-    ItemMenu(
-        "meu_perfil_recebimento",
-        "bi-person-vcard",
-        _("Dados de recebimento"),
-        para="recebedor_nao_produtor",
-    ),
-    ItemMenu(
-        "afiliados:vitrine",
-        "bi-megaphone",
-        _("Afiliados"),
-        frozenset({"afiliados:vitrine", "afiliados:minhas", "afiliados:painel"}),
-    ),
+    # O produtor edita os dados na área dele, e o afiliado na Área do
+    # afiliado (#31).
+    ItemMenu("meu_perfil_vender", "bi-shop", _("Quero vender"), para="nao_produtor"),
     ItemMenu(
         "recebimentos:recebimentos",
         "bi-wallet2",
@@ -85,28 +65,33 @@ MENU_PERFIL = (
 )
 
 
-@register.inclusion_tag("usuarios/partials/_menu_perfil.html", takes_context=True)
+@register.inclusion_tag("usuarios/partials/_menu_lateral.html", takes_context=True)
 def menu_perfil(context):
     """Menu lateral do perfil, com o item da rota atual destacado."""
-    request = context["request"]
-    match = request.resolver_match
-    atual = match.view_name if match else None
-    produtor = request.user.eh_produtor
-    tem_dados = DadosCadastrais.objects.filter(usuario=request.user).exists()
+    usuario = context["request"].user
     visivel = {
         "todos": True,
-        "recebedor_nao_produtor": tem_dados and not produtor,
-        "recebedor": tem_dados or produtor,
+        "nao_produtor": not usuario.eh_produtor,
+        "recebedor": usuario.eh_recebedor,
     }
     return {
-        "itens": [
-            {
-                "url": reverse(item.rota),
-                "icone": item.icone,
-                "rotulo": (produtor and item.rotulo_produtor) or item.rotulo,
-                "ativo": atual in (item.destaca_em or {item.rota}),
-            }
-            for item in MENU_PERFIL
-            if visivel[item.para]
-        ]
+        "rotulo_menu": _("Opções da conta"),
+        "itens": itens_do_menu(
+            context, [item for item in MENU_PERFIL if visivel[item.para]]
+        ),
     }
+
+
+def itens_do_menu(context, itens):
+    """Os itens de um menu lateral, com o da rota atual destacado."""
+    match = context["request"].resolver_match
+    atual = match.view_name if match else None
+    return [
+        {
+            "url": reverse(item.rota),
+            "icone": item.icone,
+            "rotulo": item.rotulo,
+            "ativo": atual in (item.destaca_em or {item.rota}),
+        }
+        for item in itens
+    ]

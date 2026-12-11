@@ -212,6 +212,21 @@ nos dados cadastrais se perde, e é pedido de novo quando a pessoa editar
 
 ### Alterado
 
+- Navegação por papel (#31):
+  - **Menu do topo:** "Área do afiliado", que leva à vitrine, aparece para
+    todo usuário logado. "Quero vender" aparece para quem ainda não é produtor
+    nem afiliado. "Meus pedidos" sai do topo e fica no perfil. O link da área
+    atual fica destacado.
+  - **Área do afiliado:** tem layout e menu lateral próprios (Painel, Vitrine,
+    Minhas afiliações, Dados de recebimento e Recebimentos, este só para quem
+    já recebe). As abas das telas de afiliados saíram.
+  - **"Dados de recebimento":** foram para `/afiliados/recebimento/`, e
+    `/meu-perfil/recebimento/` redireciona para lá, mantendo o `?next=`.
+  - **"Dados de produtor":** foram para a área do produtor
+    (`/produtor/dados/`). Para o produtor, `/meu-perfil/vender/` redireciona
+    para lá.
+  - **Menu do perfil:** saíram "Afiliados" e "Dados de recebimento". "Quero
+    vender" fica só para quem não é produtor.
 - A conta tem um nome só, o nome completo (#30), que substitui o "nome do
   usuário" do perfil e o nome completo dos dados cadastrais. Ele precisa de
   nome e sobrenome e é exigido em "Quero vender" e em "Dados de recebimento"

@@ -1,4 +1,4 @@
-{% extends "usuarios/perfil_base.html" %}
+{% extends "afiliados/afiliado_base.html" %}
 
 {% load static i18n dinheiro %}
 
@@ -14,8 +14,7 @@
   {% include "financeiro/_grafico_js.html" %}
 {% endblock javascript %}
 {% block content %}
-  <h1 class="h3 mb-3">{% translate "Afiliados" %}</h1>
-  {% include "afiliados/_abas.html" with aba="painel" %}
+  <h1 class="h3 mb-3">{% translate "Painel do afiliado" %}</h1>
   {% include "financeiro/_periodo.html" %}
   <div class="row g-3 mb-4">
     <div class="col-6 col-xl-3">

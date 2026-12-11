@@ -173,7 +173,7 @@ class TestExtrato:
         response = client.get(url)
 
         assert response.status_code == HTTPStatus.FOUND
-        assert response.url == reverse("meu_perfil_recebimento")
+        assert response.url == reverse("afiliados:recebimento")
 
     def test_lista_os_lancamentos_do_usuario(self, client):
         produto = ProdutoFactory(nome="Curso do Produtor")

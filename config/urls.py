@@ -37,6 +37,7 @@ urlpatterns = [
         "produtor/recebimentos/",
         RedirectView.as_view(pattern_name="recebimentos:recebimentos"),
     ),
+    path("produtor/", include("omiva.usuarios.urls_produtor")),
     path("produtor/", include("omiva.financeiro.urls_produtor")),
     path("produtor/", include("omiva.conteudos.urls_produtor")),
     path("recebimentos/", include("omiva.financeiro.urls")),

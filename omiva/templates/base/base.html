@@ -1,4 +1,4 @@
-{% load static i18n equipe %}
+{% load static i18n equipe navegacao %}
 
 <!DOCTYPE html>
 {% get_current_language as LANGUAGE_CODE %}
@@ -100,16 +100,28 @@
               </ul>
               <ul class="navbar-nav mb-2 mb-md-0">
                 {% if request.user.is_authenticated %}
+                  {% area_atual as area %}
+                  {% if not request.user.eh_recebedor %}
+                    <li class="nav-item">
+                      <a class="nav-link{% if area == 'quero_vender' %} active{% endif %}"
+                         href="{% url 'meu_perfil_vender' %}"
+                         {% if area == 'quero_vender' %}aria-current="page"{% endif %}>{% translate 'Quero vender' %}</a>
+                    </li>
+                  {% endif %}
                   {% if request.user.eh_produtor %}
                     <li class="nav-item">
-                      <a class="nav-link" href="{% url 'produtor_painel:painel' %}">{% translate 'Área do produtor' %}</a>
+                      <a class="nav-link{% if area == 'produtor' %} active{% endif %}"
+                         href="{% url 'produtor_painel:painel' %}"
+                         {% if area == 'produtor' %}aria-current="page"{% endif %}>{% translate 'Área do produtor' %}</a>
                     </li>
                   {% endif %}
                   <li class="nav-item">
-                    <a class="nav-link" href="{% url 'conteudos:meus_conteudos' %}">{% translate 'Meus conteúdos' %}</a>
+                    <a class="nav-link{% if area == 'afiliado' %} active{% endif %}"
+                       href="{% url 'afiliados:vitrine' %}"
+                       {% if area == 'afiliado' %}aria-current="page"{% endif %}>{% translate 'Área do afiliado' %}</a>
                   </li>
                   <li class="nav-item">
-                    <a class="nav-link" href="{% url 'vendas:pedido_usuario_listar' %}">{% translate 'Meus pedidos' %}</a>
+                    <a class="nav-link" href="{% url 'conteudos:meus_conteudos' %}">{% translate 'Meus conteúdos' %}</a>
                   </li>
                   <li class="nav-item">
                     <a class="nav-link" href="{% url 'meu_perfil' %}">{% translate 'Meu perfil' %}</a>

@@ -46,7 +46,7 @@ class TestAcesso:
         response = client.post(url) if url != URL else client.get(url)
 
         assert response.status_code == HTTPStatus.FOUND
-        assert response.url == reverse("meu_perfil_recebimento")
+        assert response.url == reverse("afiliados:recebimento")
         assert not ContaRecebimento.objects.exists()
 
     def test_anonimo_vai_para_o_login(self, client):

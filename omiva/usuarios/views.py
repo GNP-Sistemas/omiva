@@ -24,6 +24,7 @@ from omiva.core.mixins import MensagemFormInvalidoMixin
 from omiva.usuarios.forms import DadosCadastraisForm
 from omiva.usuarios.forms import PerfilForm
 from omiva.usuarios.forms import SocioAdministradorForm
+from omiva.usuarios.mixins import ProdutorRequeridoMixin
 from omiva.usuarios.models import DadosCadastrais
 from omiva.usuarios.models import Produtor
 from omiva.usuarios.models import SocioAdministrador
@@ -77,15 +78,18 @@ class UsuarioUpdateView(
 usuario_update_view = UsuarioUpdateView.as_view()
 
 
-class QueroVenderView(LoginRequiredMixin, TemplateView):
-    """/meu-perfil/vender/: "Quero vender". Ativa o papel de produtor, sem
-    aprovação, junto com os dados cadastrais do recebedor; depois da
-    ativação, a mesma tela edita esses dados. Exige o e-mail verificado.
+class DadosCadastraisView(LoginRequiredMixin, TemplateView):
+    """Base das telas dos dados cadastrais de quem recebe no gateway,
+    produtor ou afiliado (#10): o mesmo formulário em três lugares (#31).
+    Exige o e-mail verificado.
 
-    Os dados cadastrais são de quem recebe no gateway, produtor ou afiliado
-    (#10): `DadosRecebimentoView` é a mesma tela sem ativar o produtor."""
+    - `QueroVenderView` (perfil): ativa o papel de produtor, sem aprovação;
+    - `DadosProdutorView` (área do produtor): o produtor edita os dados;
+    - `DadosRecebimentoView` (Área do afiliado): os dados de quem recebe
+      sem vender, sem ativar o produtor."""
 
     template_name = "usuarios/quero_vender.html"
+    layout = "usuarios/perfil_base.html"
     ativa_produtor = True
     rota = "meu_perfil_vender"
     mensagem_email_nao_verificado = _(
@@ -118,6 +122,7 @@ class QueroVenderView(LoginRequiredMixin, TemplateView):
         context = super().get_context_data(**kwargs)
         if "form" not in context:
             context["form"], context["socio_form"] = self.get_forms()
+        context["layout"] = self.layout
         context["eh_produtor"] = self.request.user.eh_produtor
         context["email_verificado"] = self.email_verificado
         context["ativa_produtor"] = self.ativa_produtor
@@ -163,26 +168,51 @@ class QueroVenderView(LoginRequiredMixin, TemplateView):
         return self.rota
 
 
+class QueroVenderView(DadosCadastraisView):
+    """/meu-perfil/vender/: "Quero vender", para quem ainda não é produtor.
+    O produtor vai para os dados de produtor, na área dele (#31)."""
+
+    def dispatch(self, request, *args, **kwargs):
+        if request.user.is_authenticated and request.user.eh_produtor:
+            return redirect("produtor_dados:dados")
+        return super().dispatch(request, *args, **kwargs)
+
+    def destino(self):
+        return "produtor_dados:dados"
+
+
 quero_vender_view = QueroVenderView.as_view()
 
 
-class DadosRecebimentoView(QueroVenderView):
-    """/meu-perfil/recebimento/: os dados cadastrais de quem recebe sem
-    vender, como o afiliado (#10). Cria a conta de recebimento no gateway,
-    sem ativar o produtor. O produtor edita os dados em "Quero vender".
+class DadosProdutorView(ProdutorRequeridoMixin, DadosCadastraisView):
+    """/produtor/dados/: os dados cadastrais do produtor, na área dele (#31)."""
+
+    layout = "usuarios/produtor_base.html"
+    rota = "produtor_dados:dados"
+
+
+dados_produtor_view = DadosProdutorView.as_view()
+
+
+class DadosRecebimentoView(DadosCadastraisView):
+    """/afiliados/recebimento/: os dados cadastrais de quem recebe sem
+    vender, como o afiliado (#10), na Área do afiliado (#31). Cria a conta
+    de recebimento no gateway, sem ativar o produtor. O produtor edita os
+    dados na área dele.
 
     Aceita `?next=` (só para este site): a vitrine de afiliação manda para
     cá quem ainda não tem o cadastro e recebe a pessoa de volta."""
 
+    layout = "afiliados/afiliado_base.html"
     ativa_produtor = False
-    rota = "meu_perfil_recebimento"
+    rota = "afiliados:recebimento"
     mensagem_email_nao_verificado = _(
         "Verifique seu e-mail antes de informar os dados de recebimento."
     )
 
     def dispatch(self, request, *args, **kwargs):
         if request.user.is_authenticated and request.user.eh_produtor:
-            return redirect("meu_perfil_vender")
+            return redirect("produtor_dados:dados")
         return super().dispatch(request, *args, **kwargs)
 
     def mensagem_sucesso(self, *, criado):

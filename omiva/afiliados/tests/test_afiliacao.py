@@ -265,7 +265,7 @@ class TestAfiliarView:
 
         response = client.post(reverse("afiliados:afiliar", args=[produto.pk]))
 
-        assert response.url == "/meu-perfil/recebimento/?next=%2Fafiliados%2F"
+        assert response.url == "/afiliados/recebimento/?next=%2Fafiliados%2F"
         assert not Afiliacao.objects.exists()
 
     def test_recusa_volta_para_a_vitrine_com_o_motivo(self, client, produto):

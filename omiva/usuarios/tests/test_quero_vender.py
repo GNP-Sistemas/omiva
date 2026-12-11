@@ -29,6 +29,8 @@ from omiva.usuarios.tests.factories import UsuarioFactory
 pytestmark = pytest.mark.django_db
 
 URL = "/meu-perfil/vender/"
+URL_DADOS_PRODUTOR = "/produtor/dados/"
+URL_RECEBIMENTO = "/afiliados/recebimento/"
 CPF = "529.982.247-25"
 CNPJ = "11.222.333/0001-81"
 
@@ -360,9 +362,7 @@ class TestNomeCompleto:
         assert verificado.nome_completo == "Ana Souza"
 
     def test_dados_de_recebimento_grava_o_nome_na_conta(self, logado, verificado):
-        logado.post(
-            "/meu-perfil/recebimento/", {**DADOS_PF, "nome_completo": "Ana Souza"}
-        )
+        logado.post(URL_RECEBIMENTO, {**DADOS_PF, "nome_completo": "Ana Souza"})
 
         verificado.refresh_from_db()
         assert verificado.nome_completo == "Ana Souza"
@@ -423,7 +423,8 @@ class TestAtivarPessoaFisica:
         response = logado.post(URL, DADOS_PF)
 
         assert response.status_code == HTTPStatus.FOUND
-        assert response.url == URL
+        # O produtor passa a editar os dados na área dele (#31).
+        assert response.url == URL_DADOS_PRODUTOR
         dados = DadosCadastrais.objects.get(usuario=verificado)
         assert dados.tipo_pessoa == "PF"
         assert dados.documento == "52998224725"
@@ -516,6 +517,8 @@ class TestAtivarPessoaJuridica:
 
 
 class TestEditar:
+    """O produtor edita os dados em /produtor/dados/, na área dele (#31)."""
+
     @pytest.fixture
     def produtor(self, verificado):
         DadosCadastraisFactory(usuario=verificado, documento="52998224725")
@@ -523,27 +526,43 @@ class TestEditar:
         return verificado
 
     def test_get_traz_os_dados_preenchidos(self, logado, produtor):
-        response = logado.get(URL)
+        response = logado.get(URL_DADOS_PRODUTOR)
 
         assert response.context["form"].instance.usuario == produtor
         assert response.context["eh_produtor"]
         assert "Dados de produtor" in response.text
+        assert "usuarios/produtor_base.html" in [t.name for t in response.templates]
+        assert f'action="{URL_DADOS_PRODUTOR}"' in response.text
+
+    def test_quero_vender_leva_o_produtor_para_os_dados(self, logado, produtor):
+        response = logado.get(URL)
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert response.url == URL_DADOS_PRODUTOR
+
+    def test_quem_nao_e_produtor_vai_para_quero_vender(self, logado):
+        response = logado.get(URL_DADOS_PRODUTOR)
+
+        assert response.url == URL
+
+    def test_rota_nomeada(self):
+        assert reverse("produtor_dados:dados") == URL_DADOS_PRODUTOR
 
     def test_atualiza_sem_duplicar(self, logado, produtor):
-        response = logado.post(URL, {**DADOS_PF, "ocupacao": "Designer"})
+        response = logado.post(URL_DADOS_PRODUTOR, {**DADOS_PF, "ocupacao": "Designer"})
 
         assert DadosCadastrais.objects.get(usuario=produtor).ocupacao == "Designer"
         assert Produtor.objects.filter(usuario=produtor).count() == 1
         assert mensagens(response) == [("success", "Dados de produtor atualizados.")]
 
     def test_de_pf_para_pj_e_de_volta(self, logado, produtor):
-        logado.post(URL, {**DADOS_PJ, **com_prefixo(DADOS_SOCIO)})
+        logado.post(URL_DADOS_PRODUTOR, {**DADOS_PJ, **com_prefixo(DADOS_SOCIO)})
         dados = DadosCadastrais.objects.get(usuario=produtor)
         assert dados.pessoa_juridica
         assert dados.data_nascimento is None
         assert SocioAdministrador.objects.filter(dados_cadastrais=dados).exists()
 
-        logado.post(URL, DADOS_PF)
+        logado.post(URL_DADOS_PRODUTOR, DADOS_PF)
 
         dados.refresh_from_db()
         assert not dados.pessoa_juridica
@@ -554,53 +573,25 @@ class TestEditar:
     def test_cpf_de_outro_usuario(self, logado, produtor):
         DadosCadastraisFactory(usuario=UsuarioFactory(), documento="11144477735")
 
-        response = logado.post(URL, {**DADOS_PF, "cpf": "111.444.777-35"})
+        response = logado.post(
+            URL_DADOS_PRODUTOR, {**DADOS_PF, "cpf": "111.444.777-35"}
+        )
 
         assert "já está cadastrado" in response.context["form"].errors["cpf"][0]
 
 
-class TestMenu:
-    def test_mostra_quero_vender_para_quem_nao_vende(self, logado):
-        response = logado.get(reverse("meu_perfil"))
-
-        assert "Quero vender" in response.text
-        assert "Dados de produtor" not in response.text
-
-    def test_mostra_dados_de_produtor_para_o_produtor(self, logado, verificado):
-        ProdutorFactory(usuario=verificado)
-
-        response = logado.get(reverse("meu_perfil"))
-
-        assert "Dados de produtor" in response.text
-        assert "Quero vender" not in response.text
-
-    def test_mostra_recebimento_e_afiliados_conforme_o_papel(self, logado, verificado):
-        sem_dados = logado.get(reverse("meu_perfil")).text
-        assert "Afiliados" in sem_dados
-        assert "Dados de recebimento" not in sem_dados
-        assert "Recebimentos" not in sem_dados
-
-        DadosCadastraisFactory(usuario=verificado)
-        afiliado = logado.get(reverse("meu_perfil")).text
-        assert "Dados de recebimento" in afiliado
-        assert "Recebimentos" in afiliado
-        assert "Quero vender" in afiliado
-
-        ProdutorFactory(usuario=verificado)
-        produtor = logado.get(reverse("meu_perfil")).text
-        assert "Dados de recebimento" not in produtor
-        assert "Recebimentos" in produtor
-
-
-URL_RECEBIMENTO = "/meu-perfil/recebimento/"
-
-
 class TestDadosDeRecebimento:
     """#10: o afiliado informa os dados cadastrais e ganha a conta no
-    gateway, sem virar produtor."""
+    gateway, sem virar produtor. Na Área do afiliado desde a #31."""
 
     def test_rota_nomeada(self):
-        assert reverse("meu_perfil_recebimento") == URL_RECEBIMENTO
+        assert reverse("afiliados:recebimento") == URL_RECEBIMENTO
+
+    def test_endereco_antigo_redireciona_com_o_next(self, logado):
+        response = logado.get("/meu-perfil/recebimento/?next=/afiliados/")
+
+        assert response.status_code == HTTPStatus.FOUND
+        assert response.url == f"{URL_RECEBIMENTO}?next=/afiliados/"
 
     def test_get_mostra_o_formulario_de_recebimento(self, logado):
         response = logado.get(URL_RECEBIMENTO)
@@ -609,6 +600,7 @@ class TestDadosDeRecebimento:
         assert "Dados de recebimento" in response.text
         assert "comissões de afiliado" in response.text
         assert f'action="{URL_RECEBIMENTO}"' in response.text
+        assert "afiliados/afiliado_base.html" in [t.name for t in response.templates]
 
     def test_salva_os_dados_e_cria_a_conta_sem_ativar_o_produtor(
         self, logado, verificado, django_capture_on_commit_callbacks
@@ -647,12 +639,12 @@ class TestDadosDeRecebimento:
             )
         ]
 
-    def test_produtor_edita_em_quero_vender(self, logado, verificado):
+    def test_produtor_edita_na_area_dele(self, logado, verificado):
         ProdutorFactory(usuario=verificado)
 
         response = logado.get(URL_RECEBIMENTO)
 
-        assert response.url == URL
+        assert response.url == URL_DADOS_PRODUTOR
 
     def test_afiliado_que_vira_produtor_nao_cria_outra_conta(
         self, logado, verificado, django_capture_on_commit_callbacks
