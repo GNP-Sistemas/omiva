@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from django.utils import timezone
 
+from omiva.afiliados.models import Afiliacao
 from omiva.afiliados.models import Clique
 from omiva.afiliados.tests.factories import AfiliacaoFactory
 from omiva.conteudos.tests.factories import ProdutoFactory
@@ -278,6 +279,170 @@ class TestAgenda:
         vazio = paineis.agenda_do_dia(produto.produtor.usuario, HOJE)
         assert vazio.centavos == 0
         assert vazio.lancamentos == []
+
+
+def _lancar(usuario, chave, centavos, *, papel=Papel.PRODUTOR, tipo=None, **campos):
+    campos.setdefault("liberado_em", timezone.now() + timedelta(days=10))
+    lancamento = Lancamento.objects.create(
+        provedor="falso",
+        usuario=usuario,
+        papel=papel,
+        tipo=tipo or Lancamento.Tipo.VENDA,
+        centavos=centavos,
+        chave=chave,
+        liberado_em=campos.pop("liberado_em"),
+    )
+    if campos:
+        Lancamento.objects.filter(pk=lancamento.pk).update(**campos)
+    return lancamento
+
+
+class TestPapeisDoUsuario:
+    def test_produtor_sem_afiliacao_so_produtor(self):
+        assert paineis.papeis_do_usuario(_produtor()) == [Papel.PRODUTOR]
+
+    def test_produtor_com_afiliacao_revogada_tem_os_dois(self):
+        afiliacao = AfiliacaoFactory(status=Afiliacao.Status.REVOGADA)
+        ProdutorFactory(usuario=afiliacao.usuario, conta_recebimento=False)
+
+        assert paineis.papeis_do_usuario(afiliacao.usuario) == [
+            Papel.PRODUTOR,
+            Papel.AFILIADO,
+        ]
+
+    def test_produtor_com_lancamento_de_afiliado_tem_os_dois(self):
+        produtor = _produtor()
+        _lancar(produtor, "a", 100, papel=Papel.AFILIADO)
+
+        assert paineis.papeis_do_usuario(produtor) == [Papel.PRODUTOR, Papel.AFILIADO]
+
+    def test_quem_nao_e_produtor_e_afiliado(self):
+        assert paineis.papeis_do_usuario(UsuarioFactory()) == [Papel.AFILIADO]
+
+
+class TestSaldoTotal:
+    def test_soma_os_gateways_e_desconta_os_saques(self):
+        usuario = _produtor()
+        ontem = timezone.now() - timedelta(days=1)
+        _lancar(usuario, "a", 5000, liberado_em=ontem)
+        _lancar(usuario, "b", 2000, papel=Papel.AFILIADO, liberado_em=ontem)
+        _lancar(usuario, "c", 700)
+        Lancamento.objects.create(
+            provedor="outro",
+            usuario=usuario,
+            papel=Papel.PRODUTOR,
+            tipo=Lancamento.Tipo.VENDA,
+            centavos=300,
+            liberado_em=ontem,
+            chave="d",
+        )
+        _lancar(
+            usuario,
+            "e",
+            -1500,
+            papel="",
+            tipo=Lancamento.Tipo.REPASSE,
+            liberado_em=ontem,
+        )
+        _lancar(UsuarioFactory(), "f", 9999, liberado_em=ontem)
+
+        saldo = paineis.saldo_total(usuario)
+
+        assert saldo.disponivel_centavos == 5000 + 2000 + 300 - 1500
+        assert saldo.a_liberar_centavos == 700
+        assert saldo.disponivel_centavos == (
+            services.saldo(usuario, "falso").disponivel_centavos
+            + services.saldo(usuario, "outro").disponivel_centavos
+        )
+
+
+class TestMovimento:
+    def test_entradas_por_papel_e_descontos_por_tipo_no_dia(self):
+        usuario = _produtor()
+        ontem = HOJE - timedelta(days=1)
+        _lancar(usuario, "a", 8000, data_criacao=_em(ontem, 9))
+        _lancar(usuario, "b", 2000, data_criacao=_em(ontem, 18))
+        _lancar(usuario, "c", 500, papel=Papel.AFILIADO, data_criacao=_em(HOJE, 0, 30))
+        _lancar(
+            usuario, "d", -3000, tipo=Lancamento.Tipo.ESTORNO, data_criacao=_em(HOJE)
+        )
+        _lancar(
+            usuario,
+            "e",
+            -200,
+            papel=Papel.AFILIADO,
+            tipo=Lancamento.Tipo.CHARGEBACK,
+            data_criacao=_em(HOJE),
+        )
+
+        movimento = paineis.movimento(usuario, Periodo.ultimos(7))
+
+        assert len(movimento.dias) == 7
+        dia_de_ontem, dia_de_hoje = movimento.dias[-2], movimento.dias[-1]
+        assert dia_de_ontem.somas == {Papel.PRODUTOR: 10000}
+        assert dia_de_hoje.somas == {
+            Papel.AFILIADO: 500,
+            Lancamento.Tipo.ESTORNO: -3000,
+            Lancamento.Tipo.CHARGEBACK: -200,
+        }
+        produtor = movimento.por_papel[Papel.PRODUTOR]
+        assert (produtor.entrou_centavos, produtor.descontos_centavos) == (10000, -3000)
+        afiliado = movimento.por_papel[Papel.AFILIADO]
+        assert (afiliado.entrou_centavos, afiliado.descontos_centavos) == (500, -200)
+
+    def test_saques_fora_do_periodo_e_de_outro_usuario_ficam_fora(self):
+        usuario = _produtor()
+        _lancar(usuario, "a", -1000, papel="", tipo=Lancamento.Tipo.REPASSE)
+        _lancar(usuario, "b", -367, papel="", tipo=Lancamento.Tipo.TAXA_REPASSE)
+        _lancar(usuario, "c", 4000, data_criacao=_em(HOJE - timedelta(days=8)))
+        _lancar(UsuarioFactory(), "d", 4000)
+
+        movimento = paineis.movimento(usuario, Periodo.ultimos(7))
+
+        assert all(not dia.somas for dia in movimento.dias)
+        assert movimento.por_papel[Papel.PRODUTOR].entrou_centavos == 0
+
+    def test_venda_de_verdade_bate_com_o_rateio(self):
+        afiliacao = AfiliacaoFactory()
+        venda = vender(afiliacao.produto, afiliacao=afiliacao)
+        services.registrar_estorno_total(venda)
+
+        movimento = paineis.movimento(afiliacao.usuario, Periodo.ultimos(7))
+
+        afiliado = movimento.por_papel[Papel.AFILIADO]
+        assert afiliado.entrou_centavos == venda.rateio.afiliado_centavos
+        assert afiliado.descontos_centavos == -venda.rateio.afiliado_centavos
+
+
+class TestAgendaPorPapel:
+    def test_proximos_dias_por_papel_e_o_que_vem_depois(self):
+        usuario = _produtor()
+        agora = _em(HOJE, 12)
+        amanha = HOJE + timedelta(days=1)
+        _lancar(usuario, "a", 1000, liberado_em=_em(amanha, 8))
+        _lancar(usuario, "b", 300, papel=Papel.AFILIADO, liberado_em=_em(amanha, 20))
+        _lancar(
+            usuario, "c", -100, tipo=Lancamento.Tipo.ESTORNO, liberado_em=_em(amanha, 8)
+        )
+        _lancar(usuario, "d", 50, liberado_em=_em(HOJE, 18))
+        _lancar(usuario, "e", 70, liberado_em=_em(HOJE, 6))
+        _lancar(usuario, "f", 2000, liberado_em=_em(HOJE + timedelta(days=29), 23))
+        _lancar(usuario, "g", 4000, liberado_em=_em(HOJE + timedelta(days=30), 0, 1))
+        _lancar(UsuarioFactory(), "h", 5000, liberado_em=_em(amanha))
+
+        agenda = paineis.agenda_por_papel(usuario, agora=agora)
+
+        assert [dia.data for dia in agenda.dias] == [
+            HOJE + timedelta(days=n) for n in range(30)
+        ]
+        assert agenda.dias[0].somas == {Papel.PRODUTOR: 50}
+        assert agenda.dias[1].somas == {Papel.PRODUTOR: 900, Papel.AFILIADO: 300}
+        assert agenda.dias[29].somas == {Papel.PRODUTOR: 2000}
+        assert agenda.depois_centavos == 4000
+        total = sum(sum(dia.somas.values()) for dia in agenda.dias)
+        assert total + agenda.depois_centavos == sum(
+            dia.centavos for dia in paineis.agenda(usuario, agora=agora)
+        )
 
 
 class TestIndicadoresDaPlataforma:

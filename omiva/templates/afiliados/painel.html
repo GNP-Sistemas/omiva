@@ -48,11 +48,13 @@
     <div class="col-6 col-xl-3">
       <div class="card shadow-sm h-100 painel-indicador">
         <div class="card-body">
-          <div class="text-muted small">{% translate "Saldo como afiliado" %}</div>
-          <div class="valor">{{ saldo.disponivel_centavos|reais }}</div>
-          <div class="text-muted small">
-            {% blocktranslate with valor=saldo.a_liberar_centavos|reais %}{{ valor }} a liberar{% endblocktranslate %}
-          </div>
+          <div class="text-muted small">{% translate "A liberar como afiliado" %}</div>
+          <div class="valor">{{ saldo.a_liberar_centavos|reais }}</div>
+          {% if request.user.eh_recebedor %}
+            <div class="small">
+              <a href="{% url 'recebimentos:recebimentos' %}">{% translate "Ver recebimentos" %}</a>
+            </div>
+          {% endif %}
         </div>
       </div>
     </div>

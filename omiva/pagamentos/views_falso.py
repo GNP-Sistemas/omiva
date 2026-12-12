@@ -109,7 +109,7 @@ class GatewayFalsoRecebedorView(_SoComGatewayFalso, LoginRequiredMixin, View):
         situacao = self.acoes.get(request.POST.get("acao", ""))
         if situacao is None:
             messages.error(request, "Ação de simulação inválida.")
-            return redirect("recebimentos:recebimentos")
+            return redirect("recebimentos:conta")
         evento = evento_de_payload(
             {
                 "assunto": Assunto.RECEBEDOR,
@@ -119,4 +119,4 @@ class GatewayFalsoRecebedorView(_SoComGatewayFalso, LoginRequiredMixin, View):
         )
         processar_evento(GatewayFalso(), evento)
         messages.success(request, "Verificação de identidade simulada.")
-        return redirect("recebimentos:recebimentos")
+        return redirect("recebimentos:conta")

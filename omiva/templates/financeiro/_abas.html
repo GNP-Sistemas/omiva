@@ -2,13 +2,23 @@
 
 <ul class="nav nav-tabs mb-4">
   <li class="nav-item">
-    <a class="nav-link{% if aba == 'saldo' %} active{% endif %}"
-       href="{% url 'recebimentos:recebimentos' %}"
-       {% if aba == 'saldo' %}aria-current="page"{% endif %}>{% translate "Saldo" %}</a>
+    <a class="nav-link{% if aba == 'resumo' %} active{% endif %}"
+       href="{% url 'recebimentos:recebimentos' %}{{ periodo_na_url }}"
+       {% if aba == 'resumo' %}aria-current="page"{% endif %}>{% translate "Resumo" %}</a>
+  </li>
+  <li class="nav-item">
+    <a class="nav-link{% if aba == 'saque' %} active{% endif %}"
+       href="{% url 'recebimentos:saque' %}"
+       {% if aba == 'saque' %}aria-current="page"{% endif %}>{% translate "Saque" %}</a>
+  </li>
+  <li class="nav-item">
+    <a class="nav-link{% if aba == 'conta' %} active{% endif %}"
+       href="{% url 'recebimentos:conta' %}"
+       {% if aba == 'conta' %}aria-current="page"{% endif %}>{% translate "Conta de recebimento" %}</a>
   </li>
   <li class="nav-item">
     <a class="nav-link{% if aba == 'extrato' %} active{% endif %}"
-       href="{% url 'recebimentos:extrato' %}"
+       href="{% url 'recebimentos:extrato' %}{{ periodo_na_url }}"
        {% if aba == 'extrato' %}aria-current="page"{% endif %}>{% translate "Extrato" %}</a>
   </li>
   <li class="nav-item">

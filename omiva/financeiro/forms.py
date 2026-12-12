@@ -7,6 +7,8 @@ from omiva.financeiro.paineis import Periodo
 
 # Atalhos de período dos painéis, em dias.
 ATALHOS_DIAS = (7, 30, 90)
+# Campos do GET que formam o período (`PeriodoForm`).
+CAMPOS_DO_PERIODO = ("dias", "inicio", "fim")
 
 
 class PeriodoForm(forms.Form):

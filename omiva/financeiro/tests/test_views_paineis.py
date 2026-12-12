@@ -103,8 +103,14 @@ class TestPainelDoProdutor:
         grafico = response.context["grafico"]
         assert len(grafico["rotulos"]) == 30
         assert sum(grafico["series"][1]["valores"]) == 1
-        assert 'id="grafico-dados"' in html
+        assert 'id="grafico-painel-dados"' in html
+        assert 'data-grafico="grafico-painel-dados"' in html
         assert "chart.umd.min.js" in html
+        assert "A liberar como produtor" in html
+        assert "Saldo como produtor" not in html
+        assert response.context["saldo"].a_liberar_centavos == (
+            venda.rateio.produtor_centavos
+        )
 
     def test_periodo_por_atalho_e_por_datas(self, client):
         produto = ProdutoFactory()
@@ -189,7 +195,6 @@ class TestExtrato:
         assert "Curso de Outro" not in html
         assert "a liberar" in html
         assert 'aria-current="page">Extrato' in html
-        assert 'aria-current="page"><i class="bi bi-wallet2' in html
 
     def test_csv_bate_com_o_livro_razao(self, client):
         produto = ProdutoFactory()

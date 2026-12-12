@@ -57,11 +57,10 @@
     <div class="col-6 col-xl-3">
       <div class="card shadow-sm h-100 painel-indicador">
         <div class="card-body">
-          <div class="text-muted small">{% translate "Saldo como produtor" %}</div>
-          <div class="valor">{{ saldo.disponivel_centavos|reais }}</div>
-          <div class="text-muted small">
-            {% blocktranslate with valor=saldo.a_liberar_centavos|reais %}{{ valor }} a liberar{% endblocktranslate %}
-            · <a href="{% url 'recebimentos:recebimentos' %}">{% translate "Recebimentos" %}</a>
+          <div class="text-muted small">{% translate "A liberar como produtor" %}</div>
+          <div class="valor">{{ saldo.a_liberar_centavos|reais }}</div>
+          <div class="small">
+            <a href="{% url 'recebimentos:recebimentos' %}">{% translate "Ver recebimentos" %}</a>
           </div>
         </div>
       </div>

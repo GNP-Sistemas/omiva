@@ -1,5 +1,5 @@
-"""Painéis (#11): o do produtor (`/produtor/`), o extrato e a agenda de
-recebíveis em `/recebimentos/`, e a base do painel do afiliado
+"""Painéis (#11): o do produtor (`/produtor/`), o Resumo (#32), o Extrato e
+a Agenda de recebíveis em `/recebimentos/`, e a base do painel do afiliado
 (`afiliados.views.PainelView`). As consultas ficam em `financeiro.paineis`."""
 
 import logging
@@ -20,10 +20,13 @@ from omiva.financeiro import paineis
 from omiva.financeiro.forms import ATALHOS_DIAS
 from omiva.financeiro.forms import ContestacaoForm
 from omiva.financeiro.forms import PeriodoForm
+from omiva.financeiro.models import ContaRecebimento
+from omiva.financeiro.models import Lancamento
 from omiva.financeiro.rateio import de_centavos
+from omiva.financeiro.views import RecebimentosMixin
 from omiva.pagamentos.gateways import Papel
+from omiva.pagamentos.gateways import provedor_padrao
 from omiva.usuarios.mixins import ProdutorRequeridoMixin
-from omiva.usuarios.mixins import RecebedorRequeridoMixin
 
 logger = logging.getLogger(__name__)
 
@@ -49,13 +52,17 @@ class PeriodoMixin:
         return context
 
 
-def dados_do_grafico(dias: list[paineis.Dia], series: list[dict]) -> dict:
-    """Dados do `financeiro/js/grafico.js`: um rótulo por dia e as séries.
-    Cada série tem `rotulo`, `valores`, `tipo` ("bar" ou "line"), `eixo`
-    ("y" ou "y1") e, se for dinheiro, `moeda: true`."""
+def dados_do_grafico(dias: list, series: list[dict], *, empilhado=False) -> dict:
+    """Dados do `financeiro/js/grafico.js`: um rótulo por dia (cada item de
+    `dias` tem `data`) e as séries. Cada série tem `rotulo`, `valores`,
+    `tipo` ("bar" ou "line"), `eixo` ("y" ou "y1"), se for dinheiro,
+    `moeda: true` e, opcional, `cor` ("marca", "destaque", "perigo" ou
+    "perigo-escuro"). Com `empilhado`, as barras de um dia se empilham: as
+    positivas acima de zero e as negativas abaixo."""
     return {
         "rotulos": [dia.data.strftime("%d/%m") for dia in dias],
         "series": series,
+        "empilhado": empilhado,
     }
 
 
@@ -163,15 +170,95 @@ def _nome_do_arquivo(prefixo: str, periodo: paineis.Periodo) -> str:
     return f"{prefixo}-{periodo.inicio:%Y-%m-%d}-a-{periodo.fim:%Y-%m-%d}.csv"
 
 
-# Extrato e agenda (/recebimentos/)
+# Recebimentos: Resumo, Extrato e Agenda (/recebimentos/)
 # ------------------------------------------------------------------------------
 
+ROTULO_DO_PAPEL = {Papel.PRODUTOR: "Como produtor", Papel.AFILIADO: "Como afiliado"}
+COR_DO_PAPEL = {Papel.PRODUTOR: "marca", Papel.AFILIADO: "destaque"}
+DESCONTOS = (
+    (Lancamento.Tipo.ESTORNO, "Reembolsos", "perigo"),
+    (Lancamento.Tipo.CHARGEBACK, "Contestações", "perigo-escuro"),
+)
 
-class ExtratoView(RecebedorRequeridoMixin, PeriodoMixin, ListView):
+
+def _serie_de_barras(rotulo: str, dias: list, chave: str, cor: str) -> dict:
+    return {
+        "rotulo": rotulo,
+        "valores": [_em_reais(dia.somas[chave]) for dia in dias],
+        "tipo": "bar",
+        "eixo": "y",
+        "moeda": True,
+        "cor": cor,
+    }
+
+
+def _series_dos_papeis(papeis: list[str], dias: list) -> list[dict]:
+    return [
+        _serie_de_barras(ROTULO_DO_PAPEL[papel], dias, papel, COR_DO_PAPEL[papel])
+        for papel in papeis
+    ]
+
+
+class ResumoView(RecebimentosMixin, PeriodoMixin, TemplateView):
+    """A aba inicial de /recebimentos/ (#32): cards por papel e no total,
+    o gráfico do que entrou e foi descontado no período e o da agenda dos
+    próximos dias. Cada papel aparece só para quem o tem
+    (`paineis.papeis_do_usuario`)."""
+
+    template_name = "financeiro/recebimentos.html"
+    aba = "resumo"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        usuario = self.request.user
+        papeis = context["papeis"]
+        movimento = paineis.movimento(usuario, self.periodo)
+        agenda = paineis.agenda_por_papel(usuario)
+        padrao = provedor_padrao()
+        context.update(
+            {
+                "gateway_padrao": padrao,
+                "conta_padrao": ContaRecebimento.objects.filter(
+                    usuario=usuario, provedor=padrao
+                ).first(),
+                "cards": [
+                    {
+                        "rotulo": ROTULO_DO_PAPEL[papel],
+                        "movimento": movimento.por_papel[papel],
+                        "a_liberar_centavos": paineis.saldo_do_papel(
+                            usuario, papel
+                        ).a_liberar_centavos,
+                    }
+                    for papel in papeis
+                ],
+                "total": paineis.saldo_total(usuario),
+                "grafico_movimento": dados_do_grafico(
+                    movimento.dias,
+                    _series_dos_papeis(papeis, movimento.dias)
+                    + [
+                        _serie_de_barras(rotulo, movimento.dias, tipo, cor)
+                        for tipo, rotulo, cor in DESCONTOS
+                    ],
+                    empilhado=True,
+                ),
+                "grafico_agenda": dados_do_grafico(
+                    agenda.dias,
+                    _series_dos_papeis(papeis, agenda.dias),
+                    empilhado=True,
+                ),
+                "agenda_depois_centavos": agenda.depois_centavos,
+                "dias_da_agenda": paineis.DIAS_DO_GRAFICO_DA_AGENDA,
+            }
+        )
+        return context
+
+
+class ExtratoView(RecebimentosMixin, PeriodoMixin, ListView):
     """Uma linha por lançamento do livro-razão do usuário, criado no
     período."""
 
     template_name = "financeiro/extrato.html"
+    aba = "extrato"
     context_object_name = "lancamentos"
     paginate_by = 50
 
@@ -184,7 +271,7 @@ class ExtratoView(RecebedorRequeridoMixin, PeriodoMixin, ListView):
         return context
 
 
-class ExtratoCsvView(RecebedorRequeridoMixin, PeriodoMixin, View):
+class ExtratoCsvView(RecebimentosMixin, PeriodoMixin, View):
     def get(self, request, *args, **kwargs):
         cabecalho = [
             "Data",
@@ -214,12 +301,13 @@ class ExtratoCsvView(RecebedorRequeridoMixin, PeriodoMixin, View):
         )
 
 
-class AgendaView(RecebedorRequeridoMixin, TemplateView):
+class AgendaView(RecebimentosMixin, TemplateView):
     """Agenda de recebíveis: o que ainda vai ser liberado, por dia, com o
     detalhe de cada parcela. Os contratos sobre os recebíveis (cessões e
     gravames) dependem do gateway e ficam na #8."""
 
     template_name = "financeiro/agenda.html"
+    aba = "agenda"
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -233,11 +321,12 @@ class AgendaView(RecebedorRequeridoMixin, TemplateView):
 @method_decorator(
     ratelimit(key="user", rate="5/h", method="POST", block=True), name="post"
 )
-class ContestarView(RecebedorRequeridoMixin, FormView):
+class ContestarView(RecebimentosMixin, FormView):
     """Contestação de um dia da agenda: vai por e-mail para o contato da
     plataforma, com o que a agenda tem naquele dia."""
 
     template_name = "financeiro/contestar.html"
+    aba = "agenda"
     form_class = ContestacaoForm
 
     def get_initial(self):

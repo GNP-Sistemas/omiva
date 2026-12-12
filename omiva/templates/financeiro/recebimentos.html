@@ -1,158 +1,73 @@
-{% extends "usuarios/perfil_base.html" %}
+{% extends "financeiro/recebimentos_base.html" %}
 
-{% load i18n %}
+{% load i18n dinheiro %}
 
 {% block title %}
   {% translate "Recebimentos" %}
 {% endblock title %}
+{% block javascript %}
+  {{ block.super }}
+  {% include "financeiro/_grafico_js.html" %}
+{% endblock javascript %}
 {% block content %}
-  <h1 class="h3 mb-3">{% translate "Recebimentos" %}</h1>
-  {% include "financeiro/_abas.html" with aba="saldo" %}
   {% if not gateway_padrao %}
     <div class="alert alert-info" role="alert">
       {% translate "Os recebimentos ainda não estão disponíveis: a plataforma não ativou um gateway de pagamento." %}
     </div>
-  {% elif not conta_padrao %}
-    <div class="card shadow-sm mb-4">
-      <div class="card-body">
-        <h2 class="h5">{% translate "Conta de recebimento" %}</h2>
-        <p class="text-muted">
-          {% translate "Sua conta de recebimento ainda está sendo criada. Enquanto ela não existir, seus produtos não ficam à venda e você não recebe comissões." %}
-        </p>
-        <form method="post"
-              action="{% url 'recebimentos:criar_conta' %}"
-              data-desabilitar-ao-enviar>
-          {% csrf_token %}
-          <button type="submit" class="btn btn-outline-secondary btn-sm">{% translate "Tentar criar de novo" %}</button>
-        </form>
-      </div>
-    </div>
-  {% else %}
-    <div class="card shadow-sm mb-4">
-      <div class="card-body">
-        <h2 class="h5">{% translate "Conta de recebimento" %}</h2>
-        {% if conta_padrao.situacao == "ativa" %}
-          <p class="mb-0">
-            <span class="badge bg-success">{{ conta_padrao.get_situacao_display }}</span>
-            {% translate "Sua identidade foi verificada: você recebe a sua parte de cada venda." %}
-          </p>
-        {% elif conta_padrao.situacao == "recusada" %}
-          <p class="mb-0">
-            <span class="badge bg-danger">{{ conta_padrao.get_situacao_display }}</span>
-            {% translate "O gateway recusou a verificação. Seus produtos estão fora da venda; fale com o suporte." %}
-          </p>
-        {% else %}
-          <p>
-            <span class="badge bg-warning text-dark">{{ conta_padrao.get_situacao_display }}</span>
-            {% translate "Seus produtos já estão à venda, mas o saldo só pode ser transferido para sua conta bancária depois da verificação de identidade." %}
-          </p>
-          <form method="post"
-                action="{% url 'recebimentos:verificar_identidade' %}"
-                data-desabilitar-ao-enviar>
-            {% csrf_token %}
-            <button type="submit" class="btn btn-brand">
-              <i class="bi bi-person-check me-1"></i>{% translate "Verificar identidade" %}
-            </button>
-          </form>
-        {% endif %}
-      </div>
+  {% elif conta_padrao.situacao != "ativa" %}
+    <div class="alert alert-warning" role="alert">
+      {% if not conta_padrao %}
+        {% translate "Sua conta de recebimento ainda está sendo criada." %}
+      {% elif conta_padrao.situacao == "recusada" %}
+        {% translate "O gateway recusou a verificação da sua conta de recebimento." %}
+      {% else %}
+        {% translate "Verifique sua identidade para poder sacar o saldo." %}
+      {% endif %}
+      <a class="alert-link" href="{% url 'recebimentos:conta' %}">{% translate "Ver a conta de recebimento" %}</a>
     </div>
   {% endif %}
-  {% for item in contas %}
-    <div class="card shadow-sm mb-3">
-      <div class="card-body">
-        <h2 class="h5">
-          {% translate "Saldo" %}
-          {% if not item.padrao %}<small class="text-muted">({{ item.gateway }})</small>{% endif %}
-        </h2>
-        <div class="table-responsive">
-          <table class="table mb-0 align-middle">
-            <thead>
-              <tr>
-                <th></th>
-                <th class="text-end">{% translate "Disponível" %}</th>
-                <th class="text-end">{% translate "A liberar" %}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {% if eh_produtor %}
-                <tr>
-                  <td>{% translate "Como produtor" %}</td>
-                  <td class="text-end">R$ {{ item.como_produtor.disponivel }}</td>
-                  <td class="text-end">R$ {{ item.como_produtor.a_liberar }}</td>
-                </tr>
-              {% endif %}
-              <tr>
-                <td>{% translate "Como afiliado" %}</td>
-                <td class="text-end">R$ {{ item.como_afiliado.disponivel }}</td>
-                <td class="text-end">R$ {{ item.como_afiliado.a_liberar }}</td>
-              </tr>
-              <tr class="fw-semibold">
-                <td>{% translate "Total (já descontados os saques)" %}</td>
-                <td class="text-end {% if item.saldo.disponivel < 0 %}text-danger{% endif %}">R$ {{ item.saldo.disponivel }}</td>
-                <td class="text-end">R$ {{ item.saldo.a_liberar }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <p class="text-muted small mt-2 mb-0">
-          {% translate "O valor de cada venda fica a liberar até o fim do prazo de garantia e da liquidação pelo gateway." %}
-        </p>
-        {% if item.saldo.disponivel < 0 %}
-          <div class="alert alert-warning small mt-3 mb-0" role="alert">
-            {% translate "Seu saldo está negativo por causa de um reembolso ou contestação depois do saque. As próximas vendas cobrem a diferença antes de um novo saque." %}
+  {% include "financeiro/_periodo.html" %}
+  <div class="row g-3 mb-4">
+    {% for card in cards %}
+      <div class="col-sm-6 col-xl-4">
+        <div class="card shadow-sm h-100 painel-indicador">
+          <div class="card-body">
+            <h2 class="h6 text-muted">{{ card.rotulo }}</h2>
+            <div class="text-muted small">{% translate "Entrou no período" %}</div>
+            <div class="valor">{{ card.movimento.entrou_centavos|reais }}</div>
+            {% if card.movimento.descontos_centavos %}
+              <div class="small text-danger">
+                {% blocktranslate with valor=card.movimento.descontos_centavos|reais %}{{ valor }} em reembolsos e contestações{% endblocktranslate %}
+              </div>
+            {% endif %}
+            <div class="text-muted small mt-2">{% translate "A liberar" %}</div>
+            <div class="valor">{{ card.a_liberar_centavos|reais }}</div>
           </div>
-        {% endif %}
-        {% if item.saque %}
-          <form method="post"
-                action="{% url 'recebimentos:saque' %}"
-                class="row g-2 align-items-end mt-3"
-                data-desabilitar-ao-enviar>
-            {% csrf_token %}
-            {{ item.saque.provedor }}
-            {{ item.saque.chave }}
-            <div class="col-sm-5">
-              <label class="form-label" for="{{ item.saque.valor.id_for_label }}">{{ item.saque.valor.label }}</label>
-              {{ item.saque.valor }}
-            </div>
-            <div class="col-sm-auto">
-              <button type="submit" class="btn btn-brand">
-                <i class="bi bi-bank me-1"></i>{% translate "Sacar" %}
-              </button>
-            </div>
-            <p class="text-muted small mb-0">
-              {% blocktranslate with minimo=configuracao.saque_minimo|floatformat:"2" taxa=configuracao.taxa_saque|floatformat:"2" %}Saque mínimo de R$ {{ minimo }}. Taxa de R$ {{ taxa }} por saque, descontada do valor. O dinheiro vai para a conta bancária cadastrada na verificação de identidade.{% endblocktranslate %}
-            </p>
-          </form>
-        {% endif %}
+        </div>
+      </div>
+    {% endfor %}
+    <div class="col-sm-6 col-xl-4">
+      <div class="card shadow-sm h-100 painel-indicador">
+        <div class="card-body">
+          <h2 class="h6 text-muted">{% translate "Total" %}</h2>
+          <div class="text-muted small">{% translate "Disponível para saque" %}</div>
+          <div class="valor {% if total.disponivel_centavos < 0 %}text-danger{% endif %}">
+            {{ total.disponivel_centavos|reais }}
+          </div>
+          <div class="text-muted small mt-2">{% translate "A liberar" %}</div>
+          <div class="valor">{{ total.a_liberar_centavos|reais }}</div>
+          <a class="small" href="{% url 'recebimentos:saque' %}">{% translate "Sacar" %}</a>
+        </div>
       </div>
     </div>
-  {% endfor %}
-  {% if saques %}
-    <h2 class="h5 mt-4 mb-3">{% translate "Últimos saques" %}</h2>
-    <div class="table-responsive">
-      <table class="table align-middle">
-        <thead>
-          <tr>
-            <th>{% translate "Data" %}</th>
-            <th class="text-end">{% translate "Transferido" %}</th>
-            <th class="text-end">{% translate "Taxa" %}</th>
-            <th>{% translate "Situação" %}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for saque in saques %}
-            <tr>
-              <td>{{ saque.data_criacao }}</td>
-              <td class="text-end">R$ {{ saque.valor }}</td>
-              <td class="text-end">R$ {{ saque.taxa }}</td>
-              <td>
-                <span class="badge bg-light text-dark border">{{ saque.get_status_display }}</span>
-              </td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  {% endif %}
+  </div>
+  {% translate "O que entrou e o que foi descontado por dia" as titulo %}
+  {% translate "Acima de zero, a sua parte de cada venda no dia em que ela entrou; abaixo, os reembolsos e contestações lançados no dia." as nota %}
+  {% include "financeiro/_grafico.html" with grafico=grafico_movimento id="grafico-movimento" titulo=titulo nota=nota %}
+  {% blocktranslate asvar titulo with dias=dias_da_agenda %}A liberar nos próximos {{ dias }} dias{% endblocktranslate %}
+  {% blocktranslate asvar nota with dias=dias_da_agenda valor=agenda_depois_centavos|reais %}Depois de {{ dias }} dias: {{ valor }}. Os reembolsos e contestações já estão descontados.{% endblocktranslate %}
+  {% include "financeiro/_grafico.html" with grafico=grafico_agenda id="grafico-agenda" titulo=titulo nota=nota %}
+  <p class="text-muted small">
+    {% translate "O valor de cada venda fica a liberar até o fim do prazo de garantia e da liquidação pelo gateway. O disponível para saque já desconta os saques feitos." %}
+  </p>
 {% endblock content %}

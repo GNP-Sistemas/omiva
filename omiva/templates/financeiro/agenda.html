@@ -1,17 +1,11 @@
-{% extends "usuarios/perfil_base.html" %}
+{% extends "financeiro/recebimentos_base.html" %}
 
-{% load static i18n dinheiro %}
+{% load i18n dinheiro %}
 
 {% block title %}
   {% translate "Agenda de recebíveis" %}
 {% endblock title %}
-{% block css %}
-  {{ block.super }}
-  <link rel="stylesheet" href="{% static 'financeiro/css/paineis.css' %}" />
-{% endblock css %}
 {% block content %}
-  <h1 class="h3 mb-3">{% translate "Recebimentos" %}</h1>
-  {% include "financeiro/_abas.html" with aba="agenda" %}
   <p class="text-muted">
     {% translate "O que ainda vai ser liberado no seu saldo, dia a dia: o crédito de cada venda, por parcela, já descontados os reembolsos e contestações. Se algum valor não estiver certo, conteste o dia." %}
   </p>

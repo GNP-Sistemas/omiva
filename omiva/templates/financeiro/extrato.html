@@ -1,4 +1,4 @@
-{% extends "usuarios/perfil_base.html" %}
+{% extends "financeiro/recebimentos_base.html" %}
 
 {% load i18n dinheiro %}
 
@@ -6,14 +6,12 @@
   {% translate "Extrato" %}
 {% endblock title %}
 {% block content %}
-  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-    <h1 class="h3 mb-0">{% translate "Recebimentos" %}</h1>
+  <div class="d-flex justify-content-end mb-2">
     <a class="btn btn-sm btn-outline-secondary"
        href="{% url 'recebimentos:extrato_csv' %}{% querystring page=None %}">
       <i class="bi bi-download me-1"></i>{% translate "Exportar extrato (CSV)" %}
     </a>
   </div>
-  {% include "financeiro/_abas.html" with aba="extrato" %}
   {% include "financeiro/_periodo.html" %}
   {% if lancamentos %}
     <div class="table-responsive mb-3">

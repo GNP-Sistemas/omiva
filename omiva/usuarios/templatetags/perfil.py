@@ -48,19 +48,9 @@ MENU_PERFIL = (
     # O produtor edita os dados na área dele, e o afiliado na Área do
     # afiliado (#31).
     ItemMenu("meu_perfil_vender", "bi-shop", _("Quero vender"), para="nao_produtor"),
+    # Os recebimentos têm layout próprio (#32), sem este menu.
     ItemMenu(
-        "recebimentos:recebimentos",
-        "bi-wallet2",
-        _("Recebimentos"),
-        frozenset(
-            {
-                "recebimentos:recebimentos",
-                "recebimentos:extrato",
-                "recebimentos:agenda",
-                "recebimentos:contestar",
-            }
-        ),
-        para="recebedor",
+        "recebimentos:recebimentos", "bi-wallet2", _("Recebimentos"), para="recebedor"
     ),
 )
 

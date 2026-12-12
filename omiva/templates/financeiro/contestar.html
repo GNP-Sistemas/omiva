@@ -1,4 +1,4 @@
-{% extends "usuarios/perfil_base.html" %}
+{% extends "financeiro/recebimentos_base.html" %}
 
 {% load i18n %}
 
@@ -6,8 +6,6 @@
   {% translate "Contestar a agenda" %}
 {% endblock title %}
 {% block content %}
-  <h1 class="h3 mb-3">{% translate "Recebimentos" %}</h1>
-  {% include "financeiro/_abas.html" with aba="agenda" %}
   <div class="card shadow-sm">
     <div class="card-body">
       <h2 class="h5">{% translate "Contestar a agenda de recebíveis" %}</h2>
