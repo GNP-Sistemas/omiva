@@ -1,0 +1,31 @@
+{% extends "base/base.html" %}
+
+{% load static i18n %}
+
+{% block css %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'financeiro/css/paineis.css' %}" />
+{% endblock css %}
+{% block main %}
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <h1 class="h3 mb-0">{% translate "Recebimentos" %}</h1>
+    <nav class="d-flex flex-wrap gap-2"
+         aria-label="{% translate 'Voltar às áreas' %}">
+      {% if "produtor" in papeis %}
+        <a class="btn btn-sm btn-outline-secondary"
+           href="{% url 'produtor_painel:painel' %}">
+          <i class="bi bi-arrow-left me-1"></i>{% translate "Área do produtor" %}
+        </a>
+      {% endif %}
+      {% if "afiliado" in papeis %}
+        <a class="btn btn-sm btn-outline-secondary"
+           href="{% url 'afiliados:painel' %}">
+          <i class="bi bi-arrow-left me-1"></i>{% translate "Área do afiliado" %}
+        </a>
+      {% endif %}
+    </nav>
+  </div>
+  {% include "financeiro/_abas.html" %}
+  {% block content %}
+  {% endblock content %}
+{% endblock main %}

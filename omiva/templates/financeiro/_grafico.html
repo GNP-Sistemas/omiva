@@ -1,9 +1,17 @@
-{{ grafico|json_script:"grafico-dados" }}
-<div class="card shadow-sm mb-4">
-  <div class="card-body">
-    <h2 class="h6">{{ titulo }}</h2>
-    <div class="grafico-painel">
-      <canvas id="grafico-painel" role="img" aria-label="{{ titulo }}"></canvas>
+{% with id=id|default:"grafico-painel" %}
+  {% with dados_id=id|add:"-dados" %}
+    {{ grafico|json_script:dados_id }}
+    <div class="card shadow-sm mb-4">
+      <div class="card-body">
+        <h2 class="h6">{{ titulo }}</h2>
+        <div class="grafico-painel">
+          <canvas id="{{ id }}"
+                  data-grafico="{{ dados_id }}"
+                  role="img"
+                  aria-label="{{ titulo }}"></canvas>
+        </div>
+        {% if nota %}<p class="text-muted small mt-2 mb-0">{{ nota }}</p>{% endif %}
+      </div>
     </div>
-  </div>
-</div>
+  {% endwith %}
+{% endwith %}

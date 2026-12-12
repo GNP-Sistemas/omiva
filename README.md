@@ -89,9 +89,10 @@ mínimo da parcela, a taxa por saque (R$ 0,00 até o contrato com o gateway defi
 valem para os pagamentos e saques seguintes.
 
 Um produto só fica à venda se o produtor tiver conta de recebimento no gateway escolhido. A conta é criada quando ele
-ativa o "Quero vender" (ou, para o afiliado, quando salva os "Dados de recebimento"); em `/recebimentos/` quem recebe
-vê a situação da conta, faz a verificação de identidade e acompanha o saldo (disponível e a liberar) calculado pelo
-livro-razão do app `financeiro`.
+ativa o "Quero vender" (ou, para o afiliado, quando salva os "Dados de recebimento"). Os recebimentos (`/recebimentos/`,
+#32) têm layout próprio e abas: Resumo (cards por papel e no total e os gráficos do período e da agenda), Saque, Conta
+de recebimento (situação e verificação de identidade), Extrato e Agenda, tudo calculado pelo livro-razão do app
+`financeiro`.
 
 #### Garantia, reembolso e saque (#9)
 
@@ -105,7 +106,7 @@ livro-razão do app `financeiro`.
   debita as partes. A sessão do navegador e o link do e-mail não bastam para pedir: só a conta logada. Em disputa,
   depois do prazo ou com o reembolso já pedido, o botão some e a view recusa. Nada fica bloqueado durante a garantia;
   quem quiser liberar o conteúdo aos poucos usa a liberação por dias (#18).
-- **Saque:** o produtor ou o afiliado saca o saldo disponível em `/recebimentos/`, com o valor que escolher (o padrão é
+- **Saque:** o produtor ou o afiliado saca o saldo disponível em `/recebimentos/saque/`, com o valor que escolher (o padrão é
   todo o disponível), a partir do saque mínimo do painel. A taxa por saque é dele: sai do valor sacado e vira um
   lançamento próprio no livro-razão. Só com a conta de recebimento ativa; o dinheiro vai para a conta bancária
   verificada no gateway. Saldo negativo (reembolso ou contestação depois de um saque) bloqueia o saque até as

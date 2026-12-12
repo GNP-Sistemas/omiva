@@ -1,0 +1,97 @@
+{% extends "financeiro/recebimentos_base.html" %}
+
+{% load i18n %}
+
+{% block title %}
+  {% translate "Saque" %}
+{% endblock title %}
+{% block content %}
+  {% for item in contas %}
+    <div class="card shadow-sm mb-3">
+      <div class="card-body">
+        <h2 class="h5">
+          {% translate "Saldo" %}
+          {% if not item.padrao %}<small class="text-muted">({{ item.gateway }})</small>{% endif %}
+        </h2>
+        <dl class="row mb-0">
+          <dt class="col-sm-5 fw-normal text-muted">{% translate "Disponível para saque" %}</dt>
+          <dd class="col-sm-7 fw-semibold {% if item.saldo.disponivel < 0 %}text-danger{% endif %}">
+            R$ {{ item.saldo.disponivel }}
+          </dd>
+          <dt class="col-sm-5 fw-normal text-muted">{% translate "A liberar" %}</dt>
+          <dd class="col-sm-7 mb-0">
+            R$ {{ item.saldo.a_liberar }}
+          </dd>
+        </dl>
+        {% if item.saldo.disponivel < 0 %}
+          <div class="alert alert-warning small mt-3 mb-0" role="alert">
+            {% translate "Seu saldo está negativo por causa de um reembolso ou contestação depois do saque. As próximas vendas cobrem a diferença antes de um novo saque." %}
+          </div>
+        {% endif %}
+        {% if item.saque %}
+          <form method="post"
+                action="{% url 'recebimentos:saque' %}"
+                class="row g-2 align-items-end mt-3"
+                data-desabilitar-ao-enviar>
+            {% csrf_token %}
+            {{ item.saque.provedor }}
+            {{ item.saque.chave }}
+            <div class="col-sm-5">
+              <label class="form-label" for="{{ item.saque.valor.id_for_label }}">{{ item.saque.valor.label }}</label>
+              {{ item.saque.valor }}
+            </div>
+            <div class="col-sm-auto">
+              <button type="submit" class="btn btn-brand">
+                <i class="bi bi-bank me-1"></i>{% translate "Sacar" %}
+              </button>
+            </div>
+            <p class="text-muted small mb-0">
+              {% blocktranslate with minimo=configuracao.saque_minimo|floatformat:"2" taxa=configuracao.taxa_saque|floatformat:"2" %}Saque mínimo de R$ {{ minimo }}. Taxa de R$ {{ taxa }} por saque, descontada do valor. O dinheiro vai para a conta bancária cadastrada na verificação de identidade.{% endblocktranslate %}
+            </p>
+          </form>
+        {% elif not item.conta.pode_receber_repasse %}
+          <p class="text-muted small mt-3 mb-0">
+            {% translate "O saque só fica disponível depois da verificação de identidade." %}
+            <a href="{% url 'recebimentos:conta' %}">{% translate "Ver a conta de recebimento" %}</a>
+          </p>
+        {% elif item.saldo.disponivel >= 0 %}
+          <p class="text-muted small mt-3 mb-0">
+            {% blocktranslate with minimo=configuracao.saque_minimo|floatformat:"2" %}O saque mínimo é de R$ {{ minimo }}.{% endblocktranslate %}
+          </p>
+        {% endif %}
+      </div>
+    </div>
+  {% empty %}
+    <p class="text-muted">
+      {% translate "Você ainda não tem conta de recebimento." %}
+      <a href="{% url 'recebimentos:conta' %}">{% translate "Ver a conta de recebimento" %}</a>
+    </p>
+  {% endfor %}
+  {% if saques %}
+    <h2 class="h5 mt-4 mb-3">{% translate "Últimos saques" %}</h2>
+    <div class="table-responsive">
+      <table class="table align-middle">
+        <thead>
+          <tr>
+            <th>{% translate "Data" %}</th>
+            <th class="text-end">{% translate "Transferido" %}</th>
+            <th class="text-end">{% translate "Taxa" %}</th>
+            <th>{% translate "Situação" %}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for saque in saques %}
+            <tr>
+              <td>{{ saque.data_criacao }}</td>
+              <td class="text-end">R$ {{ saque.valor }}</td>
+              <td class="text-end">R$ {{ saque.taxa }}</td>
+              <td>
+                <span class="badge bg-light text-dark border">{{ saque.get_status_display }}</span>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+{% endblock content %}

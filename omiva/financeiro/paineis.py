@@ -11,6 +11,7 @@ dia em que entrou e aparece também em "reembolsos e contestações".
 
 from __future__ import annotations
 
+from collections import defaultdict
 from dataclasses import dataclass
 from dataclasses import field
 from datetime import date
@@ -27,6 +28,7 @@ from django.db.models import QuerySet
 from django.db.models import Subquery
 from django.db.models import Sum
 from django.db.models.functions import Coalesce
+from django.db.models.functions import TruncDate
 from django.utils import timezone
 
 from omiva.financeiro.models import Lancamento
@@ -298,15 +300,27 @@ def resumo_do_afiliado(usuario, periodo: Periodo) -> ResumoAfiliado:
 # ------------------------------------------------------------------------------
 
 
-def saldo_do_papel(usuario, papel: str, agora: datetime | None = None) -> SaldoLivro:
-    """Disponível e a liberar do usuário num papel, somando todos os
-    gateways (como `services.saldo`, que é por gateway)."""
+def _saldo(lancamentos: QuerySet[Lancamento], agora: datetime | None) -> SaldoLivro:
     agora = agora or timezone.now()
-    somas = Lancamento.objects.filter(usuario=usuario, papel=papel).aggregate(
+    somas = lancamentos.aggregate(
         disponivel=Coalesce(Sum("centavos", filter=Q(liberado_em__lte=agora)), 0),
         a_liberar=Coalesce(Sum("centavos", filter=Q(liberado_em__gt=agora)), 0),
     )
     return SaldoLivro(somas["disponivel"], somas["a_liberar"])
+
+
+def saldo_do_papel(usuario, papel: str, agora: datetime | None = None) -> SaldoLivro:
+    """Disponível e a liberar do usuário num papel, somando todos os
+    gateways (como `services.saldo`, que é por gateway). O saque sai do
+    saldo todo, sem papel, então o disponível de um papel não o desconta:
+    só o a liberar é exato por papel (#32)."""
+    return _saldo(Lancamento.objects.filter(usuario=usuario, papel=papel), agora)
+
+
+def saldo_total(usuario, agora: datetime | None = None) -> SaldoLivro:
+    """Disponível e a liberar do usuário em todos os gateways, com os
+    saques descontados."""
+    return _saldo(Lancamento.objects.filter(usuario=usuario), agora)
 
 
 def _lancamentos_do_usuario(usuario) -> QuerySet[Lancamento]:
@@ -358,6 +372,124 @@ def agenda_do_dia(usuario, data: date) -> DiaAgenda:
         if dia.data == data:
             return dia
     return DiaAgenda(data)
+
+
+# Recebimentos (#32)
+# ------------------------------------------------------------------------------
+
+# Dias do gráfico da agenda na página de recebimentos, hoje incluído.
+DIAS_DO_GRAFICO_DA_AGENDA = 30
+
+
+def papeis_do_usuario(usuario) -> list[str]:
+    """Os papéis que a página de recebimentos mostra: produtor para quem é
+    produtor; afiliado para quem tem alguma afiliação (mesmo revogada) ou
+    algum lançamento como afiliado, e para o recebedor que não é produtor
+    (sem afiliação ainda, ele vê os números de afiliado zerados)."""
+    from omiva.afiliados.models import Afiliacao
+
+    produtor = usuario.eh_produtor
+    afiliado = (
+        not produtor
+        or Afiliacao.objects.filter(usuario=usuario).exists()
+        or Lancamento.objects.filter(usuario=usuario, papel=Papel.AFILIADO).exists()
+    )
+    return [
+        papel
+        for papel, mostra in ((Papel.PRODUTOR, produtor), (Papel.AFILIADO, afiliado))
+        if mostra
+    ]
+
+
+@dataclass
+class DiaSomas:
+    """Somas de um dia, em centavos, por chave (um papel ou um tipo de
+    lançamento)."""
+
+    data: date
+    somas: defaultdict[str, int] = field(default_factory=lambda: defaultdict(int))
+
+
+@dataclass
+class MovimentoDoPapel:
+    entrou_centavos: int = 0
+    descontos_centavos: int = 0
+
+
+@dataclass
+class Movimento:
+    """O que entrou e o que foi descontado no período. Em cada dia, as
+    somas das entradas ficam no papel (`Papel.PRODUTOR`, `Papel.AFILIADO`)
+    e as dos descontos, no tipo (`Lancamento.Tipo.ESTORNO`,
+    `Lancamento.Tipo.CHARGEBACK`)."""
+
+    dias: list[DiaSomas]
+    por_papel: defaultdict[str, MovimentoDoPapel]
+
+
+def movimento(usuario, periodo: Periodo) -> Movimento:
+    """Os créditos de venda (a parte do usuário) e os descontos de
+    reembolsos e contestações lançados no período, por dia do lançamento,
+    no fuso do site. Saques e taxas de saque ficam de fora: são o dinheiro
+    do próprio usuário saindo do saldo, e não entram nem saem como venda."""
+    dias = {dia: DiaSomas(dia) for dia in periodo.dias}
+    por_papel: defaultdict[str, MovimentoDoPapel] = defaultdict(MovimentoDoPapel)
+    linhas = (
+        Lancamento.objects.filter(
+            periodo.filtro("data_criacao"),
+            usuario=usuario,
+            tipo__in=(Lancamento.Tipo.VENDA, *TIPOS_REVERSAO),
+        )
+        .annotate(dia=TruncDate("data_criacao"))
+        .values("dia", "papel", "tipo")
+        .annotate(centavos=Sum("centavos"))
+        .order_by()
+    )
+    for linha in linhas:
+        dia, papel, centavos = dias[linha["dia"]], linha["papel"], linha["centavos"]
+        if linha["tipo"] == Lancamento.Tipo.VENDA:
+            dia.somas[papel] += centavos
+            por_papel[papel].entrou_centavos += centavos
+        else:
+            dia.somas[linha["tipo"]] += centavos
+            por_papel[papel].descontos_centavos += centavos
+    return Movimento(list(dias.values()), por_papel)
+
+
+@dataclass
+class AgendaPorPapel:
+    """O que vai ser liberado nos próximos dias, por dia e por papel, e o
+    total que vem depois deles."""
+
+    dias: list[DiaSomas]
+    depois_centavos: int
+
+
+def agenda_por_papel(
+    usuario,
+    dias: int = DIAS_DO_GRAFICO_DA_AGENDA,
+    agora: datetime | None = None,
+) -> AgendaPorPapel:
+    """A agenda (`agenda`) dos próximos `dias` dias, hoje incluído, somada
+    por dia e por papel, e o total a liberar depois deles."""
+    agora = agora or timezone.now()
+    hoje = timezone.localdate(agora)
+    janela = Periodo(hoje, hoje + timedelta(days=dias - 1))
+    a_liberar = Lancamento.objects.filter(usuario=usuario, liberado_em__gt=agora)
+    por_dia = {dia: DiaSomas(dia) for dia in janela.dias}
+    linhas = (
+        a_liberar.filter(liberado_em__lt=janela.ate)
+        .annotate(dia=TruncDate("liberado_em"))
+        .values("dia", "papel")
+        .annotate(centavos=Sum("centavos"))
+        .order_by()
+    )
+    for linha in linhas:
+        por_dia[linha["dia"]].somas[linha["papel"]] += linha["centavos"]
+    depois = a_liberar.filter(liberado_em__gte=janela.ate).aggregate(
+        total=Coalesce(Sum("centavos"), 0)
+    )
+    return AgendaPorPapel(list(por_dia.values()), depois["total"])
 
 
 # Equipe

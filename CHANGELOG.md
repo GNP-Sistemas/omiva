@@ -212,6 +212,23 @@ nos dados cadastrais se perde, e é pedido de novo quando a pessoa editar
 
 ### Alterado
 
+- Página de recebimentos (#32), em `/recebimentos/`, com layout próprio
+  (sem o menu do perfil) e links de volta à área de cada papel da pessoa.
+  Abas, cada uma com o seu endereço:
+  - **Resumo:** cards por papel (o que entrou no período, com os reembolsos
+    e contestações, e o que falta liberar) e no total (disponível para saque
+    e a liberar), um gráfico por dia com a parte de cada venda acima de zero
+    e os reembolsos e contestações abaixo, e o da agenda dos próximos 30
+    dias, com o total que vem depois. O período é o dos painéis e passa
+    para o Extrato.
+  - **Saque** (`/recebimentos/saque/`) e **Conta de recebimento**
+    (`/recebimentos/conta/`, onde ficam a situação no gateway e a
+    verificação de identidade). Depois da verificação no gateway falso, a
+    pessoa volta para a aba Conta.
+  - **Extrato** e **Agenda de recebíveis**, como antes.
+- O card "Saldo como produtor/afiliado" dos painéis (#11) virou "A liberar
+  como produtor/afiliado" (#32): o saque sai do saldo todo, sem papel, e o
+  disponível de um papel não o descontava.
 - Navegação por papel (#31):
   - **Menu do topo:** "Área do afiliado", que leva à vitrine, aparece para
     todo usuário logado. "Quero vender" aparece para quem ainda não é produtor

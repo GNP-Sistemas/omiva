@@ -6,6 +6,7 @@ import pytest
 from django.urls import reverse
 
 from omiva.afiliados.tests.factories import AfiliacaoFactory
+from omiva.financeiro.templatetags.dinheiro import formatar_reais
 from omiva.financeiro.tests.factories import vender
 from omiva.usuarios.tests.factories import UsuarioFactory
 
@@ -55,6 +56,28 @@ class TestPainelDoAfiliado:
             venda.rateio.afiliado_centavos
         )
         assert 'aria-current="page"><i class="bi bi-graph-up me-2"></i>Painel' in html
+
+    def test_card_mostra_o_a_liberar_e_leva_aos_recebimentos(self, client):
+        """#32: o saque sai do saldo todo, sem papel, então o card do papel
+        mostra só o a liberar, que é exato."""
+        afiliacao = AfiliacaoFactory()
+        venda = vender(afiliacao.produto, afiliacao=afiliacao)
+        client.force_login(afiliacao.usuario)
+
+        html = client.get(URL).content.decode()
+
+        assert "A liberar como afiliado" in html
+        assert "Saldo como afiliado" not in html
+        assert formatar_reais(venda.rateio.afiliado_centavos) in html
+        assert f'href="{reverse("recebimentos:recebimentos")}"' in html
+
+    def test_quem_nao_recebe_nao_ve_o_link_dos_recebimentos(self, client):
+        client.force_login(UsuarioFactory())
+
+        html = client.get(URL).content.decode()
+
+        assert "A liberar como afiliado" in html
+        assert "Ver recebimentos" not in html
 
     def test_nao_mostra_comissoes_de_outro_afiliado(self, client):
         afiliacao = AfiliacaoFactory()

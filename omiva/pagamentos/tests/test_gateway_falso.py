@@ -275,8 +275,9 @@ class TestSimulacao:
         )
 
         assert client.get(url).status_code == HTTPStatus.OK
-        client.post(url, {"acao": "aprovar"})
+        response = client.post(url, {"acao": "aprovar"})
 
+        assert response.url == reverse("recebimentos:conta")
         conta.refresh_from_db()
         assert conta.situacao == SituacaoRecebedor.ATIVA
 

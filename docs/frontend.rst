@@ -66,7 +66,7 @@ a CSP bloqueia o atributo ``style`` no HTML, não a API CSSOM.
 Gráficos
 ----------------------------------------------------------------------
 
-Os painéis (#11) desenham os gráficos com o Chart.js 4.6.3, servido em
+Os painéis (#11) e os recebimentos (#32) desenham os gráficos com o Chart.js 4.6.3, servido em
 ``omiva/static/financeiro/vendor/chart.js-4.6.3/`` (com o ``.map`` e a licença
 MIT). O Chart.js não injeta ``<style>`` e só mexe no estilo pela API CSSOM, então
 funciona com a CSP. Para pôr um gráfico numa página:
@@ -83,9 +83,17 @@ funciona com a CSP. Para pôr um gráfico numa página:
 
 A view põe ``grafico`` no contexto com
 ``financeiro.views_paineis.dados_do_grafico`` (rótulos dos dias e as séries,
-cada uma com o tipo, o eixo e se é dinheiro). O ``financeiro/js/grafico.js``
-lê esses dados do ``json_script`` e desenha. O contêiner tem altura fixa em
-``financeiro/css/paineis.css``.
+cada uma com o tipo, o eixo, se é dinheiro e, opcional, a cor; com
+``empilhado=True`` as barras de um dia se empilham, as negativas abaixo de
+zero). O ``financeiro/js/grafico.js`` desenha cada ``canvas[data-grafico]``
+com os dados do ``json_script`` que o atributo aponta. Para mais de um
+gráfico na página, passe a cada um o seu ``id`` e os seus dados:
+
+.. code-block:: django
+
+    {% include "financeiro/_grafico.html" with grafico=grafico_agenda id="grafico-agenda" titulo=titulo %}
+
+O contêiner tem altura fixa em ``financeiro/css/paineis.css``.
 
 Exceções
 ----------------------------------------------------------------------
